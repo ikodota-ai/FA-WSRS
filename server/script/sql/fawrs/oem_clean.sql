@@ -32,6 +32,14 @@ delete from sys_role_dept where role_id in (900001,900002) or dept_id in (900001
 delete from sys_role where role_id in (900001,900002);
 delete from sys_dept where dept_id in (900001,900002);
 
+-- V21 平台演示只读账号裁剪（生产/OEM 不带演示凭证 demo/123456）
+delete from user_tenant_scope where user_id=900021;
+delete from platform_user_ext where user_id=900021;
+delete from sys_user_role where user_id=900021 or role_id=900021;
+delete from sys_role_menu where role_id=900021;
+delete from sys_role where role_id=900021;
+delete from sys_user where user_id=900021;
+
 -- V3 内嵌演示租户字典/参数副本裁剪（000000 默认租户行保留）
 delete from sys_dict_type where tenant_id in ('100001','100002');
 delete from sys_dict_data where tenant_id in ('100001','100002');
