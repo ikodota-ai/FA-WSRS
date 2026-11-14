@@ -1,0 +1,290 @@
+# FA-WSRS API 接口文档（终版 v1.0）
+
+> 扫描自后端控制器源码（M1-M5 全量，共 110 个接口）。约定：后台接口需 `Authorization: Bearer <token>` + `clientid: e5cd7e4891bf95d1d19206ce24a7b32e`；门店端 clientid 固定 `fawrsapp`；免登录接口无需 token。响应统一 `{code,msg,data}`（200 成功 / 401 未登录 / 403 无权限 / 500 业务异常）。ERP 厂商对接协议见 `docs/ERP-API.md`。
+
+## 批发商·通知记录（本租户日志/接收人查看/本租户失败重发）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/fawrs/notify/page` | 后台 | 本租户通知记录分页 |
+| GET | `/fawrs/notify/receiver` | 后台 | 本租户接收人查看（平台配置） |
+| POST | `/fawrs/notify/resend/{logId}` | 后台 | 本租户失败重发 |
+
+## 门店端认证（登录/登出/当前身份）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/store-api/auth/brand` | 免登录 | 品牌配置下发（免登录；登录页与"我的"页共用）。代发小程序带 tenantId 时下发租户品牌，否则平台默认品牌 |
+| GET | `/store-api/auth/info` | 门店端 |  |
+| POST | `/store-api/auth/login` | 免登录 |  |
+| POST | `/store-api/auth/logout` | 门店端 |  |
+
+## 门店端-销售单据（即扫即报、查单）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/store-api/sale/page` | 门店端 | 分页查单（store/staff 看本店，merchant 看名下） |
+| GET | `/store-api/sale/resolve/{barcode}` | 门店端 | 条码解析（扫码页即扫即显：商品/SKU/零售价快照） |
+| POST | `/store-api/sale/scan` | 门店端 | 扫码解析分流（普通条码/活码URL；活码验签+状态检查+scan_log 留痕，命中返回商品快照+qrcode.uniqueValue） |
+| POST | `/store-api/sale/return` | 门店端 | 退货/作废（幂等；store/staff 可操作；商家只读不可） |
+| POST | `/store-api/sale/submit` | 门店端 | 报销售提交（幂等：同 requestId 返回原单；商家只读不可提交） |
+| GET | `/store-api/sale/{id}` | 门店端 | 单据详情（含明细与营业员；强制本店/名下范围） |
+
+## 活码营销（企业后台，一物一码）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/fawrs/qrcode/activity/page` | 后台 | 活动分页（keyword/status） |
+| GET | `/fawrs/qrcode/activity/{id}` | 后台 | 活动详情 |
+| POST | `/fawrs/qrcode/activity` | 后台 | 新建活动（reward_rule JSON：fixed/random，分） |
+| PUT | `/fawrs/qrcode/activity/{id}` | 后台 | 编辑活动 |
+| PUT | `/fawrs/qrcode/activity/{id}/status/{status}` | 后台 | 状态机（1启用/2停用/3结束；启用强校验时间窗+规则） |
+| DELETE | `/fawrs/qrcode/activity/{id}` | 后台 | 删除（仅草稿且无码） |
+| GET | `/fawrs/qrcode/batch/page` | 后台 | 批次分页（activityId） |
+| POST | `/fawrs/qrcode/batch/import` | 后台 | Excel 导入生成（列：条码/数量/序号长度/批次号名称；序号 max+1 续排+超位扩位） |
+| GET | `/fawrs/qrcode/batch/{id}/qrcode.zip` | 后台 | 批次 QR PNG 打包下载（内容={claimBaseUrl}?c=唯一值&s=防伪sign） |
+| GET | `/fawrs/qrcode/batch/{id}/export` | 后台 | 码值 Excel 导出（唯一值/条码/顺序号/批次号名称） |
+| GET | `/fawrs/qrcode/scan-log/page` | 后台 | 扫码记录分页（正常+异常留痕；uniqueValue/scene/result 过滤） |
+
+## 租户级微信凭证（企业后台主账号）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/fawrs/wework-config` | 后台 | 凭证详情（脱敏：密钥只回 hasCorpSecret/hasApiV3Key/ready 布尔） |
+| PUT | `/fawrs/wework-config` | 后台 | 保存凭证（upsert；corpSecret/apiV3Key 传空保持不变；wework 通道四要素必填） |
+
+## 领奖落地 H5（免登录，微信/企微内置浏览器打开）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/fawrs/qrcode/r?c=&s=` | 免登录 | 落地页（验签+状态文案+溯源展示+引导加企微；scene=claim 留痕） |
+| GET | `/fawrs/qrcode/wework/mock-add?c=&s=` | 免登录 | Mock 加企微回调（生成模拟 external_userid 绑定，欢迎语推领奖链接） |
+| GET | `/fawrs/qrcode/claim?c=&s=&uid=` | 免登录 | 领奖页（无 uid 且企微 msgReady→302 企微 OAuth 授权；uid 参为 Mock 通道模拟；预检通过给领取按钮） |
+| POST | `/fawrs/qrcode/claim/do` | 免登录 | 执行领取（企微绑定前置+四重校验+预算原子扣减+原子翻「已领奖」+claim_log；Mock 通道） |
+| GET/POST | `/fawrs/qrcode/wework/callback?tenantId=` | 免登录 | 企微回调（GET=URL 验证 echostr 解密原样返回；POST=事件解密 add_external_contact→欢迎语推送，异常答 success 防重推） |
+| GET | `/fawrs/qrcode/wework/oauth?code=&state=` | 免登录 | 企微 OAuth 回跳（state=c.s→getuserinfo→external_userid 自动绑定→领奖页；成员拒绝则提示） |
+
+## 小程序代发管理（平台总后台，perms fawrs:platform:wechatopen）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/fawrs/platform/wechatopen/release/commit/{tenantId}` | 提交草稿（codemgmtReady→wxa/commit 真实上传模板+ext.json，draftId=REAL-版本号；否则 Mock） |
+| POST | `/fawrs/platform/wechatopen/release/submit-audit/{tenantId}` | 提交审核（真调 wxa/submit_audit，item_list 自动组装，auditId 存真实） |
+| POST | `/fawrs/platform/wechatopen/release/publish/{tenantId}` | 发布（真调 wxa/release；或审核通过事件 autoRelease 自动发布） |
+| POST | `/fawrs/platform/wechatopen/release/undo-audit/{tenantId}` | 撤销审核（真调 wxa/undocodeaudit → draft 清 auditId） |
+| GET | `/fawrs/platform/wechatopen/release/qrcode/{tenantId}` | 体验版二维码（base64 PNG；仅真实通道） |
+| GET | `/fawrs/platform/wechatopen/release/audit-status/{tenantId}` | 审核状态实时查（wxa/get_auditstatus：0成功1驳回2审核中3队列4撤回） |
+| GET | `/fawrs/platform/wechatopen/templates` | 平台模板库/草稿箱核对（codemgmtReady+configuredTemplateId+draftList/templateList） |
+
+## 销售单据（批发商后台）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/fawrs/sale/list` | 后台 |  |
+| GET | `/fawrs/sale/return/list` | 后台 | 退货单分页（批发商后台-退货管理） |
+| GET | `/fawrs/sale/return/{id}` | 后台 | 退货单详情（含明细与原单号） |
+| GET | `/fawrs/sale/{id}` | 后台 |  |
+
+## 店员管理（批发商后台）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| PUT | `/fawrs/org/salesperson/default/{storeId}/{id}` | 后台 |  |
+| GET | `/fawrs/org/salesperson/list/{storeId}` | 后台 |  |
+| PUT | `/fawrs/org/salesperson/reset-password/{storeId}/{id}` | 后台 |  |
+| PUT | `/fawrs/org/salesperson/status/{storeId}/{id}/{status}` | 后台 |  |
+| POST | `/fawrs/org/salesperson/{storeId}` | 后台 |  |
+
+## 商家管理（批发商后台）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| POST | `/fawrs/org/merchant` | 后台 |  |
+| PUT | `/fawrs/org/merchant` | 后台 |  |
+| GET | `/fawrs/org/merchant/list` | 后台 |  |
+| PUT | `/fawrs/org/merchant/reset-password/{id}` | 后台 |  |
+| PUT | `/fawrs/org/merchant/status/{id}/{status}` | 后台 |  |
+| GET | `/fawrs/org/merchant/{id}` | 后台 |  |
+
+## 门店管理（批发商后台）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| POST | `/fawrs/org/store` | 后台 |  |
+| PUT | `/fawrs/org/store` | 后台 |  |
+| GET | `/fawrs/org/store/list` | 后台 |  |
+| PUT | `/fawrs/org/store/reset-password/{id}` | 后台 |  |
+| PUT | `/fawrs/org/store/status/{id}/{status}` | 后台 |  |
+| GET | `/fawrs/org/store/{id}` | 后台 |  |
+
+## 门店端-营业员管理（门店账号全权管理；店员仅可查在岗列表用于报单归属）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| POST | `/store-api/org/salesperson` | 门店端 | 新增店员（仅门店账号） |
+| PUT | `/store-api/org/salesperson/default/{id}` | 门店端 | 设为默认店员（仅门店账号） |
+| GET | `/store-api/org/salesperson/list` | 门店端 | 本店店员列表：store 看全部（管理）；staff 仅看在岗（报单归属选择） |
+| PUT | `/store-api/org/salesperson/reset-password/{id}` | 门店端 | 重置店员密码（仅门店账号） |
+| PUT | `/store-api/org/salesperson/status/{id}/{status}` | 门店端 | 停用(软删)/启用（仅门店账号） |
+
+## 第三方集成状态（平台后台；核对各域当前实现：mock/disabled/真实厂商）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/fawrs/integration/status` | 后台 |  |
+
+## 平台总后台-租户计费（开户/停用恢复/计费参数/手动充值/流水/支付单/运营报表）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/fawrs/platform/flow/page` | 后台 | 计费流水（跨租户） |
+| GET | `/fawrs/platform/ops/stats` | 后台 | 运营报表 |
+| GET | `/fawrs/platform/pay-order/page` | 后台 | 支付订单（跨租户） |
+| POST | `/fawrs/platform/recharge/manual` | 后台 | 手动充值（线下收款，写流水 + 操作人审计） |
+| GET | `/fawrs/platform/tenant/list` | 后台 | 租户列表（含余额与计费参数） |
+| POST | `/fawrs/platform/tenant/open` | 后台 | 开户（自动建计费账户 + 管理员 + 计费参数继承平台默认值） |
+| PUT | `/fawrs/platform/tenant/{tenantId}/billing-params` | 后台 | 租户计费参数（平台代管） |
+| PUT | `/fawrs/platform/tenant/{tenantId}/status/{status}` | 后台 | 停用/恢复租户 |
+
+## 平台总后台·通知管理（发送记录/失败重发/租户接收人配置）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/fawrs/platform/notify/page` | 后台 | 发送记录分页（跨租户；可按租户/场景/通道/状态筛选） |
+| GET | `/fawrs/platform/notify/receiver/{tenantId}` | 后台 | 查看租户接收人 |
+| PUT | `/fawrs/platform/notify/receiver/{tenantId}` | 后台 | 配置租户接收人（openid/手机号） |
+| POST | `/fawrs/platform/notify/resend/{logId}` | 后台 | 失败重发（任意租户） |
+
+## 平台总后台-充值档位（CRUD + 上下架）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| POST | `/fawrs/platform/package` | 后台 |  |
+| PUT | `/fawrs/platform/package` | 后台 |  |
+| GET | `/fawrs/platform/package/page` | 后台 |  |
+| PUT | `/fawrs/platform/package/status/{id}/{status}` | 后台 | 上架/下架 |
+
+## 平台总后台·厂家管理（厂家开户/关联批发商/停用恢复）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/fawrs/platform/factory/list` | 后台 | 厂家列表（含登录租户 + 名下批发商） |
+| POST | `/fawrs/platform/factory/open` | 后台 | 厂家开户（建厂家档案 + 厂家登录租户） |
+| DELETE | `/fawrs/platform/factory/{factoryId}/link/{tenantId}` | 后台 | 解除关联 |
+| POST | `/fawrs/platform/factory/{factoryId}/link/{tenantId}` | 后台 | 关联批发商到厂家名下 |
+| PUT | `/fawrs/platform/factory/{factoryId}/status/{status}` | 后台 | 停用/恢复厂家 |
+
+## 平台配置中心（总后台）：
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/fawrs/platform/config` | 后台 | 配置总览：键值配置 + 集成状态 |
+| PUT | `/fawrs/platform/config/{key}` | 后台 | 保存配置项（upsert） |
+
+## 门店端-OCR 报销售（拍吊牌识别 → 草稿，不落库；确认后与扫码共用提交流程）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| POST | `/store-api/ocr/recognize` | 门店端 | 吊牌识别：原图留存备查 + 返回结构化草稿（全部字段可人工修改） |
+
+## 微信第三方平台事件接收（component_verify_ticket/授权通知；免登录，真实环境为加密 XML，开发期明文 JSON）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| POST | `/fawrs/wechatopen/notify` | 免登录 |  |
+
+## 平台总后台·小程序代发（品牌配置/授权托管/代发布流水线）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| DELETE | `/fawrs/platform/wechatopen/authorizer/{tenantId}` | 后台 | 解除授权 |
+| GET | `/fawrs/platform/wechatopen/authorizer/{tenantId}` | 后台 | 授权方详情（token 脱敏） |
+| GET | `/fawrs/platform/wechatopen/brand/{tenantId}` | 后台 |  |
+| PUT | `/fawrs/platform/wechatopen/brand/{tenantId}` | 后台 |  |
+| GET | `/fawrs/platform/wechatopen/ext-json/{tenantId}` | 后台 | ext.json 预览 |
+| POST | `/fawrs/platform/wechatopen/mock-authorize/{tenantId}` | 后台 | Mock 授权（模拟租户扫码 + 微信回调全流程；仅 mock provider） |
+| POST | `/fawrs/platform/wechatopen/preauth/{tenantId}` | 后台 | 预授权链接（发给租户扫码） |
+| POST | `/fawrs/platform/wechatopen/release/commit/{tenantId}` | 后台 |  |
+| GET | `/fawrs/platform/wechatopen/release/current/{tenantId}` | 后台 |  |
+| GET | `/fawrs/platform/wechatopen/release/history/{tenantId}` | 后台 |  |
+| POST | `/fawrs/platform/wechatopen/release/publish/{tenantId}` | 后台 |  |
+| POST | `/fawrs/platform/wechatopen/release/reject/{tenantId}` | 后台 | Mock 审核驳回（联调用） |
+| POST | `/fawrs/platform/wechatopen/release/submit-audit/{tenantId}` | 后台 |  |
+
+## 业务工作台（批发商后台首页）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/fawrs/workbench/stats` | 后台 |  |
+
+## 批发商销售大屏（批发商后台）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/fawrs/screen/stats` | 后台 | 大屏实时聚合（5s 缓存；前端 5s 轮询） |
+
+## 销售报表（批发商后台）：趋势/排行/占比/销售单导出
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| POST | `/fawrs/report/export` | 后台 | 销售单导出（FastExcel） |
+| GET | `/fawrs/report/rank` | 后台 | 排行（dimension: store门店/product商品/salesperson营业员） |
+| GET | `/fawrs/report/share` | 后台 | 占比（TOP5 + 其他；dimension: store/product） |
+| GET | `/fawrs/report/trend` | 后台 | 按日趋势（缺失日期补零） |
+
+## 商品资料（批发商后台）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| POST | `/fawrs/product` | 后台 |  |
+| GET | `/fawrs/product/list` | 后台 |  |
+| PUT | `/fawrs/product/status/{id}/{status}` | 后台 |  |
+| GET | `/fawrs/product/{id}` | 后台 |  |
+
+## 门店端-商品（扫码命中）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/store-api/product/barcode/{barcode}` | 门店端 | 条码查 SKU + 商品（扫码即报：命中即精确到色码） |
+
+## 批发商后台·ERP 对接（配置 → 测试 → 启用 三步引导 + 同步日志 + 手动重推 + 接口文档下载）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/fawrs/erp/config` | 后台 | 查询本租户 ERP 配置（AppSecret 脱敏：只回是否已设置） |
+| PUT | `/fawrs/erp/config` | 后台 | 保存配置（appSecret 留空 = 保持不变） |
+| GET | `/fawrs/erp/doc` | 后台 | 下载《ERP 对接标准接口文档》（Markdown） |
+| GET | `/fawrs/erp/sync/page` | 后台 | 同步日志分页（本租户） |
+| POST | `/fawrs/erp/sync/re-push/{id}` | 后台 | 手动重推（仅本租户日志） |
+| POST | `/fawrs/erp/test` | 后台 | 测试商品查询（配置 → 测试 引导第二步；成功记录 lastTestTime） |
+
+## 厂家端（Web）：全国看板 / 关联批发商 / 代充值（厂家代付）/ 厂家大屏
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/fawrs/factory/dashboard` | 后台 | 全国看板：KPI + 分省聚合 + 分批发商聚合 + 30 天趋势 |
+| GET | `/fawrs/factory/packages` | 后台 | 可选充值档位（与批发商端同源） |
+| GET | `/fawrs/factory/pay-order/{orderNo}` | 后台 | 代付单状态轮询（仅本厂家代付单） |
+| GET | `/fawrs/factory/pay-orders` | 后台 | 代付记录（本厂家） |
+| POST | `/fawrs/factory/recharge` | 后台 | 代充值下单（厂家代付：到账目标批发商账户；payer_factory_id 留痕） |
+| GET | `/fawrs/factory/screen/stats` | 后台 | 厂家大屏聚合（地图下钻 + 所属批发商） |
+| GET | `/fawrs/factory/tenants` | 后台 | 关联批发商列表（今日件数/余额/门店数） |
+
+## 批发商计费充值（批发商后台 + 续费 H5 共用）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/fawrs/billing/flows` | 后台 | 计费流水分页 |
+| GET | `/fawrs/billing/overview` | 后台 | 计费总览：余额 + 生效参数 + 是否厂家代付 |
+| GET | `/fawrs/billing/packages` | 后台 | 上架充值档位 |
+| GET | `/fawrs/billing/pay-order/{orderNo}` | 后台 | 支付单状态轮询 |
+| GET | `/fawrs/billing/pay-orders` | 后台 | 充值记录分页 |
+| POST | `/fawrs/billing/recharge/{packageId}` | 后台 | 创建充值支付单（有厂家时拒绝自付：应由厂家代付） |
+| PUT | `/fawrs/billing/threshold` | 后台 | 提醒阈值自调（平台范围内） |
+
+## 支付回调（免登录：微信服务器回调 + 开发期 Mock 回调）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| POST | `/fawrs/pay/mock-notify` | 免登录 | 开发期 Mock 回调（仅 provider=mock 可用，模拟微信服务器通知到账） |
+| POST | `/fawrs/pay/notify` | 免登录 | 微信支付结果回调（APIv3：验签 + 解密 + 幂等到账） |

@@ -1,0 +1,17 @@
+{
+  "pages": [
+    { "path": "pages/login/login", "style": { "navigationBarTitleText": "登录" } },
+    { "path": "pages/home/home", "style": { "navigationBarTitleText": "报销售" } },
+    { "path": "pages/sale/scan", "style": { "navigationBarTitleText": "扫码报销售" } },
+    { "path": "pages/sale/ocr", "style": { "navigationBarTitleText": "OCR 报销售" } },
+    { "path": "pages/sale/history", "style": { "navigationBarTitleText": "历史销售单" } },
+    { "path": "pages/sale/order_detail", "style": { "navigationBarTitleText": "订单详情" } },
+    { "path": "pages/sale/salesperson", "style": { "navigationBarTitleText": "营业员管理" } }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "报销售",
+    "navigationBarBackgroundColor": "#4f46e5",
+    "backgroundColor": "#f4f5f7"
+  }
+}

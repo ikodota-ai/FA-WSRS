@@ -1,0 +1,352 @@
+<template>
+  <div class="p-2">
+    <el-card shadow="hover" class="mb-[10px]">
+      <el-form :model="queryParams" :inline="true">
+        <el-form-item label="所属商家">
+          <el-select v-model="queryParams.merchantId" placeholder="全部" clearable filterable style="width: 200px">
+            <el-option v-for="m in merchantOptions" :key="m.id" :label="`${m.name}(${m.code})`" :value="m.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="关键词">
+          <el-input v-model="queryParams.keyword" placeholder="编码/名称" clearable @keyup.enter="handleQuery" />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-select v-model="queryParams.status" placeholder="全部" clearable style="width: 120px">
+            <el-option label="正常" value="0" />
+            <el-option label="停用" value="1" />
+          </el-select>
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" icon="Search" @click="handleQuery">搜索</el-button>
+          <el-button icon="Refresh" @click="resetQuery">重置</el-button>
+        </el-form-item>
+      </el-form>
+    </el-card>
+    <el-card shadow="hover">
+      <template #header>
+        <el-row :gutter="10" class="mb8">
+          <el-col :span="1.5">
+            <el-button type="primary" plain icon="Plus" @click="handleAdd">新建门店</el-button>
+          </el-col>
+        </el-row>
+      </template>
+      <el-table v-loading="loading" :data="storeList">
+        <el-table-column label="编码" prop="code" width="100" />
+        <el-table-column label="门店名称" prop="name" :show-overflow-tooltip="true" />
+        <el-table-column label="所属商家" width="150">
+          <template #default="scope">{{ merchantName(scope.row.merchantId) }}</template>
+        </el-table-column>
+        <el-table-column label="省市" width="150">
+          <template #default="scope">{{ scope.row.province }} {{ scope.row.city }}</template>
+        </el-table-column>
+        <el-table-column label="状态" prop="status" width="90" align="center">
+          <template #default="scope">
+            <el-tag :type="scope.row.status === '0' ? 'success' : 'danger'">
+              {{ scope.row.status === '0' ? '正常' : '停用' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="创建时间" prop="createTime" width="170" />
+        <el-table-column label="操作" width="330" align="center" fixed="right">
+          <template #default="scope">
+            <el-button link type="primary" icon="Edit" @click="handleUpdate(scope.row)">编辑</el-button>
+            <el-button link type="success" icon="User" @click="openStaffDrawer(scope.row)">店员</el-button>
+            <el-button link type="warning" icon="Key" @click="handleResetPwd(scope.row)">重置密码</el-button>
+            <el-button v-if="scope.row.status === '0'" link type="danger" icon="CircleClose" @click="handleStatus(scope.row, '1')">
+              停用
+            </el-button>
+            <el-button v-else link type="success" icon="CircleCheck" @click="handleStatus(scope.row, '0')">启用</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <pagination
+        v-if="total > 0"
+        v-model:total="total"
+        v-model:page="queryParams.pageNum"
+        v-model:limit="queryParams.pageSize"
+        @pagination="getList"
+      />
+    </el-card>
+
+    <el-dialog v-model="dialog.visible" :title="dialog.title" width="520px" append-to-body>
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
+        <el-form-item label="所属商家" prop="merchantId">
+          <el-select v-model="form.merchantId" placeholder="必选" filterable style="width: 100%">
+            <el-option v-for="m in merchantOptions" :key="m.id" :label="`${m.name}(${m.code})`" :value="m.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="门店编码" prop="code">
+          <el-input v-model="form.code" :disabled="!!form.id" placeholder="全局唯一，登录用" maxlength="32" />
+        </el-form-item>
+        <el-form-item label="门店名称" prop="name">
+          <el-input v-model="form.name" maxlength="128" />
+        </el-form-item>
+        <el-form-item label="省" prop="province">
+          <el-input v-model="form.province" placeholder="如：浙江省" maxlength="32" />
+        </el-form-item>
+        <el-form-item label="市" prop="city">
+          <el-input v-model="form.city" placeholder="如：杭州市" maxlength="32" />
+        </el-form-item>
+        <el-form-item label="区县" prop="district">
+          <el-input v-model="form.district" maxlength="32" />
+        </el-form-item>
+        <el-form-item label="详细地址" prop="address">
+          <el-input v-model="form.address" maxlength="255" />
+        </el-form-item>
+        <el-form-item v-if="!form.id" label="初始密码" prop="rawPassword">
+          <el-input v-model="form.rawPassword" type="password" show-password placeholder="门店登录密码" maxlength="32" />
+        </el-form-item>
+        <el-alert v-if="!form.id" type="info" :closable="false" title="创建后将自动生成同名默认店员（用于店员端登录报销售）。" />
+      </el-form>
+      <template #footer>
+        <el-button @click="dialog.visible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitForm">确定</el-button>
+      </template>
+    </el-dialog>
+
+    <el-drawer v-model="staffDrawer.visible" :title="`店员管理 · ${staffDrawer.storeName}`" size="480px">
+      <div class="p-2">
+        <el-form :inline="true" @submit.prevent>
+          <el-form-item>
+            <el-input v-model="staffDrawer.newName" placeholder="店员姓名" maxlength="64" style="width: 150px" />
+          </el-form-item>
+          <el-form-item>
+            <el-input v-model="staffDrawer.newPassword" placeholder="登录密码(选填)" maxlength="32" style="width: 150px" />
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" icon="Plus" @click="handleAddStaff">添加</el-button>
+          </el-form-item>
+        </el-form>
+        <el-table v-loading="staffDrawer.loading" :data="staffDrawer.list" size="small">
+          <el-table-column label="姓名" prop="name" />
+          <el-table-column label="默认" width="70" align="center">
+            <template #default="scope">
+              <el-tag v-if="scope.row.isDefault === '1'" type="success" size="small">默认</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="可登录" width="80" align="center">
+            <template #default="scope">
+              <el-icon v-if="scope.row.password" color="#67c23a"><Check /></el-icon>
+              <el-tooltip v-else content="未设置密码，不可登录店员端"><el-icon color="#f56c6c"><Close /></el-icon></el-tooltip>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="80" align="center">
+            <template #default="scope">
+              <el-tag :type="scope.row.status === '0' ? 'success' : 'danger'" size="small">
+                {{ scope.row.status === '0' ? '正常' : '停用' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="200" align="center">
+            <template #default="scope">
+              <el-button v-if="scope.row.isDefault !== '1' && scope.row.status === '0'" link type="primary" @click="handleSetDefault(scope.row)">
+                设默认
+              </el-button>
+              <el-button link type="warning" @click="handleResetStaffPwd(scope.row)">重置密码</el-button>
+              <el-button v-if="scope.row.status === '0'" link type="danger" @click="handleStaffStatus(scope.row, '1')">停用</el-button>
+              <el-button v-else link type="success" @click="handleStaffStatus(scope.row, '0')">启用</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+    </el-drawer>
+  </div>
+</template>
+
+<script setup name="FawrsStore" lang="ts">
+import { getCurrentInstance, onMounted, reactive, ref } from 'vue';
+import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus';
+import {
+  addSalesperson,
+  addStore,
+  changeSalespersonStatus,
+  changeStoreStatus,
+  listSalesperson,
+  listStore,
+  resetSalespersonPassword,
+  resetStorePassword,
+  setDefaultSalesperson,
+  updateStore
+} from '@/api/fawrs/store';
+import { listMerchant } from '@/api/fawrs/merchant';
+import { MerchantVO, SalespersonVO, StoreForm, StoreQuery, StoreVO } from '@/api/fawrs/types';
+
+const { proxy } = getCurrentInstance() as any;
+
+const loading = ref(false);
+const submitting = ref(false);
+const storeList = ref<StoreVO[]>([]);
+const merchantOptions = ref<MerchantVO[]>([]);
+const total = ref(0);
+const formRef = ref<FormInstance>();
+
+const queryParams = reactive<StoreQuery>({ pageNum: 1, pageSize: 10, merchantId: undefined, keyword: '', status: '' });
+const dialog = reactive({ visible: false, title: '' });
+const form = ref<StoreForm>({ merchantId: undefined, code: '', name: '', province: '', city: '', district: '', address: '', rawPassword: '' });
+
+const rules: FormRules = {
+  merchantId: [{ required: true, message: '必须选择所属商家', trigger: 'change' }],
+  code: [{ required: true, message: '门店编码不能为空', trigger: 'blur' }],
+  name: [{ required: true, message: '门店名称不能为空', trigger: 'blur' }],
+  province: [{ required: true, message: '省必填（大屏地图用）', trigger: 'blur' }],
+  city: [{ required: true, message: '市必填（大屏地图用）', trigger: 'blur' }],
+  rawPassword: [{ required: true, message: '初始密码不能为空', trigger: 'blur' }]
+};
+
+const staffDrawer = reactive({
+  visible: false,
+  loading: false,
+  storeId: 0,
+  storeName: '',
+  list: [] as SalespersonVO[],
+  newName: '',
+  newPassword: ''
+});
+
+function merchantName(id: number) {
+  const merchant = merchantOptions.value.find((m) => m.id === id);
+  return merchant ? merchant.name : `#${id}`;
+}
+
+async function getList() {
+  loading.value = true;
+  try {
+    const res = await listStore(queryParams);
+    storeList.value = res.rows;
+    total.value = res.total;
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function loadMerchants() {
+  const res = await listMerchant({ pageNum: 1, pageSize: 100, status: '0' });
+  merchantOptions.value = res.rows;
+}
+
+function handleQuery() {
+  queryParams.pageNum = 1;
+  getList();
+}
+
+function resetQuery() {
+  queryParams.merchantId = undefined;
+  queryParams.keyword = '';
+  queryParams.status = '';
+  handleQuery();
+}
+
+function handleAdd() {
+  form.value = { merchantId: undefined, code: '', name: '', province: '', city: '', district: '', address: '', rawPassword: '' };
+  dialog.title = '新建门店';
+  dialog.visible = true;
+}
+
+function handleUpdate(row: StoreVO) {
+  form.value = {
+    id: row.id,
+    merchantId: row.merchantId,
+    code: row.code,
+    name: row.name,
+    province: row.province,
+    city: row.city,
+    district: row.district,
+    address: row.address
+  };
+  dialog.title = '编辑门店';
+  dialog.visible = true;
+}
+
+async function submitForm() {
+  await formRef.value?.validate();
+  submitting.value = true;
+  try {
+    if (form.value.id) {
+      await updateStore(form.value);
+    } else {
+      await addStore(form.value);
+    }
+    ElMessage.success('保存成功');
+    dialog.visible = false;
+    getList();
+  } finally {
+    submitting.value = false;
+  }
+}
+
+async function handleStatus(row: StoreVO, status: string) {
+  const action = status === '1' ? '停用' : '启用';
+  await ElMessageBox.confirm(
+    status === '1' ? `停用后该门店及其店员均不可登录，历史数据保留。确认停用「${row.name}」？` : `确认启用「${row.name}」？`,
+    `${action}确认`,
+    { type: 'warning' }
+  );
+  await changeStoreStatus(row.id, status);
+  ElMessage.success(`${action}成功`);
+  getList();
+}
+
+async function handleResetPwd(row: StoreVO) {
+  const { value } = await ElMessageBox.prompt(`为门店「${row.name}」设置新密码`, '重置密码', {
+    inputType: 'password',
+    inputValidator: (v: string) => (v && v.length >= 6 ? true : '密码至少 6 位')
+  });
+  await resetStorePassword(row.id, value);
+  ElMessage.success('密码已重置');
+}
+
+async function openStaffDrawer(row: StoreVO) {
+  staffDrawer.storeId = row.id;
+  staffDrawer.storeName = row.name;
+  staffDrawer.visible = true;
+  await loadStaff();
+}
+
+async function loadStaff() {
+  staffDrawer.loading = true;
+  try {
+    const res = await listSalesperson(staffDrawer.storeId);
+    staffDrawer.list = res.data;
+  } finally {
+    staffDrawer.loading = false;
+  }
+}
+
+async function handleAddStaff() {
+  if (!staffDrawer.newName.trim()) {
+    ElMessage.warning('请输入店员姓名');
+    return;
+  }
+  await addSalesperson(staffDrawer.storeId, staffDrawer.newName.trim(), staffDrawer.newPassword || undefined);
+  ElMessage.success('已添加');
+  staffDrawer.newName = '';
+  staffDrawer.newPassword = '';
+  loadStaff();
+}
+
+async function handleSetDefault(row: SalespersonVO) {
+  await setDefaultSalesperson(staffDrawer.storeId, row.id);
+  ElMessage.success('已设为默认店员');
+  loadStaff();
+}
+
+async function handleStaffStatus(row: SalespersonVO, status: string) {
+  await changeSalespersonStatus(staffDrawer.storeId, row.id, status);
+  ElMessage.success('操作成功');
+  loadStaff();
+}
+
+async function handleResetStaffPwd(row: SalespersonVO) {
+  const { value } = await ElMessageBox.prompt(`为店员「${row.name}」设置新密码`, '重置密码', {
+    inputType: 'password',
+    inputValidator: (v: string) => (v && v.length >= 6 ? true : '密码至少 6 位')
+  });
+  await resetSalespersonPassword(staffDrawer.storeId, row.id, value);
+  ElMessage.success('密码已重置');
+}
+
+onMounted(() => {
+  getList();
+  loadMerchants();
+});
+</script>

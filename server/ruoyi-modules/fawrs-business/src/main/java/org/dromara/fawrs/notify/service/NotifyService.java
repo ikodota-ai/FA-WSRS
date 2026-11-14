@@ -1,0 +1,281 @@
+package org.dromara.fawrs.notify.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.dromara.common.core.exception.ServiceException;
+import org.dromara.common.core.utils.StringUtils;
+import org.dromara.common.mybatis.core.page.PageQuery;
+import org.dromara.common.mybatis.core.page.TableDataInfo;
+import org.dromara.common.tenant.helper.TenantHelper;
+import org.dromara.fawrs.scope.PlatformScopeService;
+import org.dromara.fawrs.scope.TenantScope;
+import org.dromara.fawrs.billing.domain.FawrsPlatformConfig;
+import org.dromara.fawrs.billing.mapper.FawrsPlatformConfigMapper;
+import org.dromara.fawrs.billing.mapper.TenantContactMapper;
+import org.dromara.fawrs.integration.mp.MpPlatformService;
+import org.dromara.fawrs.integration.sms.SmsService;
+import org.dromara.fawrs.notify.domain.NotifyLog;
+import org.dromara.fawrs.notify.domain.TenantNotify;
+import org.dromara.fawrs.notify.mapper.NotifyLogMapper;
+import org.dromara.fawrs.notify.mapper.TenantNotifyMapper;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * 通知发送门面：场景→接收人（tenant_notify 优先，回退 sys_tenant.contact_phone）→通道（公众号/短信）
+ * 发送失败仅记 notify_log 不阻塞业务；支持平台/租户后台重发。全方法 TenantHelper.ignore（异步/平台/回调上下文安全）
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class NotifyService {
+
+    private static final String STATUS_SUCCESS = "0";
+    private static final String STATUS_FAIL = "1";
+
+    private final NotifyLogMapper notifyLogMapper;
+    private final TenantNotifyMapper tenantNotifyMapper;
+    private final FawrsPlatformConfigMapper platformConfigMapper;
+    private final TenantContactMapper tenantContactMapper;
+    private final ObjectProvider<SmsService> smsServiceProvider;
+    private final ObjectProvider<MpPlatformService> mpPlatformServiceProvider;
+    private final ObjectMapper objectMapper;
+    private final PlatformScopeService platformScopeService;
+
+    /**
+     * 场景通知（异步线程/回调上下文均可调用；永不抛异常）
+     */
+    public void send(String tenantId, String scene, Map<String, String> params) {
+        TenantHelper.ignore(() -> {
+            try {
+                doSend(tenantId, scene, params);
+            } catch (Exception e) {
+                log.error("[NOTIFY] 场景通知异常 tenant={} scene={} : {}", tenantId, scene, e.getMessage());
+            }
+        });
+    }
+
+    private void doSend(String tenantId, String scene, Map<String, String> params) {
+        String openid = resolveTarget(tenantId, NotifyLog.CHANNEL_WECHAT_MP);
+        String phone = resolveTarget(tenantId, NotifyLog.CHANNEL_ALIYUN_SMS);
+        boolean delivered = false;
+        if (StringUtils.isNotBlank(openid)) {
+            deliver(tenantId, scene, NotifyLog.CHANNEL_WECHAT_MP, openid, params, null);
+            delivered = true;
+        }
+        if (StringUtils.isNotBlank(phone)) {
+            deliver(tenantId, scene, NotifyLog.CHANNEL_ALIYUN_SMS, phone, params, null);
+            delivered = true;
+        }
+        if (!delivered) {
+            // 无接收人：记失败留痕，平台补配接收人后可重发
+            NotifyLog fail = newLog(tenantId, scene, NotifyLog.CHANNEL_ALIYUN_SMS, "-", params);
+            fail.setStatus(STATUS_FAIL);
+            fail.setError("未配置通知接收人（openid/手机号），且租户无联系人手机号");
+            insertLog(fail);
+            log.warn("[NOTIFY] 无通知接收人 tenant={} scene={}", tenantId, scene);
+        }
+    }
+
+    /**
+     * 单通道投递并留痕；existing 非空时原地更新（重发）
+     */
+    private void deliver(String tenantId, String scene, String channel, String target,
+                         Map<String, String> params, NotifyLog existing) {
+        NotifyLog row = existing == null ? newLog(tenantId, scene, channel, target, params) : existing;
+        try {
+            if (NotifyLog.CHANNEL_WECHAT_MP.equals(channel)) {
+                MpPlatformService mp = mpPlatformServiceProvider.getIfAvailable();
+                if (mp == null) {
+                    throw new ServiceException("公众号通道不可用（fawrs.integration.mp.provider=disabled）");
+                }
+                String tplId = configValue("notify.mp.tplid." + scene, "");
+                Map<String, String> data = StringUtils.isBlank(tplId)
+                    ? Map.of("content", render(configValue("notify.tpl." + scene, scene), params))
+                    : params;
+                mp.sendTemplateMessage(target, tplId, data);
+                row.setTemplateCode(tplId);
+            } else {
+                SmsService sms = smsServiceProvider.getIfAvailable();
+                if (sms == null) {
+                    throw new ServiceException("短信通道不可用（fawrs.integration.sms.provider=disabled）");
+                }
+                String tplCode = configValue("notify.sms.tplcode." + scene, "SMS");
+                sms.send(target, tplCode, params);
+                row.setTemplateCode(tplCode);
+            }
+            row.setStatus(STATUS_SUCCESS);
+            row.setError(null);
+        } catch (Exception e) {
+            row.setStatus(STATUS_FAIL);
+            row.setError(StringUtils.substring(e.getMessage(), 0, 500));
+            log.error("[NOTIFY] 发送失败 tenant={} scene={} channel={} target={} : {}", tenantId, scene, channel, target, e.getMessage());
+        }
+        row.setUpdateTime(LocalDateTime.now());
+        if (existing == null) {
+            insertLog(row);
+        } else {
+            TenantHelper.ignore(() -> notifyLogMapper.updateById(row));
+        }
+    }
+
+    /**
+     * 重发（平台可重发任意租户；租户仅本租户日志）
+     */
+    public void resend(Long logId, String onlyTenantId) {
+        TenantHelper.ignore(() -> {
+            NotifyLog row = notifyLogMapper.selectById(logId);
+            if (row == null) {
+                throw new ServiceException("通知记录不存在", 404);
+            }
+            if (onlyTenantId != null && !onlyTenantId.equals(row.getTenantId())) {
+                throw new ServiceException("无权重发他租户通知记录", 403);
+            }
+            platformScopeService.checkTenantVisible(platformScopeService.current(), row.getTenantId());
+            // 重发时按当前接收人配置重新解析触达对象（补配后重发才有效）；无配置则沿用日志原值
+            String target = resolveTarget(row.getTenantId(), row.getChannel());
+            if (StringUtils.isNotBlank(target)) {
+                row.setTarget(target);
+            }
+            Map<String, String> params = parseParams(row.getParams());
+            row.setRetryCount((row.getRetryCount() == null ? 0 : row.getRetryCount()) + 1);
+            deliver(row.getTenantId(), row.getScene(), row.getChannel(), row.getTarget(), params, row);
+            log.info("[NOTIFY] 重发完成 logId={} status={}", logId, row.getStatus());
+        });
+    }
+
+    /**
+     * 通知日志分页（tenantId 为空查全部=平台；否则本租户）
+     */
+    public TableDataInfo<NotifyLog> page(String tenantId, String scene, String channel, String status, PageQuery pageQuery) {
+        return page(tenantId, scene, channel, status, pageQuery, platformScopeService.current());
+    }
+
+    /**
+     * 通知日志分页（带平台子账号企业范围过滤）
+     */
+    public TableDataInfo<NotifyLog> page(String tenantId, String scene, String channel, String status,
+                                         PageQuery pageQuery, TenantScope scope) {
+        return TenantHelper.ignore(() -> {
+            LambdaQueryWrapper<NotifyLog> wrapper = new LambdaQueryWrapper<NotifyLog>()
+                .eq(StringUtils.isNotBlank(tenantId), NotifyLog::getTenantId, tenantId)
+                .eq(StringUtils.isNotBlank(scene), NotifyLog::getScene, scene)
+                .eq(StringUtils.isNotBlank(channel), NotifyLog::getChannel, channel)
+                .eq(StringUtils.isNotBlank(status), NotifyLog::getStatus, status)
+                .orderByDesc(NotifyLog::getId);
+            platformScopeService.applyTenantQuery(wrapper, NotifyLog::getTenantId, scope);
+            Page<NotifyLog> page = notifyLogMapper.selectPage(pageQuery.build(), wrapper);
+            return TableDataInfo.build(page);
+        });
+    }
+
+    /**
+     * 查询租户接收人（平台/租户本人）
+     */
+    public TenantNotify receiver(String tenantId) {
+        platformScopeService.checkTenantVisible(platformScopeService.current(), tenantId);
+        return TenantHelper.ignore(() -> tenantNotifyMapper.selectOne(new LambdaQueryWrapper<TenantNotify>()
+            .eq(TenantNotify::getTenantId, tenantId)));
+    }
+
+    /**
+     * 平台配置租户接收人（upsert）
+     */
+    public void saveReceiver(String tenantId, String openid, String phone) {
+        platformScopeService.checkTenantVisible(platformScopeService.current(), tenantId);
+        TenantHelper.ignore(() -> {
+            TenantNotify exist = tenantNotifyMapper.selectOne(new LambdaQueryWrapper<TenantNotify>()
+                .eq(TenantNotify::getTenantId, tenantId));
+            if (exist == null) {
+                TenantNotify row = new TenantNotify();
+                row.setTenantId(tenantId);
+                row.setNotifyOpenid(openid);
+                row.setNotifyPhone(phone);
+                row.setCreateTime(LocalDateTime.now());
+                tenantNotifyMapper.insert(row);
+            } else {
+                exist.setNotifyOpenid(openid);
+                exist.setNotifyPhone(phone);
+                exist.setUpdateTime(LocalDateTime.now());
+                tenantNotifyMapper.updateById(exist);
+            }
+        });
+    }
+
+    /**
+     * 解析通道触达对象（tenant_notify 优先；短信回退 sys_tenant.contact_phone；无则 null）
+     */
+    private String resolveTarget(String tenantId, String channel) {
+        TenantNotify receiver = tenantNotifyMapper.selectOne(new LambdaQueryWrapper<TenantNotify>()
+            .eq(TenantNotify::getTenantId, tenantId));
+        if (NotifyLog.CHANNEL_WECHAT_MP.equals(channel)) {
+            return receiver == null ? null : receiver.getNotifyOpenid();
+        }
+        String phone = receiver == null ? null : receiver.getNotifyPhone();
+        if (StringUtils.isBlank(phone)) {
+            phone = tenantContactMapper.contactPhone(tenantId);
+        }
+        return phone;
+    }
+
+    /**
+     * 文案渲染（{key} 占位符）
+     */
+    public String render(String template, Map<String, String> params) {
+        String result = template == null ? "" : template;
+        for (Map.Entry<String, String> entry : params.entrySet()) {
+            result = result.replace("{" + entry.getKey() + "}", entry.getValue() == null ? "" : entry.getValue());
+        }
+        return result;
+    }
+
+    private NotifyLog newLog(String tenantId, String scene, String channel, String target, Map<String, String> params) {
+        NotifyLog row = new NotifyLog();
+        row.setTenantId(tenantId);
+        row.setScene(scene);
+        row.setChannel(channel);
+        row.setTarget(target);
+        row.setParams(toJson(params));
+        row.setStatus(STATUS_SUCCESS);
+        row.setRetryCount(0);
+        row.setCreateTime(LocalDateTime.now());
+        return row;
+    }
+
+    private void insertLog(NotifyLog row) {
+        TenantHelper.ignore(() -> notifyLogMapper.insert(row));
+    }
+
+    private String configValue(String key, String defaultValue) {
+        FawrsPlatformConfig config = platformConfigMapper.selectById(key);
+        return config == null || config.getConfigValue() == null ? defaultValue : config.getConfigValue();
+    }
+
+    private String toJson(Map<String, String> params) {
+        try {
+            return objectMapper.writeValueAsString(params == null ? Map.of() : params);
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    private Map<String, String> parseParams(String json) {
+        try {
+            if (StringUtils.isBlank(json)) {
+                return new LinkedHashMap<>();
+            }
+            return objectMapper.readValue(json, new TypeReference<>() {
+            });
+        } catch (Exception e) {
+            return new LinkedHashMap<>();
+        }
+    }
+}

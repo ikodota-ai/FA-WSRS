@@ -1,0 +1,137 @@
+package org.dromara.fawrs.qrcode.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import lombok.RequiredArgsConstructor;
+import org.dromara.common.core.exception.ServiceException;
+import org.dromara.common.core.utils.StringUtils;
+import org.dromara.fawrs.identity.StoreLoginUser;
+import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
+import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
+import org.dromara.fawrs.sales.domain.SaleOrder;
+import org.dromara.fawrs.sales.domain.SaleOrderItem;
+import org.dromara.fawrs.sales.domain.SaleOrderQrcode;
+import org.dromara.fawrs.sales.dto.SaleSubmitBody;
+import org.dromara.fawrs.sales.mapper.SaleOrderQrcodeMapper;
+import org.dromara.fawrs.sales.service.SaleReturnAssembler;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 活码上报状态流转（PRD §18.3/§18.6，同事务随销售单提交/退货）：
+ * 提交销售 → 整单唯一码原子翻「已上报」+ 落 sale_order_qrcode 关联；
+ * 取消/作废/退货 → 涉及明细的已上报码回滚「未上报」（已领奖码不动，状态机无回滚边）。
+ */
+@Service
+@RequiredArgsConstructor
+public class QrcodeReportService {
+
+    private final QrcodeUniqueCodeMapper uniqueCodeMapper;
+    private final SaleOrderQrcodeMapper orderQrcodeMapper;
+
+    /**
+     * 提交关联：按明细条码归集 uniqueValues（数量须=明细 qty），逐码校验并原子翻「已上报」。
+     * 任一码非法即抛错整单回滚（调用方事务内）。
+     */
+    public void bindAndFlip(StoreLoginUser user, SaleOrder order, List<SaleOrderItem> orderItems,
+                            List<SaleSubmitBody.ItemInput> inputs) {
+        Map<String, List<String>> valuesByBarcode = new LinkedHashMap<>();
+        for (SaleSubmitBody.ItemInput input : inputs) {
+            if (input.getUniqueValues() != null && !input.getUniqueValues().isEmpty()) {
+                valuesByBarcode.computeIfAbsent(StringUtils.trim(input.getBarcode()), key -> new ArrayList<>())
+                    .addAll(input.getUniqueValues());
+            }
+        }
+        if (valuesByBarcode.isEmpty()) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        for (SaleOrderItem item : orderItems) {
+            List<String> values = valuesByBarcode.get(item.getBarcode());
+            if (values == null || values.isEmpty()) {
+                continue;
+            }
+            if (values.size() != item.getQty()) {
+                throw new ServiceException("[" + item.getProductName() + "] 活码数量(" + values.size()
+                    + ")与销售数量(" + item.getQty() + ")不一致");
+            }
+            Set<String> distinct = new HashSet<>(values);
+            if (distinct.size() != values.size()) {
+                throw new ServiceException("[" + item.getProductName() + "] 活码重复提交，请检查");
+            }
+            for (String value : values) {
+                flipToReported(user, order, item, StringUtils.trim(value), now);
+            }
+        }
+    }
+
+    /**
+     * 退货/作废回滚：按退货行从明细关联码中挑「已上报」的前 qty 个翻回「未上报」（FIFO）。
+     * 已领奖码不回滚（状态机 2 无回滚边）；行保留作历史。
+     */
+    public void rollback(String tenantId, List<SaleReturnAssembler.ReturnLine> lines) {
+        for (SaleReturnAssembler.ReturnLine line : lines) {
+            List<SaleOrderQrcode> links = orderQrcodeMapper.selectList(new LambdaQueryWrapper<SaleOrderQrcode>()
+                .eq(SaleOrderQrcode::getItemId, line.item().getId())
+                .orderByAsc(SaleOrderQrcode::getId));
+            if (links.isEmpty()) {
+                continue;
+            }
+            List<Long> codeIds = links.stream().map(SaleOrderQrcode::getCodeId).toList();
+            List<QrcodeUniqueCode> reported = uniqueCodeMapper.selectList(new LambdaQueryWrapper<QrcodeUniqueCode>()
+                .in(QrcodeUniqueCode::getId, codeIds)
+                .eq(QrcodeUniqueCode::getStatus, QrcodeUniqueCode.STATUS_REPORTED)
+                .orderByAsc(QrcodeUniqueCode::getId)
+                .last("limit " + line.qty()));
+            for (QrcodeUniqueCode code : reported) {
+                uniqueCodeMapper.update(null, new LambdaUpdateWrapper<QrcodeUniqueCode>()
+                    .eq(QrcodeUniqueCode::getId, code.getId())
+                    .eq(QrcodeUniqueCode::getStatus, QrcodeUniqueCode.STATUS_REPORTED)
+                    .set(QrcodeUniqueCode::getStatus, QrcodeUniqueCode.STATUS_UNREPORTED)
+                    .set(QrcodeUniqueCode::getReportOrderNo, null)
+                    .set(QrcodeUniqueCode::getReportTime, null)
+                    .set(QrcodeUniqueCode::getUpdateTime, LocalDateTime.now()));
+            }
+        }
+    }
+
+    private void flipToReported(StoreLoginUser user, SaleOrder order, SaleOrderItem item, String uniqueValue,
+                                LocalDateTime now) {
+        QrcodeUniqueCode code = uniqueCodeMapper.selectOne(new LambdaQueryWrapper<QrcodeUniqueCode>()
+            .eq(QrcodeUniqueCode::getUniqueValue, uniqueValue));
+        if (code == null) {
+            throw new ServiceException("活码不存在：" + uniqueValue);
+        }
+        if (!code.getBarcode().equals(item.getBarcode())) {
+            throw new ServiceException("活码与商品条码不匹配：" + uniqueValue);
+        }
+        int updated = uniqueCodeMapper.update(null, new LambdaUpdateWrapper<QrcodeUniqueCode>()
+            .eq(QrcodeUniqueCode::getId, code.getId())
+            .eq(QrcodeUniqueCode::getStatus, QrcodeUniqueCode.STATUS_UNREPORTED)
+            .set(QrcodeUniqueCode::getStatus, QrcodeUniqueCode.STATUS_REPORTED)
+            .set(QrcodeUniqueCode::getReportOrderNo, order.getOrderNo())
+            .set(QrcodeUniqueCode::getReportTime, now)
+            .set(QrcodeUniqueCode::getUpdateTime, now));
+        if (updated == 0) {
+            if (QrcodeUniqueCode.STATUS_CLAIMED.equals(code.getStatus())) {
+                throw new ServiceException(QrcodeScanService.MSG_CLAIMED + "：" + uniqueValue);
+            }
+            throw new ServiceException("活码已上报过销售，请勿重复报单：" + uniqueValue);
+        }
+        SaleOrderQrcode link = new SaleOrderQrcode();
+        link.setTenantId(user.getTenantId());
+        link.setOrderId(order.getId());
+        link.setItemId(item.getId());
+        link.setCodeId(code.getId());
+        link.setUniqueValue(uniqueValue);
+        link.setCreateTime(now);
+        orderQrcodeMapper.insert(link);
+    }
+}

@@ -1,0 +1,24 @@
+-- FA-WSRS 销售流程集成测试数据清理
+delete from wechat_open_release;
+delete from wechat_open_authorizer;
+delete from tenant_brand;
+delete from notify_log;
+delete from tenant_notify;
+delete from billing_flow;
+delete from tenant_account;
+delete from tenant_billing_config;
+delete from pay_order;
+delete from tenant_erp_config;
+delete from erp_sync_log;
+delete from sale_return_item;
+delete from sale_return_order;
+delete from sale_order_salesperson;
+delete from sale_order_item;
+delete from sale_order;
+delete from sku_barcode;
+delete from product_sku;
+delete from product;
+delete from salesperson;
+delete from store;
+delete from merchant;
+delete from sys_tenant where tenant_id in ('100001', '100002');

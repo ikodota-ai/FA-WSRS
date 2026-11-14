@@ -1,0 +1,27 @@
+-- FA-WSRS 子账号与数据范围集成测试清理
+delete from user_merchant_scope;
+delete from user_store_scope;
+delete ur from sys_user_role ur join sys_user u on ur.user_id = u.user_id where u.user_name like 'itag%';
+delete from sys_user where user_name like 'itag%';
+delete from sys_role_menu where role_id = 900101;
+delete from sys_role where role_id = 900101;
+delete from notify_log;
+delete from tenant_notify;
+delete from billing_flow;
+delete from tenant_account;
+delete from tenant_billing_config;
+delete from pay_order;
+delete from tenant_erp_config;
+delete from erp_sync_log;
+delete from sale_return_item;
+delete from sale_return_order;
+delete from sale_order_salesperson;
+delete from sale_order_item;
+delete from sale_order;
+delete from sku_barcode;
+delete from product_sku;
+delete from product;
+delete from salesperson;
+delete from store;
+delete from merchant;
+delete from sys_tenant where tenant_id in ('100001', '100002');

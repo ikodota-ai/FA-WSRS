@@ -1,0 +1,9 @@
+# 依赖与构建产物
+node_modules/
+unpackage/
+dist/
+.DS_Store
+*.log
+
+# 头脑风暴产物
+.superpowers/

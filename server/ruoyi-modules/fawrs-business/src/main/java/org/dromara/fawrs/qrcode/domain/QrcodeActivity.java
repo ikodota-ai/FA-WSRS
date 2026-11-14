@@ -1,0 +1,57 @@
+package org.dromara.fawrs.qrcode.domain;
+
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableLogic;
+import com.baomidou.mybatisplus.annotation.TableName;
+import lombok.Data;
+
+import java.time.LocalDateTime;
+
+/**
+ * 活码活动（领奖时间窗 + 红包规则 + 预算 + 商家范围 + 溯源开关）
+ */
+@Data
+@TableName("qrcode_activity")
+public class QrcodeActivity {
+
+    /** 状态：草稿 */
+    public static final String STATUS_DRAFT = "0";
+    /** 状态：启用 */
+    public static final String STATUS_ENABLED = "1";
+    /** 状态：停用 */
+    public static final String STATUS_DISABLED = "2";
+    /** 状态：结束 */
+    public static final String STATUS_FINISHED = "3";
+
+    @TableId(type = IdType.AUTO)
+    private Long id;
+    private String tenantId;
+    /** 活动名称 */
+    private String name;
+    /** 状态（0草稿/1启用/2停用/3结束） */
+    private String status;
+    /** 领奖开始时间 */
+    private LocalDateTime claimStartTime;
+    /** 领奖结束时间 */
+    private LocalDateTime claimEndTime;
+    /** 红包规则JSON（type=fixed金额amountFen / type=random区间minFen~maxFen） */
+    private String rewardRule;
+    /** 每用户每活动限领次数 */
+    private Integer perUserLimit;
+    /** 预算上限（分，0=不限） */
+    private Long budgetLimitFen;
+    /** 已发放累计（分，发放时原子累加） */
+    private Long budgetUsedFen;
+    /** 适用商家（空=名下全部；否则商家id逗号分隔） */
+    private String merchantScope;
+    /** 溯源展示开关JSON（brand/merchant/store/reportTime） */
+    private String traceConfig;
+    private String remark;
+    private Long createBy;
+    private LocalDateTime createTime;
+    private Long updateBy;
+    private LocalDateTime updateTime;
+    @TableLogic
+    private String delFlag;
+}

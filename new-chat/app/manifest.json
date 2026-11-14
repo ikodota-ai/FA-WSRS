@@ -1,0 +1,26 @@
+{
+    "name" : "博翔零售快速报销售系统",
+    "appid" : "__UNI__39B9FC2",
+    "description" : "博翔软件 · 鞋服快速报销售门店端（多品牌壳）",
+    "versionName" : "1.0.0",
+    "versionCode" : "100",
+    "transformPx" : false,
+    "vueVersion" : "3",
+    "mp-weixin" : {
+        "appid" : "wx0000000000000001",
+        "setting" : {
+            "urlCheck" : false
+        },
+        "usingComponents" : true
+    },
+    "app-plus" : {
+        "distribute" : {
+            "android" : {
+                "packagename" : "com.boxiang.saas"
+            },
+            "ios" : {
+                "bundleIdentifier" : "com.boxiang.saas"
+            }
+        }
+    }
+}

@@ -1,0 +1,20 @@
+[Unit]
+Description=FA-WSRS 博翔零售快速报销售系统后端
+After=network.target mysql.service redis.service
+
+[Service]
+Type=simple
+User=fawrs
+WorkingDirectory=/opt/fawrs/server
+# 生产 JDK 17+；/opt/fawrs/.env 环境变量注入（见 deploy/.env.example，键名为 Spring 宽松绑定）
+EnvironmentFile=-/opt/fawrs/.env
+ExecStart=/usr/bin/java -Xms1g -Xmx2g -jar /opt/fawrs/server/ruoyi-admin.jar \
+  --server.port=8081 \
+  --spring.profiles.active=prod
+Restart=on-failure
+RestartSec=10
+SuccessExitStatus=143
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

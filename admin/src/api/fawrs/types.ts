@@ -1,0 +1,170 @@
+// FA-WSRS 企业业务类型定义
+
+export interface PageQuery {
+  pageNum?: number;
+  pageSize?: number;
+}
+
+export interface MerchantVO {
+  id: number;
+  code: string;
+  name: string;
+  contact: string;
+  phone: string;
+  status: string;
+  remark: string;
+  createTime: string;
+}
+
+export interface MerchantForm {
+  id?: number;
+  code: string;
+  name: string;
+  contact?: string;
+  phone?: string;
+  remark?: string;
+  password?: string;
+}
+
+export interface MerchantQuery extends PageQuery {
+  keyword?: string;
+  status?: string;
+}
+
+export interface StoreVO {
+  id: number;
+  merchantId: number;
+  code: string;
+  name: string;
+  province: string;
+  city: string;
+  district: string;
+  address: string;
+  status: string;
+  createTime: string;
+}
+
+export interface StoreForm {
+  id?: number;
+  merchantId?: number;
+  code: string;
+  name: string;
+  province: string;
+  city: string;
+  district?: string;
+  address?: string;
+  rawPassword?: string;
+}
+
+export interface StoreQuery extends PageQuery {
+  merchantId?: number;
+  keyword?: string;
+  status?: string;
+}
+
+export interface SalespersonVO {
+  id: number;
+  storeId: number;
+  name: string;
+  isDefault: string;
+  status: string;
+  password: string;
+  createTime: string;
+}
+
+export interface ProductVO {
+  id: number;
+  code: string;
+  name: string;
+  category: string;
+  brand: string;
+  year: string;
+  season: string;
+  gender: string;
+  fabric: string;
+  supplier: string;
+  retailPrice: string;
+  status: string;
+  remark: string;
+  createTime: string;
+}
+
+export interface SkuBarcodeForm {
+  barcode: string;
+  barcodeType?: string;
+  isPrimary?: string;
+}
+
+export interface ProductSkuForm {
+  id?: number;
+  colorCode: string;
+  colorName: string;
+  sizeCode: string;
+  sizeName: string;
+  barcodes: SkuBarcodeForm[];
+}
+
+export interface ProductForm {
+  id?: number;
+  code: string;
+  name: string;
+  category?: string;
+  brand?: string;
+  year?: string;
+  season?: string;
+  gender?: string;
+  fabric?: string;
+  supplier?: string;
+  retailPrice: string;
+  remark?: string;
+  skus: ProductSkuForm[];
+}
+
+export interface ProductQuery extends PageQuery {
+  keyword?: string;
+}
+
+export interface ProductDetail {
+  product: ProductVO;
+  skus: any[];
+  barcodes: any[];
+}
+
+export interface SaleOrderVO {
+  id: number;
+  orderNo: string;
+  storeId: number;
+  merchantId: number;
+  status: string;
+  source: string;
+  totalQty: number;
+  totalAmount: string;
+  bizDate: string;
+  erpSyncStatus: string;
+  createTime: string;
+}
+
+export interface SaleQuery extends PageQuery {
+  storeId?: number;
+  merchantId?: number;
+  status?: string;
+  keyword?: string;
+  startDate?: string;
+  endDate?: string;
+}
+
+export interface SaleDetail {
+  order: SaleOrderVO;
+  items: any[];
+  salespersons: any[];
+  storeName: string;
+}
+
+export interface WorkbenchStats {
+  todayOrderCount: number;
+  todayQty: number;
+  todayAmount: string;
+  storeCount: number;
+  merchantCount: number;
+  productCount: number;
+}

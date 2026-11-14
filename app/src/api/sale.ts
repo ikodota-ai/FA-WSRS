@@ -1,0 +1,77 @@
+import { request } from './request';
+import type { BarcodeResolve, ReturnResult, SaleDetail, SaleOrderVO, SubmitResult, TableData } from './types';
+
+/** 条码解析（扫码即显商品信息） */
+export function resolveBarcode(barcode: string): Promise<BarcodeResolve> {
+  return request<BarcodeResolve>({ url: '/store-api/sale/resolve/' + encodeURIComponent(barcode) });
+}
+
+/** 扫码解析分流（普通条码 / 活码URL；活码验签+状态检查，命中返回商品快照+唯一值） */
+export function scanContent(content: string): Promise<BarcodeResolve> {
+  return request<BarcodeResolve>({ url: '/store-api/sale/scan', method: 'POST', data: { content } });
+}
+
+export interface SubmitItem {
+  barcode: string;
+  qty: number;
+  /** 活码唯一值列表（一物一码；数量须=qty） */
+  uniqueValues?: string[];
+  /** OCR 草稿字段（条码未建档时兜底建档） */
+  productCode?: string;
+  productName?: string;
+  colorName?: string;
+  sizeName?: string;
+  retailPrice?: string;
+  ocrImage?: string;
+}
+
+/** 报销售提交（requestId 幂等） */
+export function submitSale(requestId: string, source: string, items: SubmitItem[], salespersonIds?: number[]): Promise<SubmitResult> {
+  return request<SubmitResult>({
+    url: '/store-api/sale/submit',
+    method: 'POST',
+    data: { requestId, source, items, salespersonIds }
+  });
+}
+
+export interface ReturnItemInput {
+  orderItemId: number;
+  qty: number;
+}
+
+/** 退货/作废（requestId 幂等；type: partial 部分退 / void 整单作废） */
+export function submitReturn(
+  requestId: string,
+  orderId: number,
+  type: 'partial' | 'void',
+  reason: string,
+  items?: ReturnItemInput[]
+): Promise<ReturnResult> {
+  return request<ReturnResult>({
+    url: '/store-api/sale/return',
+    method: 'POST',
+    data: { requestId, orderId, type, reason, items }
+  });
+}
+
+export interface SalePageQuery {
+  pageNum: number;
+  pageSize: number;
+  startDate?: string;
+  endDate?: string;
+  status?: string;
+}
+
+/** 分页查单 */
+export function pageSale(query: SalePageQuery): Promise<TableData<SaleOrderVO>> {
+  const params = Object.entries(query)
+    .filter(([, v]) => v !== undefined && v !== '')
+    .map(([k, v]) => k + '=' + encodeURIComponent(String(v)))
+    .join('&');
+  return request<TableData<SaleOrderVO>>({ url: '/store-api/sale/page?' + params });
+}
+
+/** 单据详情 */
+export function getSaleDetail(id: number): Promise<SaleDetail> {
+  return request<SaleDetail>({ url: '/store-api/sale/' + id });
+}

@@ -1,0 +1,27 @@
+-- FA-WSRS 活码扫码上报集成测试清理
+delete from qrcode_claim_log;
+delete from tenant_wework_config;
+delete from qrcode_wework_bind;
+delete from qrcode_scan_log;
+delete from sale_order_qrcode;
+delete from qrcode_unique_code;
+delete from qrcode_batch;
+delete from qrcode_activity;
+delete from qrcode_secret;
+delete from billing_flow;
+delete from tenant_account;
+delete from tenant_billing_config;
+delete from tenant_erp_config;
+delete from erp_sync_log;
+delete from sale_return_item;
+delete from sale_return_order;
+delete from sale_order_salesperson;
+delete from sale_order_item;
+delete from sale_order;
+delete from sku_barcode;
+delete from product_sku;
+delete from product;
+delete from salesperson;
+delete from store;
+delete from merchant;
+delete from sys_tenant where tenant_id in ('100001', '100002');

@@ -1,0 +1,43 @@
+--- # 数据源配置（测试库 fawrs_test，与开发库隔离）
+spring:
+  datasource:
+    type: com.zaxxer.hikari.HikariDataSource
+    dynamic:
+      p6spy: false
+      primary: master
+      strict: true
+      datasource:
+        master:
+          type: ${spring.datasource.type}
+          driverClassName: com.mysql.cj.jdbc.Driver
+          url: jdbc:mysql://localhost:3306/fawrs_test?useUnicode=true&characterEncoding=UTF-8&zeroDateTimeBehavior=convertToNull&useSSL=true&serverTimezone=GMT%2B8&autoReconnect=true&rewriteBatchedStatements=true&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true
+          username: root
+          password: 133301
+      hikari:
+        maxPoolSize: 10
+        minIdle: 2
+
+--- # redis 单机配置（测试用 db 1，与开发数据隔离）
+spring.data:
+  redis:
+    host: localhost
+    port: 6379
+    database: 1
+    timeout: 10s
+    ssl.enabled: false
+
+--- # 测试关闭外部组件
+spring.boot.admin.client:
+  enabled: false
+snail-job:
+  enabled: false
+captcha:
+  enable: false
+api-decrypt:
+  enabled: false
+
+--- # 企微 API 桩（WeworkLinkIntegrationTest：HttpServer 127.0.0.1:18099）
+fawrs:
+  integration:
+    qrcode:
+      wework-api-base: http://127.0.0.1:18099

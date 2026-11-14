@@ -1,0 +1,124 @@
+// 门店端 API 类型定义
+
+export interface R<T = any> {
+  code: number;
+  msg: string;
+  data: T;
+}
+
+export interface TableData<T = any> {
+  total: number;
+  rows: T[];
+  code: number;
+  msg: string;
+}
+
+export type StoreIdentity = 'merchant' | 'store' | 'staff';
+
+export interface LoginResult {
+  access_token: string;
+  clientId: string;
+  identity: StoreIdentity;
+  displayName: string;
+  merchantId?: number;
+  storeId?: number;
+  salespersonId?: number;
+  storeCode?: string;
+  storeName?: string;
+  tenantId?: string;
+}
+
+export interface BrandInfo {
+  platformName: string;
+  logo: string;
+  servicePhone: string;
+  themeColor?: string;
+}
+
+export interface BarcodeResolve {
+  barcode: string;
+  productCode: string;
+  productName: string;
+  colorName: string;
+  sizeName: string;
+  retailPrice: string;
+  /** 活码命中时返回（唯一值随提交上报） */
+  qrcode?: {
+    uniqueValue: string;
+    activityId: number;
+  };
+}
+
+export interface SaleOrderVO {
+  id: number;
+  orderNo: string;
+  storeId: number;
+  merchantId: number;
+  status: string;
+  source: string;
+  totalQty: number;
+  totalAmount: string;
+  bizDate: string;
+  erpSyncStatus: string;
+  createTime: string;
+}
+
+export interface SaleItemVO {
+  id: number;
+  barcode: string;
+  productCode: string;
+  productName: string;
+  colorName: string;
+  sizeName: string;
+  qty: number;
+  returnedQty: number;
+  unitPrice: string;
+  amount: string;
+}
+
+export interface SaleDetail {
+  order: SaleOrderVO;
+  items: SaleItemVO[];
+  salespersons: { id: number; salespersonName: string }[];
+  storeName: string;
+}
+
+export interface SubmitResult {
+  orderId: number;
+  orderNo: string;
+  duplicated: boolean;
+}
+
+/** OCR 吊牌识别草稿（不落库，人工核对后随报单提交） */
+export interface OcrDraft {
+  image: string;
+  imageUrl: string;
+  barcode: string;
+  productCode: string;
+  productName: string;
+  colorName: string;
+  sizeNames: string[];
+  retailPrice: string;
+  rawText: string;
+  mock: boolean;
+}
+
+/** 退货/作废提交结果 */
+export interface ReturnResult {
+  returnId: number;
+  returnNo: string;
+  type: string;
+  totalQty: number;
+  totalAmount: string;
+  duplicated: boolean;
+}
+
+/** 营业员 */
+export interface Salesperson {
+  id: number;
+  storeId: number;
+  name: string;
+  status: string;
+  isDefault: string;
+  createTime: string;
+}
