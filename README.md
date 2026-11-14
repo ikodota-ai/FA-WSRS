@@ -1,5 +1,7 @@
 # FA-WSRS 博翔零售快速报销售系统
 
+仓库：git@github.com:ikodota-ai/FA-WSRS.git（私有，main 分支；构建产物与真实 .env 不入库）
+
 鞋服行业多企业 SaaS：活码报销售 + 防伪溯源 + 企微领奖 + 计费充值 + OEM 贴牌。
 
 ## 技术栈
