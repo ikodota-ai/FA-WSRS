@@ -261,6 +261,7 @@ FA-WSRS/
 | M14.1 | **租户到期闭环**：V22 两键配置（提醒天数/自动停用）+ 企业侧到期横幅（workbench/notice）+ 每小时巡检到期自动停用（走框架 updateTenantStatus 清 sys_tenant#30d 缓存，否则 30 天旧缓存仍可登录）+ 平台侧到期标记（计费页/看板） | TenantExpiryIntegrationTest 3 例（缓存坑留证） |
 | M14.2 | **运营看板增强**：ops/stats 加扫码量（今日/累计）+近7日活跃企业+红包发放（笔数/金额）+即将到期企业表 | 同上 3 例含新指标断言 |
 | M14.3 | **小程序隐私合规**：隐私政策页（pages/my/privacy）+我的入口+《PRIVACY.md》微信后台登记指引 | app build:h5 通过 |
+| M14.5 | **企业角色管理修复**：V23 套餐+存量管理员角色补「菜单查询」按钮 1013（新增角色弹窗加载菜单树需 system:menu:query；只授按钮不放菜单管理页，树按角色过滤防越权） | permtest 实测 treeselect 200+全量回归绿 |
 | M14.4 | **数据库每日备份**：deploy/backup.sh（单事务 mysqldump+gzip+30 天滚动，5.7 兼容）+DEPLOY §5.1 crontab | 本地实测 62 表 26K gz |
 
 > 进度（2026-10-08）：**11.7 真实凭证切换完成（契约+核查+演练留证）**。① 《WECHAT-COM-MAPPING.md》契约文档：四接口映射（①加企微回调[add_external_contact 事件/URL 验证/AES 解密，端点待真实接入]、②绑定三方案[state 参数首选/welcome_code 兜底/unionid 打通]、③消息推送[欢迎语 send_welcome_msg/add_msg_task/access_token 缓存策略]、④红包发放[企业红包 sendworkredpack 首选+商家转账到零钱 v3 备选，mch_billno 幂等键/错误码映射]）+ 7 项待真实账号确认清单 + 三步演练脚本。② CREDENTIALS.md 增补「§6 企业微信/企业支付（租户级）」：与平台级凭证区别（企业出资/私域归企业）、AES 入库配置入口、回调登记位、通道核查用法、上线清单引用。③ 通道核查扩展租户级：`IntegrationCheckService.checkTenantWework(tenantId)`（无配置/provider=mock→OK 模拟降级说明；wework 四要素不全→501 指明缺项；齐全→OK 契约先行说明），`/fawrs/platform/integration/check` 加 tenantId 可选参。④ 测试：`IntegrationCheckIntegrationTest.tenantWeworkCheck`（留空 Mock OK→假 wework OK 契约先行，try/finally 清配置防污染）；**全量回归 173 绿**（business 50+demo-erp 5+admin 118）。⑤ 三步演练留证：留空→Mock 核查 OK；假 wework 四要素→核查 OK 契约先行+领奖链路降级 Mock 发放成功（WARN 日志）；真链路=待真实凭证（文档 §6 脚本与验收口径）。
