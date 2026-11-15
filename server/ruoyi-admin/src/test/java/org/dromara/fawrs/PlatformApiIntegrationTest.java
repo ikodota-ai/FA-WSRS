@@ -91,10 +91,13 @@ class PlatformApiIntegrationTest {
         String company = "集成测试批发商" + System.currentTimeMillis() % 100000;
         JsonNode opened = call(platform, "POST", "/fawrs/platform/tenant/open",
             "{\"companyName\":\"" + company + "\",\"contactUserName\":\"测试联系人\",\"contactPhone\":\"13900000000\","
-                + "\"username\":\"test" + System.currentTimeMillis() % 100000 + "\",\"password\":\"123456\"}");
+                + "\"password\":\"123456\"}");
         assertEquals(200, opened.at("/code").asInt(), "开户失败：" + opened);
         String newTenantId = opened.at("/data/tenantId").asText();
         assertTrue(newTenantId != null && !newTenantId.isBlank(), "返回租户编号");
+        String adminUsername = "admin@" + newTenantId;
+        assertEquals(adminUsername, opened.at("/data/username").asText(), "企业主管理员账号使用固定命名规则");
+        login("", adminUsername, "123456");
 
         // 计费账户 + 参数
         assertEquals(0, billingService.balance(newTenantId), "新户余额 0");
@@ -110,6 +113,16 @@ class PlatformApiIntegrationTest {
             }
         }
         assertTrue(found, "租户列表含新户");
+
+        // V24：开户默认角色（ops/finance/agent）自动建成
+        java.util.List<String> roleKeys = org.dromara.common.tenant.helper.TenantHelper.ignore(() -> {
+            org.dromara.system.mapper.SysRoleMapper roleMapper = org.dromara.common.core.utils.SpringUtils.getBean(org.dromara.system.mapper.SysRoleMapper.class);
+            return roleMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<org.dromara.system.domain.SysRole>()
+                .eq(org.dromara.system.domain.SysRole::getTenantId, newTenantId))
+                .stream().map(org.dromara.system.domain.SysRole::getRoleKey).sorted().toList();
+        });
+        assertTrue(roleKeys.contains("ops") && roleKeys.contains("finance") && roleKeys.contains("agent"),
+            "默认角色 ops/finance/agent 应自动建成，实际：" + roleKeys);
     }
 
     @Test

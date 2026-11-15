@@ -42,9 +42,12 @@ public class StoreAuthService {
 
     private StoreLoginUser loginMerchant(String code, String rawPassword) {
         Merchant merchant = TenantHelper.ignore(() -> merchantMapper.selectOne(
-            new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Merchant>().eq(Merchant::getCode, code)));
+            new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Merchant>()
+                .eq(Merchant::getUsername, code)
+                .or(wrapper -> wrapper.isNull(Merchant::getUsername).eq(Merchant::getCode, code))
+                .last("limit 1")));
         if (merchant == null) {
-            throw new ServiceException("商家编码不存在");
+            throw new ServiceException("商家账号不存在");
         }
         checkStatus(merchant.getStatus(), "商家");
         checkLocked(merchant.getFailedAttempts(), merchant.getLockedUntil());

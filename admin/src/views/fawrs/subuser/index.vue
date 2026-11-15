@@ -71,7 +71,10 @@
     <el-dialog v-model="dialog.visible" :title="dialog.title" width="560px" append-to-body>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
         <el-form-item v-if="!form.userId" label="登录账号" prop="userName">
-          <el-input v-model="form.userName" placeholder="企业内唯一，登录用" maxlength="30" />
+          <el-input v-model="form.userName" placeholder="只填写账号前缀" maxlength="20">
+            <template #append>@{{ userStore.tenantId }}</template>
+          </el-input>
+          <div class="scope-tip">完整账号：{{ form.userName || '前缀' }}@{{ userStore.tenantId }}，后缀固定无需填写</div>
         </el-form-item>
         <el-form-item label="姓名" prop="nickName">
           <el-input v-model="form.nickName" maxlength="30" />
@@ -121,12 +124,14 @@
 <script setup name="FawrsSubUser" lang="ts">
 import { computed, getCurrentInstance, nextTick, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus';
+import { useUserStore } from '@/store/modules/user';
 import {
   addSubUser, changeSubUserStatus, deleteSubUser, getSubUser,
   pageSubUser, resetSubUserPassword, roleOptions, scopeTree, updateSubUser
 } from '@/api/fawrs/subuser';
 
 const { proxy } = getCurrentInstance() as any;
+const userStore = useUserStore();
 
 const loading = ref(false);
 const submitting = ref(false);

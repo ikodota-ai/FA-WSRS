@@ -13,7 +13,7 @@ public class StoreLoginBody {
     @NotBlank(message = "登录身份不能为空")
     private String identity;
 
-    /** 商家编码 或 门店编码 */
+    /** 商家账号 或 门店编码 */
     @NotBlank(message = "编码不能为空")
     private String code;
 

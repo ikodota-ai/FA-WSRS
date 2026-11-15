@@ -12,6 +12,7 @@ import org.dromara.common.satoken.utils.LoginHelper;
 import org.dromara.common.tenant.helper.TenantHelper;
 import org.dromara.fawrs.org.domain.Merchant;
 import org.dromara.fawrs.org.mapper.MerchantMapper;
+import org.dromara.fawrs.identity.GlobalAccountService;
 import org.dromara.fawrs.scope.UserScope;
 import org.dromara.fawrs.scope.UserScopeService;
 import org.springframework.stereotype.Service;
@@ -27,6 +28,7 @@ public class MerchantService {
 
     private final MerchantMapper merchantMapper;
     private final UserScopeService userScopeService;
+    private final GlobalAccountService globalAccountService;
 
     public TableDataInfo<Merchant> pageList(String keyword, String status, PageQuery pageQuery) {
         UserScope scope = userScopeService.current();
@@ -49,12 +51,14 @@ public class MerchantService {
         return merchant;
     }
 
-    public void add(Merchant merchant, String rawPassword) {
+    public String add(Merchant merchant, String rawPassword) {
         validate(merchant);
         if (StringUtils.isBlank(rawPassword)) {
             throw new ServiceException("初始密码不能为空");
         }
+        merchant.setUsername(globalAccountService.merchantUsername(merchant.getUsername(), merchant.getCode()));
         checkCodeUnique(merchant.getCode(), null);
+        checkUsernameUnique(merchant.getUsername());
         merchant.setId(null);
         merchant.setTenantId(LoginHelper.getTenantId());
         merchant.setPassword(BCrypt.hashpw(rawPassword));
@@ -67,6 +71,7 @@ public class MerchantService {
         if (!scope.all()) {
             userScopeService.grantMerchant(LoginHelper.getUserId(), merchant.getId());
         }
+        return merchant.getUsername();
     }
 
     public void edit(Merchant merchant) {
@@ -77,6 +82,7 @@ public class MerchantService {
         }
         userScopeService.checkMerchantVisible(userScopeService.current(), merchant.getId());
         checkCodeUnique(merchant.getCode(), merchant.getId());
+        merchant.setUsername(null);
         merchant.setPassword(null);
         merchant.setFailedAttempts(null);
         merchant.setLockedUntil(null);
@@ -120,6 +126,14 @@ public class MerchantService {
             .ne(excludeId != null, Merchant::getId, excludeId)));
         if (count > 0) {
             throw new ServiceException("商家编码已存在：" + code);
+        }
+    }
+
+    private void checkUsernameUnique(String username) {
+        Long count = TenantHelper.ignore(() -> merchantMapper.selectCount(new LambdaQueryWrapper<Merchant>()
+            .eq(Merchant::getUsername, username)));
+        if (count != null && count > 0) {
+            throw new ServiceException("商家老板登录账号已存在：" + username);
         }
     }
 }

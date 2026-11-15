@@ -29,8 +29,10 @@ import org.dromara.fawrs.qrcode.mapper.QrcodeClaimLogMapper;
 import org.dromara.fawrs.qrcode.domain.QrcodeClaimLog;
 import org.dromara.fawrs.qrcode.domain.QrcodeScanLog;
 import org.dromara.system.domain.SysTenant;
+import org.dromara.system.domain.SysUser;
 import org.dromara.system.domain.bo.SysTenantBo;
 import org.dromara.system.mapper.SysTenantMapper;
+import org.dromara.system.mapper.SysUserMapper;
 import org.dromara.system.service.ISysTenantService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,6 +55,7 @@ public class PlatformTenantService {
 
     private final ISysTenantService sysTenantService;
     private final SysTenantMapper sysTenantMapper;
+    private final SysUserMapper sysUserMapper;
     private final BillingService billingService;
     private final BillingParamService billingParamService;
     private final BillingNotifyService billingNotifyService;
@@ -63,24 +66,39 @@ public class PlatformTenantService {
     private final QrcodeScanLogMapper qrcodeScanLogMapper;
     private final QrcodeClaimLogMapper qrcodeClaimLogMapper;
     private final TenantExpiryService tenantExpiryService;
+    private final TenantDefaultRoleService tenantDefaultRoleService;
+    private final org.dromara.fawrs.identity.GlobalAccountService globalAccountService;
 
     /**
      * 开户：创建租户（框架同步角色/部门/管理员/字典）→ 自动建计费账户 + 计费参数（平台默认值）
      */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> openTenant(SysTenantBo bo) {
-        if (StringUtils.isBlank(bo.getCompanyName()) || StringUtils.isBlank(bo.getUsername())
-            || StringUtils.isBlank(bo.getPassword())) {
-            throw new ServiceException("公司名/管理员账号/管理员密码不能为空");
+        if (StringUtils.isBlank(bo.getCompanyName()) || StringUtils.isBlank(bo.getPassword())) {
+            throw new ServiceException("公司名/管理员密码不能为空");
         }
         TenantScope scope = platformScopeService.current();
         platformScopeService.assertCanOpen(scope);
+        bo.setUsername("admin");
         sysTenantService.insertByBo(bo);
-        String tenantId = bo.getTenantId() == null ? findTenantIdByCompany(bo.getCompanyName()) : bo.getTenantId();
-        if (StringUtils.isBlank(tenantId)) {
-            SysTenant created = sysTenantMapper.selectById(bo.getId());
-            tenantId = created == null ? null : created.getTenantId();
+        SysTenant created = sysTenantMapper.selectById(bo.getId());
+        if (created == null || StringUtils.isBlank(created.getTenantId())) {
+            throw new ServiceException("开户后未查询到企业编号");
         }
+        String tenantId = created.getTenantId();
+        String adminUsername = globalAccountService.tenantAdminUsername(tenantId);
+        globalAccountService.assertUsernameGloballyFree(adminUsername);
+        SysUser admin = TenantHelper.ignore(() -> sysUserMapper.selectOne(new LambdaQueryWrapper<SysUser>()
+            .eq(SysUser::getTenantId, tenantId).eq(SysUser::getUserName, "admin").last("limit 1")));
+        if (admin == null) {
+            throw new ServiceException("开户后未查询到企业管理员");
+        }
+        SysUser accountUpdate = new SysUser();
+        accountUpdate.setUserId(admin.getUserId());
+        accountUpdate.setUserName(adminUsername);
+        accountUpdate.setNickName(adminUsername);
+        TenantHelper.ignore(() -> sysUserMapper.updateById(accountUpdate));
+        bo.setUsername(adminUsername);
         // 计费账户 + 计费参数（继承平台默认值）
         billingService.ensureAccount(tenantId);
         BillingParamService.EffectiveParams defaults = billingParamService.resolve(tenantId);
@@ -91,6 +109,8 @@ public class PlatformTenantService {
         config.setBlockOnOverdraft(defaults.blockOnOverdraft() ? "1" : "0");
         config.setAlertThreshold(defaults.alertThreshold());
         billingParamService.saveTenantConfig(config);
+        // V24：开户默认角色（运营/财务/代管），子账号页直接可选
+        tenantDefaultRoleService.seedDefaults(tenantId);
         if (!scope.all()) {
             platformScopeService.grantTenant(LoginHelper.getUserId(), tenantId);
         }
@@ -102,14 +122,6 @@ public class PlatformTenantService {
         result.put("username", bo.getUsername());
         result.put("balance", 0);
         return result;
-    }
-
-    private String findTenantIdByCompany(String companyName) {
-        SysTenant hit = sysTenantMapper.selectOne(new LambdaQueryWrapper<SysTenant>()
-            .eq(SysTenant::getCompanyName, companyName)
-            .orderByDesc(SysTenant::getId)
-            .last("limit 1"));
-        return hit == null ? null : hit.getTenantId();
     }
 
     /**

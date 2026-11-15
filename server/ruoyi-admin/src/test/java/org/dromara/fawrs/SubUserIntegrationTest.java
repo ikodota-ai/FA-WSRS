@@ -58,10 +58,11 @@ class SubUserIntegrationTest {
     // ---------- 基础工具 ----------
 
     private String adminLogin(String username, String password) throws Exception {
+        String loginUsername = username.startsWith("itag") && !username.contains("@") ? username + "@100001" : username;
         MvcResult result = mockMvc.perform(post("/auth/login")
                 .header("clientid", ADMIN_CLIENT_ID)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(("{\"tenantId\":\"100001\",\"username\":\"" + username + "\",\"password\":\"" + password
+                .content(("{\"tenantId\":\"\",\"username\":\"" + loginUsername + "\",\"password\":\"" + password
                     + "\",\"clientId\":\"" + ADMIN_CLIENT_ID + "\",\"grantType\":\"password\"}").getBytes(StandardCharsets.UTF_8)))
             .andReturn();
         JsonNode root = readJson(result);
@@ -113,7 +114,10 @@ class SubUserIntegrationTest {
             "{\"userName\":\"" + userName + "\",\"nickName\":\"测试\" ,\"password\":\"123456\","
                 + "\"roleIds\":[" + ROLE_AGENT + "],\"merchantIds\":" + merchantIds + ",\"storeIds\":" + storeIds + "}");
         assertEquals(200, resp.get("code").asInt(), "创建子账号失败：" + resp);
-        return resp.get("data").asLong();
+        long userId = resp.get("data").asLong();
+        JsonNode detail = adminCall(adminToken, "GET", "/fawrs/subuser/" + userId, null);
+        assertEquals(userName + "@100001", detail.at("/data/userName").asText(), "企业员工账号自动追加租户编号");
+        return userId;
     }
 
     private JsonNode readJson(MvcResult result) throws Exception {
@@ -223,18 +227,35 @@ class SubUserIntegrationTest {
         String agent = adminLogin("itagA", "123456");
 
         JsonNode created = adminCall(agent, "POST", "/fawrs/org/merchant",
-            "{\"code\":\"MIT01\",\"name\":\"自建商家\",\"password\":\"123456\"}");
+            "{\"code\":\"MIT01\",\"username\":\"owner\",\"name\":\"自建商家\",\"password\":\"123456\"}");
         assertEquals(200, created.get("code").asInt(), "子账号建商家失败：" + created);
+        assertEquals("owner@mMIT01", created.at("/data").asText(), "商家老板账号自动追加商家编号后缀");
+
+        MvcResult merchantLogin = mockMvc.perform(post("/store-api/auth/login")
+                .header("clientid", STORE_CLIENT_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"identity\":\"merchant\",\"code\":\"owner@mMIT01\",\"password\":\"123456\"}")
+            ).andExpect(status().isOk()).andReturn();
+        assertEquals(200, readJson(merchantLogin).at("/code").asInt(), "商家老板应使用完整账号登录：" + readJson(merchantLogin));
 
         JsonNode merchants = adminCall(agent, "GET", "/fawrs/org/merchant/list?pageNum=1&pageSize=20", null);
         assertEquals(2, merchants.at("/rows").size(), "自建商家自动授权可见：" + merchants);
         boolean found = false;
+        long createdMerchantId = -1;
         for (JsonNode row : merchants.at("/rows")) {
             if ("MIT01".equals(row.at("/code").asText())) {
                 found = true;
+                createdMerchantId = row.at("/id").asLong();
+                assertEquals("owner@mMIT01", row.at("/username").asText());
             }
         }
         assertTrue(found, "列表含自建商家");
+
+        JsonNode edited = adminCall(agent, "PUT", "/fawrs/org/merchant",
+            "{\"id\":" + createdMerchantId + ",\"code\":\"MIT01\",\"username\":\"changed@mMIT01\",\"name\":\"自建商家\"}");
+        assertEquals(200, edited.at("/code").asInt(), "编辑商家基础资料失败：" + edited);
+        JsonNode merchantDetail = adminCall(agent, "GET", "/fawrs/org/merchant/" + createdMerchantId, null);
+        assertEquals("owner@mMIT01", merchantDetail.at("/data/username").asText(), "老板登录账号创建后不可修改");
     }
 
     @Test
@@ -269,7 +290,7 @@ class SubUserIntegrationTest {
         long userId = createSubUser(csa, "itagD", "[" + MERCHANT1 + "]", "[]");
 
         JsonNode detail = adminCall(csa, "GET", "/fawrs/subuser/" + userId, null);
-        assertEquals("itagD", detail.at("/data/userName").asText());
+        assertEquals("itagD@100001", detail.at("/data/userName").asText());
         assertEquals(ROLE_AGENT, detail.at("/data/roleIds/0").asLong());
         assertEquals(MERCHANT1, detail.at("/data/merchantIds/0").asLong());
 
@@ -289,7 +310,7 @@ class SubUserIntegrationTest {
         MvcResult loginAfterDelete = mockMvc.perform(post("/auth/login")
                 .header("clientid", ADMIN_CLIENT_ID)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(("{\"tenantId\":\"100001\",\"username\":\"itagD\",\"password\":\"abc12345\","
+                .content(("{\"tenantId\":\"100001\",\"username\":\"itagD@100001\",\"password\":\"abc12345\","
                     + "\"clientId\":\"" + ADMIN_CLIENT_ID + "\",\"grantType\":\"password\"}").getBytes(StandardCharsets.UTF_8)))
             .andReturn();
         assertNotEquals(200, readJson(loginAfterDelete).get("code").asInt(), "删除后应不可登录");

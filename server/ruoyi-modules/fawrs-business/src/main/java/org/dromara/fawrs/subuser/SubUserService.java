@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.constant.TenantConstants;
 import org.dromara.common.core.enums.UserType;
 import org.dromara.common.core.exception.ServiceException;
+import org.dromara.fawrs.identity.GlobalAccountService;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.mybatis.core.page.TableDataInfo;
@@ -50,6 +51,7 @@ import java.util.stream.Collectors;
 public class SubUserService {
 
     private final ISysUserService userService;
+    private final GlobalAccountService globalAccountService;
     private final SysUserMapper userMapper;
     private final SysRoleMapper roleMapper;
     private final SysDeptMapper deptMapper;
@@ -105,11 +107,11 @@ public class SubUserService {
         if (roleIds == null || roleIds.isEmpty()) {
             throw new ServiceException("必须选择一个角色（功能权限）");
         }
+        String fullUsername = globalAccountService.tenantUsername(userName, LoginHelper.getTenantId());
         SysUserBo bo = new SysUserBo();
-        bo.setUserName(userName);
-        if (!userService.checkUserNameUnique(bo)) {
-            throw new ServiceException("登录账号已存在：" + userName);
-        }
+        bo.setUserName(fullUsername);
+        // M15：账号全局唯一（免选公司登录前提），替代框架租户内唯一
+        globalAccountService.assertUsernameGloballyFree(fullUsername);
         validateRoles(roleIds);
         validateScopeTargets(merchantIds, storeIds);
 

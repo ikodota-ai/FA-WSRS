@@ -27,6 +27,9 @@
       </template>
       <el-table v-loading="loading" :data="merchantList">
         <el-table-column label="编码" prop="code" width="110" />
+        <el-table-column label="老板登录账号" prop="username" min-width="170">
+          <template #default="scope">{{ scope.row.username || `${scope.row.code}（老账号）` }}</template>
+        </el-table-column>
         <el-table-column label="商家名称" prop="name" :show-overflow-tooltip="true" />
         <el-table-column label="联系人" prop="contact" width="110" />
         <el-table-column label="电话" prop="phone" width="140" />
@@ -61,7 +64,13 @@
     <el-dialog v-model="dialog.visible" :title="dialog.title" width="480px" append-to-body>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
         <el-form-item label="商家编码" prop="code">
-          <el-input v-model="form.code" :disabled="!!form.id" placeholder="全局唯一，登录用" maxlength="32" />
+          <el-input v-model="form.code" :disabled="!!form.id" placeholder="全局唯一，用于业务归属" maxlength="32" />
+        </el-form-item>
+        <el-form-item v-if="!form.id" label="老板账号" prop="username">
+          <el-input v-model="form.username" placeholder="只填写账号前缀" maxlength="30">
+            <template #append>@m{{ form.code || '商家编号' }}</template>
+          </el-input>
+          <div class="form-tip">完整账号：{{ form.username || '前缀' }}@m{{ form.code || '商家编号' }}</div>
         </el-form-item>
         <el-form-item label="商家名称" prop="name">
           <el-input v-model="form.name" maxlength="128" />
@@ -109,10 +118,11 @@ const queryParams = reactive<MerchantQuery>({
 });
 
 const dialog = reactive({ visible: false, title: '' });
-const form = ref<MerchantForm>({ code: '', name: '', contact: '', phone: '', remark: '', password: '' });
+const form = ref<MerchantForm>({ code: '', username: '', name: '', contact: '', phone: '', remark: '', password: '' });
 
 const rules: FormRules = {
   code: [{ required: true, message: '商家编码不能为空', trigger: 'blur' }],
+  username: [{ required: true, message: '老板账号前缀不能为空', trigger: 'blur' }],
   name: [{ required: true, message: '商家名称不能为空', trigger: 'blur' }],
   password: [{ required: true, message: '初始密码不能为空', trigger: 'blur' }]
 };
@@ -140,13 +150,13 @@ function resetQuery() {
 }
 
 function handleAdd() {
-  form.value = { code: '', name: '', contact: '', phone: '', remark: '', password: '' };
+  form.value = { code: '', username: '', name: '', contact: '', phone: '', remark: '', password: '' };
   dialog.title = '新建商家';
   dialog.visible = true;
 }
 
 function handleUpdate(row: MerchantVO) {
-  form.value = { id: row.id, code: row.code, name: row.name, contact: row.contact, phone: row.phone, remark: row.remark };
+  form.value = { id: row.id, code: row.code, username: row.username, name: row.name, contact: row.contact, phone: row.phone, remark: row.remark };
   dialog.title = '编辑商家';
   dialog.visible = true;
 }
@@ -157,10 +167,11 @@ async function submitForm() {
   try {
     if (form.value.id) {
       await updateMerchant(form.value);
+      ElMessage.success('保存成功');
     } else {
-      await addMerchant(form.value);
+      const { data } = await addMerchant(form.value);
+      ElMessage.success(`创建成功，老板账号：${data}`);
     }
-    ElMessage.success('保存成功');
     dialog.visible = false;
     getList();
   } finally {

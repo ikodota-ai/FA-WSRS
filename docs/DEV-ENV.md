@@ -362,3 +362,12 @@ reset：csa 建商家成功 → 平台 POST /fawrs/platform/demo/reset → 商�
 - **环境变量清单**：`deploy/.env.example`（93 行分组注释：数据源/Redis/JWT 密钥/框架组件关闭/品牌/安全密钥/领奖落地页/存储/六域凭证/License；systemd EnvironmentFile 注入，宽松绑定覆盖 application.yml）。
 - **prod yml 修复**：框架遗留 `spring.data.redis.password=ruoyi123` 删除（环境变量无法把密码「取消」，无密码 Redis 必踩）；验证留证：8082 实例 prod 包+环境变量启动成功，数据源/Redis 覆盖生效，`FAWRS_BRAND_PLATFORMNAME` 宽松绑定生效（brand 接口返回环境变量值）。
 - **部署链**：`scp deploy/out/*` → 服务器 `/opt/fawrs/`（jar→server/、admin-dist→admin/dist/、app-h5→app-h5/、.env.example→/opt/fawrs/.env 填值）→ systemd 起服务 → nginx 挂域（docs/DEPLOY.md §2-§5）。
+
+## 29. M15 账号命名与迁移（2026-11-15）
+
+- 规则：新企业主管理员=`admin@企业编号`；企业子账号=`前缀@企业编号`；新商家老板=`前缀@m商家编号`。商家编号保留为业务字段，登录账号存入 `merchant.username`。
+- 兼容：存量账号不批量改名；`merchant.username IS NULL` 的老商家继续按原编码登录，新账号走完整用户名。
+- 本地迁移：dev/test 均执行 `V23__fawrs_role_menu_query_fix.sql`、`V24__fawrs_default_roles.sql`、`V25__fawrs_account_naming.sql`；含中文迁移的 mysql 命令必须带 `--default-character-set=utf8mb4`。
+- 登录实现：未填企业编号时 `GlobalAccountService` 反查租户；`AuthController` 必须将 tenantId 写回 `PasswordLoginBody` 后再调用认证策略，不能只修改前面解析的 `LoginBody`。
+- 定向验证：`mvn -P dev test -DskipTests=false -pl ruoyi-admin -am -Dtest='PlatformApiIntegrationTest#openTenant,SubUserIntegrationTest#merchantScope+autoGrantOnMerchantCreate+crudRoundTrip' -Dsurefire.failIfNoSpecifiedTests=false`。
+- V24 迁移使用派生列 `m.mid`，角色 ID 从现有 924 号段最大值续号；全量回归 188 绿，OEM 空库生成及迁移重跑验证通过。

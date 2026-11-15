@@ -35,15 +35,15 @@ public class MerchantController {
     }
 
     @PostMapping
-    public R<Void> add(@RequestBody Map<String, String> body) {
+    public R<String> add(@RequestBody Map<String, String> body) {
         Merchant merchant = new Merchant();
         merchant.setCode(body.get("code"));
+        merchant.setUsername(body.get("username"));
         merchant.setName(body.get("name"));
         merchant.setContact(body.get("contact"));
         merchant.setPhone(body.get("phone"));
         merchant.setRemark(body.get("remark"));
-        merchantService.add(merchant, body.get("password"));
-        return R.ok();
+        return R.ok("创建成功", merchantService.add(merchant, body.get("password")));
     }
 
     @PutMapping

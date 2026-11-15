@@ -146,7 +146,7 @@ class DemoModeIntegrationTest {
 
         // 造脏：新建商家 + 门店报一单
         JsonNode created = call(csaToken, ADMIN_CLIENT_ID, "POST", "/fawrs/org/merchant",
-            "{\"code\":\"MRS1\",\"name\":\"重置验证商家\",\"password\":\"123456\"}");
+            "{\"code\":\"MRS1\",\"username\":\"owner\",\"name\":\"重置验证商家\",\"password\":\"123456\"}");
         assertEquals(200, created.get("code").asInt(), "reset 模式应可写：" + created);
         String storeToken = storeLogin();
         JsonNode submit = call(storeToken, APP_CLIENT_ID, "POST", "/store-api/sale/submit",

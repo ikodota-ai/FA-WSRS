@@ -17,6 +17,7 @@ public class Merchant {
     private Long id;
     private String tenantId;
     private String code;
+    private String username;
     private String name;
     private String contact;
     private String phone;

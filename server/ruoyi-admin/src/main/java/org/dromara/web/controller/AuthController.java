@@ -16,6 +16,7 @@ import me.zhyd.oauth.utils.AuthStateUtils;
 import org.dromara.common.core.constant.SystemConstants;
 import org.dromara.common.core.domain.R;
 import org.dromara.common.core.domain.model.LoginBody;
+import org.dromara.common.core.domain.model.PasswordLoginBody;
 import org.dromara.common.core.domain.model.RegisterBody;
 import org.dromara.common.core.domain.model.SocialLoginBody;
 import org.dromara.common.core.utils.*;
@@ -74,6 +75,7 @@ public class AuthController {
     private final ISysTenantService tenantService;
     private final ISysSocialService socialUserService;
     private final ISysClientService clientService;
+    private final org.dromara.fawrs.identity.GlobalAccountService globalAccountService;
     private final ScheduledExecutorService scheduledExecutorService;
 
 
@@ -88,6 +90,7 @@ public class AuthController {
     public R<LoginVo> login(@RequestBody String body) {
         LoginBody loginBody = JsonUtils.parseObject(body, LoginBody.class);
         ValidatorUtils.validate(loginBody);
+        String loginPayload = body;
         // 授权类型和客户端id
         String clientId = loginBody.getClientId();
         String grantType = loginBody.getGrantType();
@@ -99,10 +102,18 @@ public class AuthController {
         } else if (!SystemConstants.NORMAL.equals(client.getStatus())) {
             return R.fail(MessageUtils.message("auth.grant.type.blocked"));
         }
+        // M15：未填公司时按账号全局反查租户（唯一匹配直接登录，多匹配提示补公司编号）
+        if (TenantHelper.isEnable() && StringUtils.isBlank(loginBody.getTenantId())
+            && "password".equals(grantType)) {
+            PasswordLoginBody passwordBody = JsonUtils.parseObject(body, PasswordLoginBody.class);
+            loginBody.setTenantId(globalAccountService.resolveTenantByUsername(passwordBody.getUsername()));
+            passwordBody.setTenantId(loginBody.getTenantId());
+            loginPayload = JsonUtils.toJsonString(passwordBody);
+        }
         // 校验租户
         loginService.checkTenant(loginBody.getTenantId());
         // 登录
-        LoginVo loginVo = IAuthStrategy.login(body, client, grantType);
+        LoginVo loginVo = IAuthStrategy.login(loginPayload, client, grantType);
 
         Long userId = LoginHelper.getUserId();
         scheduledExecutorService.schedule(() -> {

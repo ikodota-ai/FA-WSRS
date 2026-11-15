@@ -8,6 +8,7 @@ export interface PageQuery {
 export interface MerchantVO {
   id: number;
   code: string;
+  username?: string;
   name: string;
   contact: string;
   phone: string;
@@ -19,6 +20,7 @@ export interface MerchantVO {
 export interface MerchantForm {
   id?: number;
   code: string;
+  username?: string;
   name: string;
   contact?: string;
   phone?: string;

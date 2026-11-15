@@ -8,6 +8,7 @@ import org.dromara.common.core.constant.SystemConstants;
 import org.dromara.common.core.constant.TenantConstants;
 import org.dromara.common.core.enums.UserType;
 import org.dromara.common.core.exception.ServiceException;
+import org.dromara.fawrs.identity.GlobalAccountService;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.mybatis.core.page.TableDataInfo;
@@ -49,6 +50,7 @@ import java.util.stream.Collectors;
 public class PlatformSubUserService {
 
     private final ISysUserService userService;
+    private final GlobalAccountService globalAccountService;
     private final SysUserMapper userMapper;
     private final SysRoleMapper roleMapper;
     private final SysUserRoleMapper userRoleMapper;
@@ -105,9 +107,7 @@ public class PlatformSubUserService {
         }
         SysUserBo bo = new SysUserBo();
         bo.setUserName(userName);
-        if (!userService.checkUserNameUnique(bo)) {
-            throw new ServiceException("登录账号已存在：" + userName);
-        }
+                globalAccountService.assertUsernameGloballyFree(bo.getUserName());
         validateRoles(roleIds);
         validateTenants(tenantIds);
 

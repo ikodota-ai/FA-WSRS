@@ -21,11 +21,11 @@
       </view>
 
       <view class="field">
-        <text class="field-label">{{ form.identity === 'merchant' ? '商家编码' : '门店编码' }}</text>
+        <text class="field-label">{{ form.identity === 'merchant' ? '商家账号' : '门店编码' }}</text>
         <input
           v-model="form.code"
           class="field-input"
-          :placeholder="form.identity === 'merchant' ? '请输入商家编码' : '请输入门店编码'"
+          :placeholder="form.identity === 'merchant' ? '前缀@m商家编号（老账号用原编码）' : '请输入门店编码'"
           maxlength="32"
         />
       </view>

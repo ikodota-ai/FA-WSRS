@@ -142,7 +142,7 @@
 | GET | `/fawrs/platform/pay-order/page` | 后台 | 支付订单（跨租户） |
 | POST | `/fawrs/platform/recharge/manual` | 后台 | 手动充值（线下收款，写流水 + 操作人审计） |
 | GET | `/fawrs/platform/tenant/list` | 后台 | 租户列表（含余额与计费参数） |
-| POST | `/fawrs/platform/tenant/open` | 后台 | 开户（自动建计费账户 + 管理员 + 计费参数继承平台默认值） |
+| POST | `/fawrs/platform/tenant/open` | 后台 | 开户（自动建计费账户 + `admin@企业编号` 管理员 + 计费参数继承平台默认值） |
 | PUT | `/fawrs/platform/tenant/{tenantId}/billing-params` | 后台 | 租户计费参数（平台代管） |
 | PUT | `/fawrs/platform/tenant/{tenantId}/status/{status}` | 后台 | 停用/恢复租户 |
 

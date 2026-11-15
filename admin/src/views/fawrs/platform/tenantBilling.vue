@@ -58,8 +58,9 @@
         <el-form-item label="联系电话">
           <el-input v-model="openForm.contactPhone" placeholder="余额提醒接收号码" />
         </el-form-item>
-        <el-form-item label="管理员账号" required>
-          <el-input v-model="openForm.username" placeholder="企业后台登录账号" />
+        <el-form-item label="管理员账号">
+          <el-input model-value="admin@租户编号" disabled />
+          <div class="form-tip">固定为 admin，开户后自动拼接实际企业编号</div>
         </el-form-item>
         <el-form-item label="管理员密码" required>
           <el-input v-model="openForm.password" type="password" show-password />
@@ -142,7 +143,7 @@ const rows = ref<any[]>([]);
 const loading = ref(false);
 const openDialog = ref(false);
 const opening = ref(false);
-const openForm = ref<any>({ companyName: '', contactUserName: '', contactPhone: '', username: '', password: '', remark: '' });
+const openForm = ref<any>({ companyName: '', contactUserName: '', contactPhone: '', password: '', remark: '' });
 const rechargeDialog = ref(false);
 const recharging = ref(false);
 const rechargeForm = ref<any>({ qty: 1000, remark: '' });
@@ -162,8 +163,8 @@ async function loadList() {
 }
 
 async function handleOpen() {
-  if (!openForm.value.companyName || !openForm.value.username || !openForm.value.password) {
-    ElMessage.warning('公司名/管理员账号/密码必填');
+  if (!openForm.value.companyName || !openForm.value.password) {
+    ElMessage.warning('公司名/管理员密码必填');
     return;
   }
   opening.value = true;
@@ -172,7 +173,7 @@ async function handleOpen() {
     const { data } = await openTenant(payload);
     ElMessage.success(`开户成功：租户编号 ${data.tenantId}，管理员 ${data.username}`);
     openDialog.value = false;
-    openForm.value = { companyName: '', contactUserName: '', contactPhone: '', username: '', password: '', remark: '' };
+    openForm.value = { companyName: '', contactUserName: '', contactPhone: '', password: '', remark: '' };
     loadList();
   } finally {
     opening.value = false;

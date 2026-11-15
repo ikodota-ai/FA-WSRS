@@ -25,7 +25,7 @@ yum install -y redis && systemctl enable --now redis
 # 2.3 RDS：建库 + 导入
 mysql -h rm-xxx.mysql.rds.aliyuncs.com -ufawrs -p --default-character-set=utf8mb4
   CREATE DATABASE fawrs DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
-# 推荐：OEM 种子一把导入（框架+全部 V1-V22 迁移+裁剪后干净基线，无演示账号/演示租户）
+# 推荐：OEM 种子一把导入（框架+全部 V1-V25 迁移+裁剪后干净基线，无演示账号/演示租户）
 mysql -h rm-xxx -ufawrs -p --default-character-set=utf8mb4 fawrs < server/script/sql/fawrs/fawrs-oem-seed.sql
 # 种子含 admin/admin123（框架默认），上线后第一件事改密；平台公司名在「企业管理/部门管理」改为自有公司
 
