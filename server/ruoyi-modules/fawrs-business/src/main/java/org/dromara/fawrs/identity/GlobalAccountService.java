@@ -25,13 +25,6 @@ public class GlobalAccountService {
 
     private final SysUserMapper userMapper;
 
-    public String tenantAdminUsername(String tenantId) {
-        if (StringUtils.isBlank(tenantId)) {
-            throw new ServiceException("企业编号不能为空");
-        }
-        return "admin@" + tenantId;
-    }
-
     public String tenantUsername(String prefix, String tenantId) {
         if (StringUtils.isBlank(tenantId)) {
             throw new ServiceException("企业编号不能为空");
@@ -43,7 +36,7 @@ public class GlobalAccountService {
         if (StringUtils.isBlank(merchantCode)) {
             throw new ServiceException("商家编号不能为空");
         }
-        return withSuffix(prefix, "@m" + merchantCode, 80);
+        return withSuffix(prefix, "@" + merchantCode, 80);
     }
 
     private String withSuffix(String prefix, String suffix, int maxLength) {

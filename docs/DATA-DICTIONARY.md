@@ -36,7 +36,7 @@
 | id | bigint(20) | NO | PRI |  | 主键 |
 | tenant_id | varchar(20) | NO | MUL |  | 租户id |
 | code | varchar(32) | NO | UNI |  | 商家编码 |
-| username | varchar(80) | YES | UNI | NULL | 老板登录账号；新账号=前缀@m商家编号，NULL=老账号按编码登录 |
+| username | varchar(80) | YES | UNI | NULL | 老板登录账号；新账号=前缀@商家编号，NULL=老账号按编码登录 |
 | name | varchar(128) | NO |  |  | 商家名称 |
 | contact | varchar(64) | YES |  |  | 联系人 |
 | phone | varchar(32) | YES |  |  | 联系电话 |

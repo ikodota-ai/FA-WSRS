@@ -77,6 +77,7 @@ public class PlatformTenantService {
         if (StringUtils.isBlank(bo.getCompanyName()) || StringUtils.isBlank(bo.getPassword())) {
             throw new ServiceException("公司名/管理员密码不能为空");
         }
+        String adminPrefix = StringUtils.isBlank(bo.getUsername()) ? "admin" : bo.getUsername();
         TenantScope scope = platformScopeService.current();
         platformScopeService.assertCanOpen(scope);
         bo.setUsername("admin");
@@ -86,7 +87,7 @@ public class PlatformTenantService {
             throw new ServiceException("开户后未查询到企业编号");
         }
         String tenantId = created.getTenantId();
-        String adminUsername = globalAccountService.tenantAdminUsername(tenantId);
+        String adminUsername = globalAccountService.tenantUsername(adminPrefix, tenantId);
         globalAccountService.assertUsernameGloballyFree(adminUsername);
         SysUser admin = TenantHelper.ignore(() -> sysUserMapper.selectOne(new LambdaQueryWrapper<SysUser>()
             .eq(SysUser::getTenantId, tenantId).eq(SysUser::getUserName, "admin").last("limit 1")));

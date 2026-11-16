@@ -53,6 +53,9 @@ public class MerchantService {
 
     public String add(Merchant merchant, String rawPassword) {
         validate(merchant);
+        if (merchant.getCode().length() < 5) {
+            throw new ServiceException("新商家编号至少 5 位");
+        }
         if (StringUtils.isBlank(rawPassword)) {
             throw new ServiceException("初始密码不能为空");
         }

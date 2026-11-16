@@ -59,8 +59,10 @@
           <el-input v-model="openForm.contactPhone" placeholder="余额提醒接收号码" />
         </el-form-item>
         <el-form-item label="管理员账号">
-          <el-input model-value="admin@租户编号" disabled />
-          <div class="form-tip">固定为 admin，开户后自动拼接实际企业编号</div>
+          <el-input v-model="openForm.username" placeholder="默认 admin，可修改" maxlength="20">
+            <template #append>@企业编号</template>
+          </el-input>
+          <div class="form-tip">完整账号：{{ openForm.username || 'admin' }}@企业编号，实际编号开户后生成</div>
         </el-form-item>
         <el-form-item label="管理员密码" required>
           <el-input v-model="openForm.password" type="password" show-password />
@@ -143,7 +145,7 @@ const rows = ref<any[]>([]);
 const loading = ref(false);
 const openDialog = ref(false);
 const opening = ref(false);
-const openForm = ref<any>({ companyName: '', contactUserName: '', contactPhone: '', password: '', remark: '' });
+const openForm = ref<any>({ companyName: '', contactUserName: '', contactPhone: '', username: 'admin', password: '', remark: '' });
 const rechargeDialog = ref(false);
 const recharging = ref(false);
 const rechargeForm = ref<any>({ qty: 1000, remark: '' });
@@ -173,7 +175,7 @@ async function handleOpen() {
     const { data } = await openTenant(payload);
     ElMessage.success(`开户成功：租户编号 ${data.tenantId}，管理员 ${data.username}`);
     openDialog.value = false;
-    openForm.value = { companyName: '', contactUserName: '', contactPhone: '', password: '', remark: '' };
+    openForm.value = { companyName: '', contactUserName: '', contactPhone: '', username: 'admin', password: '', remark: '' };
     loadList();
   } finally {
     opening.value = false;

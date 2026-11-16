@@ -365,9 +365,10 @@ reset：csa 建商家成功 → 平台 POST /fawrs/platform/demo/reset → 商�
 
 ## 29. M15 账号命名与迁移（2026-11-15）
 
-- 规则：新企业主管理员=`admin@企业编号`；企业子账号=`前缀@企业编号`；新商家老板=`前缀@m商家编号`。商家编号保留为业务字段，登录账号存入 `merchant.username`。
+- 规则：新企业主管理员=`前缀@企业编号`（默认 admin、开户可改）；企业子账号=`前缀@企业编号`；新商家老板=`前缀@商家编号`，新商家编号至少 5 位。商家编号保留为业务字段，登录账号存入 `merchant.username`。
 - 兼容：存量账号不批量改名；`merchant.username IS NULL` 的老商家继续按原编码登录，新账号走完整用户名。
 - 本地迁移：dev/test 均执行 `V23__fawrs_role_menu_query_fix.sql`、`V24__fawrs_default_roles.sql`、`V25__fawrs_account_naming.sql`；含中文迁移的 mysql 命令必须带 `--default-character-set=utf8mb4`。
 - 登录实现：未填企业编号时 `GlobalAccountService` 反查租户；`AuthController` 必须将 tenantId 写回 `PasswordLoginBody` 后再调用认证策略，不能只修改前面解析的 `LoginBody`。
 - 定向验证：`mvn -P dev test -DskipTests=false -pl ruoyi-admin -am -Dtest='PlatformApiIntegrationTest#openTenant,SubUserIntegrationTest#merchantScope+autoGrantOnMerchantCreate+crudRoundTrip' -Dsurefire.failIfNoSpecifiedTests=false`。
-- V24 迁移使用派生列 `m.mid`，角色 ID 从现有 924 号段最大值续号；全量回归 188 绿，OEM 空库生成及迁移重跑验证通过。
+- V24 迁移使用派生列 `m.mid`，角色 ID 从现有 924 号段最大值续号；全量回归 189 绿，OEM 空库生成及迁移重跑验证通过。
+- 后续交互调整仅修改账号拼接与新增校验，不改变 V25 字段结构；老商家及既有短编号继续可用。

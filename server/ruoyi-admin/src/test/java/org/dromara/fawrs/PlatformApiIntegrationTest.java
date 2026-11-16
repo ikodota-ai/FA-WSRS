@@ -126,6 +126,20 @@ class PlatformApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("开户可自定义管理员账号前缀，默认 admin 规则保持不变")
+    void openTenantWithCustomAdminPrefix() throws Exception {
+        String platform = login("000000", "admin", "admin123");
+        String company = "自定义管理员企业" + System.currentTimeMillis() % 100000;
+        JsonNode opened = call(platform, "POST", "/fawrs/platform/tenant/open",
+            "{\"companyName\":\"" + company + "\",\"username\":\"boss\",\"password\":\"123456\"}");
+        assertEquals(200, opened.at("/code").asInt(), "开户失败：" + opened);
+        String newTenantId = opened.at("/data/tenantId").asText();
+        String adminUsername = "boss@" + newTenantId;
+        assertEquals(adminUsername, opened.at("/data/username").asText(), "管理员使用开户时填写的账号前缀");
+        login("", adminUsername, "123456");
+    }
+
+    @Test
     @DisplayName("手动充值：流水含操作人审计；跨租户流水/运营报表可见")
     void manualRechargeAndOps() throws Exception {
         String platform = login("000000", "admin", "admin123");

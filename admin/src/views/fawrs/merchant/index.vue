@@ -64,13 +64,13 @@
     <el-dialog v-model="dialog.visible" :title="dialog.title" width="480px" append-to-body>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
         <el-form-item label="商家编码" prop="code">
-          <el-input v-model="form.code" :disabled="!!form.id" placeholder="全局唯一，用于业务归属" maxlength="32" />
+          <el-input v-model="form.code" :disabled="!!form.id" placeholder="至少 5 位，用于业务归属" maxlength="32" />
         </el-form-item>
         <el-form-item v-if="!form.id" label="老板账号" prop="username">
           <el-input v-model="form.username" placeholder="只填写账号前缀" maxlength="30">
-            <template #append>@m{{ form.code || '商家编号' }}</template>
+            <template #append>@{{ form.code || '商家编号' }}</template>
           </el-input>
-          <div class="form-tip">完整账号：{{ form.username || '前缀' }}@m{{ form.code || '商家编号' }}</div>
+          <div class="form-tip">完整账号：{{ form.username || '前缀' }}@{{ form.code || '商家编号' }}</div>
         </el-form-item>
         <el-form-item label="商家名称" prop="name">
           <el-input v-model="form.name" maxlength="128" />
@@ -121,7 +121,19 @@ const dialog = reactive({ visible: false, title: '' });
 const form = ref<MerchantForm>({ code: '', username: '', name: '', contact: '', phone: '', remark: '', password: '' });
 
 const rules: FormRules = {
-  code: [{ required: true, message: '商家编码不能为空', trigger: 'blur' }],
+  code: [
+    { required: true, message: '商家编码不能为空', trigger: 'blur' },
+    {
+      validator: (_rule: any, value: string, callback: any) => {
+        if (!form.value.id && value && value.length < 5) {
+          callback(new Error('新商家编号至少 5 位'));
+        } else {
+          callback();
+        }
+      },
+      trigger: 'blur'
+    }
+  ],
   username: [{ required: true, message: '老板账号前缀不能为空', trigger: 'blur' }],
   name: [{ required: true, message: '商家名称不能为空', trigger: 'blur' }],
   password: [{ required: true, message: '初始密码不能为空', trigger: 'blur' }]

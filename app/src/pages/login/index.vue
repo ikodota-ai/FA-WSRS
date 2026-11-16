@@ -25,7 +25,7 @@
         <input
           v-model="form.code"
           class="field-input"
-          :placeholder="form.identity === 'merchant' ? '前缀@m商家编号（老账号用原编码）' : '请输入门店编码'"
+          :placeholder="form.identity === 'merchant' ? '前缀@商家编号（老账号用原编码）' : '请输入门店编码'"
           maxlength="32"
         />
       </view>

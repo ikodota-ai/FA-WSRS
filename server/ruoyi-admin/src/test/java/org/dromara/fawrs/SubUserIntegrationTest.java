@@ -229,12 +229,12 @@ class SubUserIntegrationTest {
         JsonNode created = adminCall(agent, "POST", "/fawrs/org/merchant",
             "{\"code\":\"MIT01\",\"username\":\"owner\",\"name\":\"自建商家\",\"password\":\"123456\"}");
         assertEquals(200, created.get("code").asInt(), "子账号建商家失败：" + created);
-        assertEquals("owner@mMIT01", created.at("/data").asText(), "商家老板账号自动追加商家编号后缀");
+        assertEquals("owner@MIT01", created.at("/data").asText(), "商家老板账号自动追加商家编号后缀");
 
         MvcResult merchantLogin = mockMvc.perform(post("/store-api/auth/login")
                 .header("clientid", STORE_CLIENT_ID)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"identity\":\"merchant\",\"code\":\"owner@mMIT01\",\"password\":\"123456\"}")
+                .content("{\"identity\":\"merchant\",\"code\":\"owner@MIT01\",\"password\":\"123456\"}")
             ).andExpect(status().isOk()).andReturn();
         assertEquals(200, readJson(merchantLogin).at("/code").asInt(), "商家老板应使用完整账号登录：" + readJson(merchantLogin));
 
@@ -246,16 +246,16 @@ class SubUserIntegrationTest {
             if ("MIT01".equals(row.at("/code").asText())) {
                 found = true;
                 createdMerchantId = row.at("/id").asLong();
-                assertEquals("owner@mMIT01", row.at("/username").asText());
+                assertEquals("owner@MIT01", row.at("/username").asText());
             }
         }
         assertTrue(found, "列表含自建商家");
 
         JsonNode edited = adminCall(agent, "PUT", "/fawrs/org/merchant",
-            "{\"id\":" + createdMerchantId + ",\"code\":\"MIT01\",\"username\":\"changed@mMIT01\",\"name\":\"自建商家\"}");
+            "{\"id\":" + createdMerchantId + ",\"code\":\"MIT01\",\"username\":\"changed@MIT01\",\"name\":\"自建商家\"}");
         assertEquals(200, edited.at("/code").asInt(), "编辑商家基础资料失败：" + edited);
         JsonNode merchantDetail = adminCall(agent, "GET", "/fawrs/org/merchant/" + createdMerchantId, null);
-        assertEquals("owner@mMIT01", merchantDetail.at("/data/username").asText(), "老板登录账号创建后不可修改");
+        assertEquals("owner@MIT01", merchantDetail.at("/data/username").asText(), "老板登录账号创建后不可修改");
     }
 
     @Test
@@ -332,6 +332,11 @@ class SubUserIntegrationTest {
         JsonNode noRole = adminCall(csa, "POST", "/fawrs/subuser",
             "{\"userName\":\"itagX\",\"nickName\":\"测\",\"password\":\"123456\",\"roleIds\":[],\"merchantIds\":[],\"storeIds\":[]}");
         assertNotEquals(200, noRole.get("code").asInt(), "无角色应拒绝：" + noRole);
+
+        JsonNode shortMerchantCode = adminCall(csa, "POST", "/fawrs/org/merchant",
+            "{\"code\":\"A123\",\"username\":\"owner\",\"name\":\"短编号商家\",\"password\":\"123456\"}");
+        assertNotEquals(200, shortMerchantCode.get("code").asInt(), "新商家编号少于5位应拒绝：" + shortMerchantCode);
+        assertTrue(shortMerchantCode.at("/msg").asText().contains("至少 5 位"), shortMerchantCode.toString());
 
         // 角色选项与范围树接口
         JsonNode roles = adminCall(csa, "GET", "/fawrs/subuser/role-options", null);
