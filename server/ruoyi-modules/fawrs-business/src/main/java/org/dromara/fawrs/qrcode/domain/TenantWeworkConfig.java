@@ -35,10 +35,16 @@ public class TenantWeworkConfig {
     private String mchId;
     /** 微信支付 APIv3 密钥（AES 加密存储） */
     private String apiV3KeyEnc;
+    private String apiV2KeyEnc;
+    private byte[] payCertEnc;
+    private String payCertPasswordEnc;
     /** 企微「联系我」活码 config_id */
     private String contactConfigId;
     /** 「联系我」二维码图片URL（落地页展示） */
     private String contactQrUrl;
+    private String contactUserids;
+    private String payAgentId;
+    private String paySecretEnc;
     /** 企微回调 Token（「联系我」回调配置） */
     private String callbackToken;
     /** 企微回调 EncodingAESKey（43 位，AES 加密存储） */

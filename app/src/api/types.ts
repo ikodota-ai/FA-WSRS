@@ -37,14 +37,23 @@ export interface BrandInfo {
 
 export interface BarcodeResolve {
   barcode: string;
+  skuId: number;
   productCode: string;
   productName: string;
   colorName: string;
   sizeName: string;
   retailPrice: string;
-  /** 活码命中时返回（唯一值随提交上报） */
+  sku?: {
+    id: number;
+    productId: number;
+    colorName: string;
+    sizeName: string;
+  };
+  /** 溯源码命中时返回（traceCodes 随提交上报） */
   qrcode?: {
+    traceCode: string;
     uniqueValue: string;
+    skuId?: number;
     activityId: number;
   };
 }

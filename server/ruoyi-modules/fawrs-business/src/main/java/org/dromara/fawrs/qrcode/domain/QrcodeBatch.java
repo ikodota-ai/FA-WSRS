@@ -23,8 +23,12 @@ public class QrcodeBatch {
     private String batchName;
     /** 源文件名 */
     private String sourceFile;
+    private String generateMode;
+    private String traceEnabled;
+    private String itemEnabled;
     /** 总行数 */
     private Integer totalRows;
+    private Integer totalQuantity;
     /** 成功数 */
     private Integer successRows;
     /** 失败数 */

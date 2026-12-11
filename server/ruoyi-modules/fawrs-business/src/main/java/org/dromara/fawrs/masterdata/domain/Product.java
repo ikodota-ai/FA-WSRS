@@ -22,9 +22,12 @@ public class Product {
     /** 款名 */
     private String name;
     private String category;
+    private String subcategory;
     private String brand;
     private String year;
     private String season;
+    private String series;
+    private String wave;
     private String gender;
     private String fabric;
     private String supplier;

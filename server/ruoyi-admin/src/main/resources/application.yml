@@ -124,6 +124,7 @@ security:
     - /fawrs/mp/oauth/mock-callback
     - /fawrs/qrcode/r
     - /fawrs/qrcode/claim
+    - /fawrs/qrcode/claim/ticket
     - /fawrs/qrcode/claim/do
     - /fawrs/qrcode/wework/mock-add
     - /fawrs/qrcode/wework/callback
@@ -192,10 +193,18 @@ fawrs:
       provider: demo   # demo / disabled / <厂商适配器名>
       demo:
         fail-next-push: false
+    qrcode:
+      secret-key: ${FAWRS_INTEGRATION_QRCODE_SECRET_KEY:${FAWRS_INTEGRATION_QRCODE_SECRETKEY:fawrs-qrc-devkey}}
+      claim-base-url: ${FAWRS_INTEGRATION_QRCODE_CLAIM_BASE_URL:http://127.0.0.1:8081/fawrs/qrcode/r}
+      wework-api-base: ${FAWRS_INTEGRATION_QRCODE_WEWORK_API_BASE:https://qyapi.weixin.qq.com}
+      min-redpack-fen: ${FAWRS_INTEGRATION_QRCODE_MIN_REDPACK_FEN:${FAWRS_QRCODE_MIN_REDPACK_FEN:100}}
+      pay-api-base: ${FAWRS_INTEGRATION_QRCODE_PAY_API_BASE:${FAWRS_QRCODE_PAY_API_BASE:https://api.mch.weixin.qq.com}}
     storage:
       provider: local  # local / sys-oss（阿里云 OSS）
       local-dir: ./data/upload
       local-url-prefix: /file/
+  qrcode:
+    payment-query-enabled: ${FAWRS_QRCODE_PAYMENT_QUERY_ENABLED:true}
 
 # MyBatisPlus配置
 # https://baomidou.com/config/

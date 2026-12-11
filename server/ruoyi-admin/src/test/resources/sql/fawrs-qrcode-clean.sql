@@ -1,12 +1,20 @@
 -- FA-WSRS 活码域集成测试清理
 delete from qrcode_claim_log;
+delete from qrcode_payment_order;
+delete from qrcode_add_intent;
 delete from qrcode_scan_log;
 delete from qrcode_unique_code;
+delete from qrcode_batch_item;
 delete from qrcode_batch;
 delete from qrcode_activity;
 delete from qrcode_secret;
+update qrcode_trace_sequence set current_value = 0 where id = 1;
+delete from qrcode_item_sequence;
 delete from sys_user_role where user_id = 900301;
 delete from sys_user where user_id = 900301;
 delete from sys_role_menu where role_id = 900301;
 delete from sys_role where role_id = 900301;
+delete from sku_barcode where tenant_id in ('100001', '100002');
+delete from product_sku where tenant_id in ('100001', '100002');
+delete from product where tenant_id in ('100001', '100002');
 delete from sys_tenant where tenant_id in ('100001', '100002');

@@ -25,44 +25,69 @@
 |---|---|---|---|
 | GET | `/store-api/sale/page` | 门店端 | 分页查单（store/staff 看本店，merchant 看名下） |
 | GET | `/store-api/sale/resolve/{barcode}` | 门店端 | 条码解析（扫码页即扫即显：商品/SKU/零售价快照） |
-| POST | `/store-api/sale/scan` | 门店端 | 扫码解析分流（普通条码/活码URL；活码验签+状态检查+scan_log 留痕，命中返回商品快照+qrcode.uniqueValue） |
+| POST | `/store-api/sale/scan` | 门店端 | 扫溯源码报销售（验签+状态检查+scan_log 留痕，返回 SKU 与 qrcode.traceCode；历史厂家条码继续兼容） |
 | POST | `/store-api/sale/return` | 门店端 | 退货/作废（幂等；store/staff 可操作；商家只读不可） |
 | POST | `/store-api/sale/submit` | 门店端 | 报销售提交（幂等：同 requestId 返回原单；商家只读不可提交） |
 | GET | `/store-api/sale/{id}` | 门店端 | 单据详情（含明细与营业员；强制本店/名下范围） |
+
+销售上报明细优先传 `skuId` 与 `traceCodes`；`uniqueValues` 仅作为历史客户端兼容别名。新溯源码必须与明细 SKU 一致，数量按码数计算；历史无 SKU 码仍可按厂家条码匹配。扫码接口返回 `skuId`、`sku` 和 `qrcode.traceCode`，扫码动作本身不改码状态。
 
 ## 活码营销（企业后台，一物一码）
 
 | 方法 | 路径 | 鉴权 | 说明 |
 |---|---|---|---|
 | GET | `/fawrs/qrcode/activity/page` | 后台 | 活动分页（keyword/status） |
+| GET | `/fawrs/qrcode/activity/rule-config` | 后台 | 活动规则配置（`minRedpackFen`，取后端 `fawrs.integration.qrcode.min-redpack-fen`） |
 | GET | `/fawrs/qrcode/activity/{id}` | 后台 | 活动详情 |
-| POST | `/fawrs/qrcode/activity` | 后台 | 新建活动（reward_rule JSON：fixed/random，分） |
-| PUT | `/fawrs/qrcode/activity/{id}` | 后台 | 编辑活动 |
-| PUT | `/fawrs/qrcode/activity/{id}/status/{status}` | 后台 | 状态机（1启用/2停用/3结束；启用强校验时间窗+规则） |
+| POST | `/fawrs/qrcode/activity` | 后台 | 新建活动（`claimEnabled` 默认 true；关闭时 rewardRule 可为空并强制清空） |
+| PUT | `/fawrs/qrcode/activity/{id}` | 后台 | 编辑活动（关闭领奖时清空 rewardRule，时间窗可为空） |
+| PUT | `/fawrs/qrcode/activity/{id}/status/{status}` | 后台 | 状态机（1启用/2停用/3结束；仅开启领奖时强校验时间窗+规则） |
 | DELETE | `/fawrs/qrcode/activity/{id}` | 后台 | 删除（仅草稿且无码） |
+| GET | `/fawrs/qrcode/sku/options` | 后台 | 当前企业可发码条码分页（keyword；每个厂家条码一行，含 `barcodeId/barcode/skuId` 及商品资料） |
 | GET | `/fawrs/qrcode/batch/page` | 后台 | 批次分页（activityId） |
-| POST | `/fawrs/qrcode/batch/import` | 后台 | Excel 导入生成（列：条码/数量/序号长度/批次号名称；序号 max+1 续排+超位扩位） |
-| GET | `/fawrs/qrcode/batch/{id}/qrcode.zip` | 后台 | 批次 QR PNG 打包下载（内容={claimBaseUrl}?c=唯一值&s=防伪sign） |
-| GET | `/fawrs/qrcode/batch/{id}/export` | 后台 | 码值 Excel 导出（唯一值/条码/顺序号/批次号名称） |
-| GET | `/fawrs/qrcode/scan-log/page` | 后台 | 扫码记录分页（正常+异常留痕；uniqueValue/scene/result 过滤） |
+| POST | `/fawrs/qrcode/batch/generate` | 后台 | 手工单批次发码：`traceEnabled`（默认 true）、`itemEnabled`（默认 false）、`tracePrefix`、`batchName`（空=活动名）、`items[{barcodeId,skuId,quantity,seqLen}]`；一个活动已有批次时拒绝 |
+| POST | `/fawrs/qrcode/batch/generate-rows` | 后台 `fawrs:qrcode:edit` | 旧版按条码行发码；同样受“一个活动一个手工批次”限制，新 Admin 改用 `/generate` |
+| POST | `/fawrs/qrcode/batch/import` | 后台 | 历史 Excel 导入（列：条码/数量/序号长度/批次号名称；条码必须匹配当前企业已导入 SKU，序号 max+1 续排+超位扩位） |
+| GET/POST | `/fawrs/qrcode/batch/{id}/qrcode.zip` | 后台 | 批次 QR PNG 打包下载（内容={claimBaseUrl}?c=溯源码&s=防伪sign；POST 仅兼容旧版 Admin） |
+| GET/POST | `/fawrs/qrcode/batch/{id}/export` | 后台 | 码值 Excel 导出（溯源码/单件码/厂家条码/两类序号/批次；POST 仅兼容旧版 Admin） |
+| GET | `/fawrs/qrcode/record/code/page` | 后台 | 码记录分页；`codeKind=TRACE`（默认，仅有溯源码）或 `ITEM`（仅有单件码），其余活动/商家/门店/状态筛选复用数据范围 |
+| GET | `/fawrs/qrcode/record/code/{id}` | 后台 | 码详情、扫码/上报/领取/支付时间线 |
+| GET | `/fawrs/qrcode/record/scan/page` | 后台 | 扫码记录分页（正常+异常） |
+| GET | `/fawrs/qrcode/record/claim/page` | 后台 | 领取记录分页 |
+| GET | `/fawrs/qrcode/record/code/export` | 后台 `fawrs:qrcode:export` | 按 `codeKind` 分别导出，含 `traceCode/itemCode` |
+| GET | `/fawrs/qrcode/record/scan/export` | 后台 `fawrs:qrcode:export` | 扫码记录 Excel 导出 |
+| GET | `/fawrs/qrcode/record/claim/export` | 后台 `fawrs:qrcode:export` | 领取记录 Excel 导出 |
+| GET | `/fawrs/qrcode/payment/page` | 后台 | 红包发放单分页（PROCESSING/UNKNOWN/SUCCESS/FAILED、原商户单号等） |
+| GET | `/fawrs/qrcode/payment/{id}` | 后台 | 发放单详情 |
+| POST | `/fawrs/qrcode/payment/{id}/sync` | 后台 `fawrs:qrcode:edit` | 主动查询原商户单；不得更换 `mch_billno` 重付 |
+| GET | `/fawrs/qrcode/payment/export` | 后台 `fawrs:qrcode:export` | 发放与对账记录导出 |
+| GET | `/fawrs/qrcode/print-template/list` | 后台 | 当前企业单列标签模板列表 |
+| POST | `/fawrs/qrcode/print-template` | 后台 | 新建标签模板（15~100mm；可传 `designJson`；元素白名单、坐标越界、QR 尺寸/唯一性、字号与对齐由后端校验；默认模板互斥） |
+| PUT | `/fawrs/qrcode/print-template/{id}` | 后台 | 编辑本企业标签模板；`designJson` 为空时沿用旧版 QR 左/上布局 |
+| DELETE | `/fawrs/qrcode/print-template/{id}` | 后台 | 删除本企业标签模板；删除默认模板后不自动指定新默认值 |
+| GET | `/fawrs/qrcode/batch/{batchId}/print.html` | 后台 | 自包含标签打印页（templateId/skuId/seqStart/seqEnd 可选；仅单件按 itemSeqNum 筛选；QR/Code128 以 Base64 内嵌；模板码类型不匹配返回业务错误） |
+| GET/POST | `/fawrs/qrcode/batch/{batchId}/label-images.zip` | 后台 | 商品标签 PNG ZIP（参数同打印页；12px/mm；条目名优先溯源码、否则单件码；单次最多 2000 枚） |
+| GET | `/fawrs/qrcode/scan-log/page` | 后台 | 兼容旧版扫码记录分页；新页面使用 `/record/scan/page` |
 
 ## 租户级微信凭证（企业后台主账号）
 
 | 方法 | 路径 | 鉴权 | 说明 |
 |---|---|---|---|
-| GET | `/fawrs/wework-config` | 后台 | 凭证详情（脱敏：密钥只回 hasCorpSecret/hasApiV3Key/ready 布尔） |
-| PUT | `/fawrs/wework-config` | 后台 | 保存凭证（upsert；corpSecret/apiV3Key 传空保持不变；wework 通道四要素必填） |
+| GET | `/fawrs/wework-config` | 后台 `fawrs:wework:config` | 凭证详情（脱敏：`hasXxx`、`contactReady`、`redpackReady`、`missingRedpackFields`） |
+| PUT | `/fawrs/wework-config` | 后台 `fawrs:wework:config` | 保存凭证（upsert；secret 传空保持不变；wework 材料不完整不得发钱） |
+| POST | `/fawrs/wework-config/pay-cert` | 后台 `fawrs:wework:config` | 上传 PKCS12 红包证书（multipart file/password；证书加密存数据库） |
 
 ## 领奖落地 H5（免登录，微信/企微内置浏览器打开）
 
 | 方法 | 路径 | 鉴权 | 说明 |
 |---|---|---|---|
-| GET | `/fawrs/qrcode/r?c=&s=` | 免登录 | 落地页（验签+状态文案+溯源展示+引导加企微；scene=claim 留痕） |
-| GET | `/fawrs/qrcode/wework/mock-add?c=&s=` | 免登录 | Mock 加企微回调（生成模拟 external_userid 绑定，欢迎语推领奖链接） |
-| GET | `/fawrs/qrcode/claim?c=&s=&uid=` | 免登录 | 领奖页（无 uid 且企微 msgReady→302 企微 OAuth 授权；uid 参为 Mock 通道模拟；预检通过给领取按钮） |
-| POST | `/fawrs/qrcode/claim/do` | 免登录 | 执行领取（企微绑定前置+四重校验+预算原子扣减+原子翻「已领奖」+claim_log；Mock 通道） |
+| GET | `/fawrs/qrcode/r?c=&s=` | 免登录 | 顾客落地页（验签+SKU 溯源+状态文案+处理中状态+引导加企微；scene=claim 留痕） |
+| GET | `/fawrs/qrcode/wework/mock-add?c=&s=` | 免登录 | 仅显式 Mock 通道可用：生成模拟 external_userid 绑定并返回演示领奖入口；wework 通道拒绝 |
+| GET | `/fawrs/qrcode/claim?c=&s=&uid=` | 免登录 | 历史/Mock 领奖页；wework 通道直接访问会提示从欢迎语进入，`uid` 不作为真实企微身份凭证 |
+| GET | `/fawrs/qrcode/claim/ticket?token=` | 免登录 | 企微欢迎语签名票据入口；票据短期有效并绑定码和企微绑定记录 |
+| POST | `/fawrs/qrcode/claim/do` | 免登录 | 执行领取（`token` 或 Mock 的 c/s/uid；企微绑定前置+活动/限领/预算校验+原发放单状态机） |
 | GET/POST | `/fawrs/qrcode/wework/callback?tenantId=` | 免登录 | 企微回调（GET=URL 验证 echostr 解密原样返回；POST=事件解密 add_external_contact→欢迎语推送，异常答 success 防重推） |
-| GET | `/fawrs/qrcode/wework/oauth?code=&state=` | 免登录 | 企微 OAuth 回跳（state=c.s→getuserinfo→external_userid 自动绑定→领奖页；成员拒绝则提示） |
+| GET | `/fawrs/qrcode/wework/oauth?code=&state=` | 免登录 | 旧 OAuth 回跳兼容入口；不再自动绑定 external_userid，统一提示先加企微并从欢迎语进入 |
 
 ## 小程序代发管理（平台总后台，perms fawrs:platform:wechatopen）
 
@@ -232,14 +257,16 @@
 | GET | `/fawrs/report/share` | 后台 | 占比（TOP5 + 其他；dimension: store/product） |
 | GET | `/fawrs/report/trend` | 后台 | 按日趋势（缺失日期补零） |
 
-## 商品资料（批发商后台）
+## 商品资料（企业后台）
 
 | 方法 | 路径 | 鉴权 | 说明 |
 |---|---|---|---|
-| POST | `/fawrs/product` | 后台 |  |
-| GET | `/fawrs/product/list` | 后台 |  |
-| PUT | `/fawrs/product/status/{id}/{status}` | 后台 |  |
-| GET | `/fawrs/product/{id}` | 后台 |  |
+| POST | `/fawrs/product` | 后台 | 手工新增/编辑商品、SKU 与条码 |
+| GET | `/fawrs/product/list` | 后台 | 商品分页 |
+| PUT | `/fawrs/product/status/{id}/{status}` | 后台 | 停用/启用 |
+| GET | `/fawrs/product/{id}` | 后台 | 商品、SKU 与条码详情 |
+| GET | `/fawrs/product/import/template` | 后台 | 下载固定 14 列新增导入模板 |
+| POST | `/fawrs/product/import` | 后台 | Excel 仅新增导入；按 SKU 分组容错，返回成功/失败/跳过及行号错误 |
 
 ## 门店端-商品（扫码命中）
 

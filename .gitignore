@@ -16,6 +16,7 @@ logs/
 *.log
 server/data/
 server/**/data/upload/
+output/
 
 # ===== 环境与密钥（仅提交 .env.example 模板）=====
 .env

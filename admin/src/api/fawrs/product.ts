@@ -1,6 +1,6 @@
 import request from '@/utils/request';
 import { AxiosPromise } from 'axios';
-import { ProductDetail, ProductForm, ProductQuery, ProductVO } from './types';
+import { ProductDetail, ProductForm, ProductImportResult, ProductQuery, ProductVO } from './types';
 
 // 商品分页列表
 export function listProduct(query: ProductQuery): AxiosPromise<ProductVO[]> {
@@ -33,5 +33,24 @@ export function changeProductStatus(id: number, status: string) {
   return request({
     url: `/fawrs/product/status/${id}/${status}`,
     method: 'put'
+  });
+}
+
+export function downloadProductImportTemplate(): AxiosPromise<Blob> {
+  return request({
+    url: '/fawrs/product/import/template',
+    method: 'get',
+    responseType: 'blob'
+  });
+}
+
+export function importProducts(file: File): AxiosPromise<ProductImportResult> {
+  const data = new FormData();
+  data.append('file', file);
+  return request({
+    url: '/fawrs/product/import',
+    method: 'post',
+    data,
+    headers: { 'Content-Type': 'multipart/form-data' }
   });
 }

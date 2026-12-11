@@ -9,6 +9,7 @@ import org.dromara.common.tenant.helper.TenantHelper;
 import org.dromara.fawrs.qrcode.domain.QrcodeActivity;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.domain.QrcodeWeworkBind;
+import org.dromara.fawrs.qrcode.dto.WeworkConfigBody;
 import org.dromara.fawrs.qrcode.mapper.QrcodeActivityMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeWeworkBindMapper;
@@ -42,6 +43,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -99,6 +101,8 @@ class WeworkLinkIntegrationTest {
             "{\"errcode\":0,\"external_userid\":\"" + EXTERNAL_UID + "\"}"));
         stub.createContext("/cgi-bin/externalcontact/send_welcome_msg", exchange -> respond(exchange,
             "{\"errcode\":0,\"errmsg\":\"ok\"}"));
+        stub.createContext("/cgi-bin/externalcontact/add_contact_way", exchange -> respond(exchange,
+            "{\"errcode\":0,\"config_id\":\"cfg-link-1\",\"qr_code\":\"https://img.test/dynamic-link-qr.png\"}"));
         stub.start();
     }
 
@@ -125,9 +129,9 @@ class WeworkLinkIntegrationTest {
     void resetStub() {
         STUB_REQUESTS.clear();
         RedisUtils.deleteObject(WeworkApiClient.TOKEN_KEY_PREFIX + TENANT_A);
-        // 全要素 wework 配置（消息链路+红包凭证）
-        configService.save(TENANT_A, "wework", CORP_ID, "corp-secret-test", "1600000001", "v3key-test",
-            null, "http://img/contact.png", null, "1000001", CALLBACK_TOKEN, CALLBACK_AES_KEY);
+        configService.save(TENANT_A, new WeworkConfigBody("wework", CORP_ID, "corp-secret-test",
+            "1600000001", "v3key-test", null, "http://img/contact.png", null, "1000001",
+            CALLBACK_TOKEN, CALLBACK_AES_KEY, "wm-contact-user", null, null, null, null));
     }
 
     // ---------- 工具 ----------
@@ -211,7 +215,7 @@ class WeworkLinkIntegrationTest {
     }
 
     @Test
-    @DisplayName("回调事件：验签解密 add_external_contact → 欢迎语推送（token 缓存只取一次）")
+    @DisplayName("回调事件：缺少 state 时拒绝绑定且不发送欢迎语")
     void callbackEventWelcome() throws Exception {
         WXBizMsgCrypt crypt = crypt();
         String timestamp = "1700000002";
@@ -231,17 +235,15 @@ class WeworkLinkIntegrationTest {
             .andExpect(status().isOk()).andReturn();
         assertEquals("success", result.getResponse().getContentAsString(StandardCharsets.UTF_8));
 
-        long gettokenHits = STUB_REQUESTS.stream().filter(r -> r.contains("/cgi-bin/gettoken")).count();
-        assertEquals(1, gettokenHits, "gettoken 只取一次：" + STUB_REQUESTS);
         long welcomeHits = STUB_REQUESTS.stream().filter(r -> r.contains("send_welcome_msg")).count();
-        assertEquals(1, welcomeHits, "欢迎语推送一次：" + STUB_REQUESTS);
-        String welcomeReq = STUB_REQUESTS.stream().filter(r -> r.contains("send_welcome_msg")).findFirst().orElseThrow();
-        assertTrue(welcomeReq.contains("wc-test-001"), "欢迎语带 welcome_code：" + welcomeReq);
-        assertTrue(welcomeReq.contains("access_token=STUB_TOKEN_1"), "用缓存 token：" + welcomeReq);
+        assertEquals(0, welcomeHits, "无 state 不得发送欢迎语：" + STUB_REQUESTS);
+        long bound = weworkBindMapper.selectCount(new LambdaQueryWrapper<QrcodeWeworkBind>()
+            .eq(QrcodeWeworkBind::getExternalUserid, EXTERNAL_UID));
+        assertEquals(0, bound, "无 state 不得绑定");
     }
 
     @Test
-    @DisplayName("OAuth 领奖全链：企微 UA 落地页直达 → claim 302 授权 → 回跳自动绑定 → 领奖页 → 领取成功")
+    @DisplayName("OAuth 不再自动绑定：claim 只提示从欢迎语进入，回跳不写绑定")
     void oauthClaimFlow() throws Exception {
         seedActivityAndReportedCode(BARCODE1 + "0001");
         String s = signOf(BARCODE1 + "0001");
@@ -252,43 +254,24 @@ class WeworkLinkIntegrationTest {
                 .header("User-Agent", "Mozilla/5.0 (iPhone) wxwork/4.1 MicroMessenger"))
             .andExpect(status().isOk()).andReturn();
         String landingHtml = landing.getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertTrue(landingHtml.contains("点击领取奖励"), landingHtml);
-        assertTrue(landingHtml.contains("/fawrs/qrcode/claim"), landingHtml);
+        assertTrue(landingHtml.contains("https://img.test/dynamic-link-qr.png"), landingHtml);
 
-        // claim 无 uid → 302 企微授权（corpid/agentid/state 齐全）
         MvcResult claim = mockMvc.perform(get("/fawrs/qrcode/claim")
                 .param("c", BARCODE1 + "0001").param("s", s))
             .andExpect(status().isOk()).andReturn();
         String claimHtml = claim.getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertTrue(claimHtml.contains("open.weixin.qq.com/connect/oauth2/authorize"), claimHtml);
-        assertTrue(claimHtml.contains("appid=" + CORP_ID), claimHtml);
-        assertTrue(claimHtml.contains("agentid=1000001"), claimHtml);
-        assertTrue(claimHtml.contains("state=" + BARCODE1 + "0001." + s), claimHtml);
+        assertTrue(claimHtml.contains("欢迎语"), claimHtml);
+        assertFalse(claimHtml.contains("open.weixin.qq.com/connect/oauth2/authorize"), claimHtml);
 
-        // OAuth 回跳：code 换 external_userid → 自动绑定 → 领奖页可领
         MvcResult callback = mockMvc.perform(get("/fawrs/qrcode/wework/oauth")
                 .param("code", "stub-oauth-code").param("state", BARCODE1 + "0001." + s))
             .andExpect(status().isOk()).andReturn();
         String callbackHtml = callback.getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertTrue(callbackHtml.contains("立即领取"), callbackHtml);
-        String userinfoReq = STUB_REQUESTS.stream().filter(r -> r.contains("getuserinfo")).findFirst().orElseThrow();
-        assertTrue(userinfoReq.contains("code=stub-oauth-code"), userinfoReq);
+        assertTrue(callbackHtml.contains("添加企业微信"), callbackHtml);
         TenantHelper.dynamic(TENANT_A, () -> {
             long bound = weworkBindMapper.selectCount(new LambdaQueryWrapper<QrcodeWeworkBind>()
                 .eq(QrcodeWeworkBind::getExternalUserid, EXTERNAL_UID));
-            assertEquals(1, bound, "自动绑定落库");
-        });
-
-        // 领取成功（红包通道契约先行降级 Mock）
-        MvcResult done = mockMvc.perform(post("/fawrs/qrcode/claim/do")
-                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .param("c", BARCODE1 + "0001").param("s", s).param("uid", EXTERNAL_UID))
-            .andExpect(status().isOk()).andReturn();
-        assertTrue(done.getResponse().getContentAsString(StandardCharsets.UTF_8).contains("领取成功"));
-        TenantHelper.dynamic(TENANT_A, () -> {
-            QrcodeUniqueCode code = uniqueCodeMapper.selectOne(new LambdaQueryWrapper<QrcodeUniqueCode>()
-                .eq(QrcodeUniqueCode::getUniqueValue, BARCODE1 + "0001"));
-            assertEquals(QrcodeUniqueCode.STATUS_CLAIMED, code.getStatus());
+            assertEquals(0, bound, "OAuth 不得自动绑定");
         });
     }
 
@@ -302,7 +285,7 @@ class WeworkLinkIntegrationTest {
                 .header("User-Agent", "Mozilla/5.0 (iPhone) MicroMessenger/8.0"))
             .andExpect(status().isOk()).andReturn();
         String html = landing.getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertTrue(html.contains("http://img/contact.png"), "展示联系我二维码：" + html);
+        assertTrue(html.contains("https://img.test/dynamic-link-qr.png"), "展示按码创建的临时联系我二维码：" + html);
         assertTrue(html.contains("长按二维码领取现金奖励"), html);
     }
 }

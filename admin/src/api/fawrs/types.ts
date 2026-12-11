@@ -79,9 +79,12 @@ export interface ProductVO {
   code: string;
   name: string;
   category: string;
+  subcategory: string;
   brand: string;
   year: string;
   season: string;
+  series: string;
+  wave: string;
   gender: string;
   fabric: string;
   supplier: string;
@@ -111,9 +114,12 @@ export interface ProductForm {
   code: string;
   name: string;
   category?: string;
+  subcategory?: string;
   brand?: string;
   year?: string;
   season?: string;
+  series?: string;
+  wave?: string;
   gender?: string;
   fabric?: string;
   supplier?: string;
@@ -130,6 +136,20 @@ export interface ProductDetail {
   product: ProductVO;
   skus: any[];
   barcodes: any[];
+}
+
+export interface ProductImportError {
+  rowNumber: number;
+  barcode: string;
+  message: string;
+}
+
+export interface ProductImportResult {
+  total: number;
+  success: number;
+  failure: number;
+  skipped: number;
+  errors: ProductImportError[];
 }
 
 export interface SaleOrderVO {

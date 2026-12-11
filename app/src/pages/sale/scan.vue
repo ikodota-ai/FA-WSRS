@@ -3,8 +3,11 @@
     <view v-if="isMerchant" class="notice">商家账号为只读视图，不可提交报销售。</view>
 
     <view class="entry-card">
-      <button class="scan-btn" :disabled="isMerchant" @click="startScan">📷 扫码录入</button>
-      <view class="manual-row">
+      <button class="scan-btn" :disabled="isMerchant" @click="startScan">📷 扫溯源码报销售</button>
+      <view class="manual-toggle" @click="showManual = !showManual">
+        {{ showManual ? '收起无码补报' : '无码补报（手动输入厂家条码）' }}
+      </view>
+      <view v-if="showManual" class="manual-row">
         <input
           v-model="manualCode"
           class="manual-input"
@@ -16,7 +19,7 @@
       </view>
     </view>
 
-    <view v-if="items.length === 0" class="empty">扫码或输入条码开始报销售</view>
+    <view v-if="items.length === 0" class="empty">扫描商品溯源码开始报销售</view>
 
     <view v-if="salespersons.length" class="sp-card">
       <view class="sp-title">营业员（可多选）</view>
@@ -33,15 +36,15 @@
       </view>
     </view>
 
-    <view v-for="(item, index) in items" :key="item.barcode" class="item-card">
+    <view v-for="(item, index) in items" :key="item.skuId || item.barcode" class="item-card">
       <view class="item-main">
         <view class="item-name">{{ item.productName }}</view>
         <view class="item-sku">{{ item.colorName }} / {{ item.sizeName }} · ¥{{ item.retailPrice }}</view>
         <view class="item-barcode">{{ item.barcode }}</view>
-        <view v-if="item.uniqueValues.length" class="qrcode-badge">活码×{{ item.uniqueValues.length }}</view>
+        <view v-if="item.traceCodes.length" class="qrcode-badge">溯源码×{{ item.traceCodes.length }}</view>
       </view>
       <view class="item-ops">
-        <view v-if="!item.uniqueValues.length" class="stepper">
+        <view v-if="!item.traceCodes.length" class="stepper">
           <view class="step-btn" @click="changeQty(index, -1)">−</view>
           <view class="step-num">{{ item.qty }}</view>
           <view class="step-btn" @click="changeQty(index, 1)">＋</view>
@@ -73,18 +76,20 @@ import { getUser, isLoggedIn } from '@/store/user';
 import { uuid } from '@/utils/uuid';
 
 interface ScanItem {
+  skuId?: number;
   barcode: string;
   productName: string;
   colorName: string;
   sizeName: string;
   retailPrice: string;
   qty: number;
-  /** 活码唯一值（一物一码；数量=qty） */
-  uniqueValues: string[];
+  /** 溯源码（一物一码；数量=qty） */
+  traceCodes: string[];
 }
 
 const items = ref<ScanItem[]>([]);
 const manualCode = ref('');
+const showManual = ref(false);
 const submitting = ref(false);
 const isMerchant = ref(false);
 const salespersons = ref<Salesperson[]>([]);
@@ -108,7 +113,7 @@ async function addBarcode(rawContent: string) {
   if (!content) return;
   // 普通条码快速路径：同码本地合并免请求
   if (!looksLikeQrcodeUrl(content)) {
-    const plain = items.value.find((item) => item.barcode === content && item.uniqueValues.length === 0);
+    const plain = items.value.find((item) => item.barcode === content && item.traceCodes.length === 0);
     if (plain) {
       plain.qty += 1;
       uni.showToast({ title: '同码已合并 +1', icon: 'none' });
@@ -118,51 +123,55 @@ async function addBarcode(rawContent: string) {
   uni.showLoading({ title: '解析中…', mask: true });
   try {
     const info = await scanContent(content);
-    const uniqueValue = info.qrcode?.uniqueValue;
-    const exist = items.value.find((item) => item.barcode === info.barcode);
-    if (uniqueValue) {
-      // 活码命中：一物一码逐个入清单
+    const traceCode = info.qrcode?.traceCode || info.qrcode?.uniqueValue;
+    const exist = items.value.find((item) =>
+      info.skuId ? item.skuId === info.skuId : item.barcode === info.barcode
+    );
+    if (traceCode) {
+      // 溯源码命中：一物一码逐个入清单
       if (exist) {
-        if (exist.uniqueValues.length === 0) {
-          uni.showToast({ title: '该商品已按普通条码录入，请先删除再扫活码', icon: 'none', duration: 2500 });
+        if (exist.traceCodes.length === 0) {
+          uni.showToast({ title: '该商品已按无码数量录入，请先删除再扫溯源码', icon: 'none', duration: 2500 });
           return;
         }
-        if (exist.uniqueValues.includes(uniqueValue)) {
-          uni.showToast({ title: '该活码已在清单中', icon: 'none' });
+        if (exist.traceCodes.includes(traceCode)) {
+          uni.showToast({ title: '该溯源码已在清单中', icon: 'none' });
           return;
         }
         exist.qty += 1;
-        exist.uniqueValues.push(uniqueValue);
-        uni.showToast({ title: '活码已录入', icon: 'none' });
+        exist.traceCodes.push(traceCode);
+        uni.showToast({ title: '溯源码已录入', icon: 'none' });
       } else {
         items.value.unshift({
+          skuId: info.skuId,
           barcode: info.barcode,
           productName: info.productName,
           colorName: info.colorName,
           sizeName: info.sizeName,
           retailPrice: info.retailPrice,
           qty: 1,
-          uniqueValues: [uniqueValue]
+          traceCodes: [traceCode]
         });
       }
     } else {
-      // 普通条码
+      // 无码补报：按厂家条码录入数量
       if (exist) {
-        if (exist.uniqueValues.length > 0) {
-          uni.showToast({ title: '该商品已绑定活码，请继续扫活码', icon: 'none', duration: 2500 });
+        if (exist.traceCodes.length > 0) {
+          uni.showToast({ title: '该商品已绑定溯源码，请继续扫溯源码', icon: 'none', duration: 2500 });
           return;
         }
         exist.qty += 1;
         uni.showToast({ title: '同码已合并 +1', icon: 'none' });
       } else {
         items.value.unshift({
+          skuId: info.skuId,
           barcode: info.barcode,
           productName: info.productName,
           colorName: info.colorName,
           sizeName: info.sizeName,
           retailPrice: info.retailPrice,
           qty: 1,
-          uniqueValues: []
+          traceCodes: []
         });
       }
     }
@@ -175,7 +184,7 @@ async function addBarcode(rawContent: string) {
 
 function startScan() {
   // #ifdef H5
-  uni.showToast({ title: 'H5 不支持调起摄像头，请手动输入条码', icon: 'none', duration: 2500 });
+  uni.showToast({ title: 'H5 请使用无码补报粘贴溯源链接或厂家条码', icon: 'none', duration: 2500 });
   return;
   // #endif
   // #ifndef H5
@@ -215,9 +224,11 @@ function handleSubmit() {
     requestId,
     'scan',
     items.value.map((item) => ({
+      skuId: item.skuId,
       barcode: item.barcode,
       qty: item.qty,
-      uniqueValues: item.uniqueValues.length ? item.uniqueValues : undefined
+      traceCodes: item.traceCodes.length ? item.traceCodes : undefined,
+      uniqueValues: item.traceCodes.length ? item.traceCodes : undefined
     })),
     salespersonIds.length ? salespersonIds : undefined
   )
@@ -311,6 +322,12 @@ onShow(() => {
   display: flex;
   gap: 16rpx;
   margin-top: 20rpx;
+}
+.manual-toggle {
+  margin-top: 20rpx;
+  color: #606266;
+  font-size: 24rpx;
+  text-align: center;
 }
 .manual-input {
   flex: 1;

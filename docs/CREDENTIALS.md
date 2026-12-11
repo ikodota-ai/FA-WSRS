@@ -118,14 +118,16 @@ python3 deploy/channel-check.py --phone 13800000000
 
 ## 6. 企业微信 / 企业支付（租户级，活码领奖链路）
 
-> 契约详见 `docs/WECHAT-COM-MAPPING.md`（四接口映射 + 待真实账号确认清单）。
-> 与平台级凭证的区别：**这是租户（企业）自己的微信生态**，红包资金由企业出、私域客户资产归企业。
+> 契约详见 `docs/WECHAT-COM-MAPPING.md`。
+> 与平台级凭证的区别：平台级微信支付/公众号/短信/OCR/OSS 用于 SaaS 计费、通知、OCR 和文件存储，**不用于顾客红包**；本节材料属于当前企业，红包资金由企业承担，客户资产归企业。
 
 - **申请入口**：<https://work.weixin.qq.com> 企业微信管理后台（客户联系权限）+ 企业支付商户号（企微绑定的微信支付商户号）。
-- **需要领取的材料**：企业 corpid、客户联系/应用 secret、企业支付商户号 mch_id、APIv3 密钥、「联系我」活码 config_id 与二维码。
+- **客户联系材料**：corpid、自建应用 secret/agentid、回调 Token/EncodingAESKey、接待成员 userid；固定 `config_id` 和二维码 URL 可选。客户联系就绪判断还要求 `provider=wework`。
+- **红包材料**：corpid、corpSecret、支付应用 agentid/secret、企业支付商户号 `mch_id`、微信支付 **APIv2 密钥**、商户 PKCS12 证书及证书密码。APIv3 字段仅保留给其他支付能力，不参与本红包接口签名。
 - **配置入口**（不落 yml，AES 入库 `tenant_wework_config`）：企业后台「企业业务 → 企微凭证」（perms `fawrs:wework:config`，子账号不可见）。
-  - `provider=mock`（默认/留空）= 模拟加企微回调 + 模拟发放（开发/演示全程无真实资金）。
-  - `provider=wework` = 四要素（corpid/secret/mch_id/APIv3）齐全判定 ready；契约先行，未接入前降级 Mock 并告警。
-- **回调登记**（真实接入时）：企微管理后台 → 客户联系「联系我」→ 回调 URL `https://<企业H5域名>/fawrs/qrcode/wework/callback`（**待实现**，Token/EncodingAESKey 届时补配置列）。
-- **通道核查**：`GET /fawrs/platform/integration/check?tenantId=<企业租户>` 追加 `tenant-wework[<租户>]` 检查项（mock=OK 降级说明 / 四要素不全=501 缺项 / 齐全=OK 契约先行）。
-- **上线清单**：`docs/GO-LIVE-CHECKLIST.md` 增加租户级验收——每开通一个企业租户：配企微凭证 → 通道核查 → 小额实发一单 → 对账 claim_log。
+  - 只有显式 `provider=mock` 才模拟加微、欢迎语和发放；默认配置可为 Mock 仅用于演示。
+  - `provider=wework` 时任一必需项缺失都会显示缺失项并拒绝真实发送，**不会静默降级 Mock**。
+  - PKCS12 证书和密码只加密存数据库，不写服务器固定证书路径，不提交仓库；替换证书时重新上传 `.p12/.pfx` 并输入密码。
+- **回调登记**：企微管理后台 → 客户联系「联系我」→ 回调 URL `https://<域名>/fawrs/qrcode/wework/callback?tenantId=<企业租户号>`；GET 用于 URL 验证，POST 处理 `add_external_contact`。多个企业分别使用带自己 `tenantId` 的 URL。
+- **API 域名配置**：生产使用 `https://qyapi.weixin.qq.com` 和 `https://api.mch.weixin.qq.com`；本地桩只允许在测试/演练覆盖 `FAWRS_INTEGRATION_QRCODE_WEWORK_API_BASE`、`FAWRS_INTEGRATION_QRCODE_PAY_API_BASE`。
+- **上线清单**：每个企业分别验证“客户联系就绪”和“红包就绪”；先完成加微、state、欢迎语票据和配置缺失提示。真实转账必须取得明确付款许可后，用最小金额执行一笔并核对原商户单号、支付单状态、预算占用和码状态。

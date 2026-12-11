@@ -28,6 +28,12 @@ public class QrcodeUniqueCode {
     private String uniqueValue;
     /** 商品条码 */
     private String barcode;
+    private String itemCode;
+    private Long itemSeqNum;
+    private Integer itemSeqLen;
+    private Long productId;
+    private Long skuId;
+    private Long batchItemId;
     /** 顺序号（数值，续排取 max+1） */
     private Long seqNum;
     /** 序号定长（超位自动扩位后的实际长度） */
@@ -48,6 +54,8 @@ public class QrcodeUniqueCode {
     private Integer claimAmount;
     /** 领奖时间 */
     private LocalDateTime claimTime;
+    private String claimInflightNo;
+    private Long claimBindId;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 }

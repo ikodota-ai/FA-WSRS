@@ -31,6 +31,7 @@ public class QrcodeActivity {
     private String name;
     /** 状态（0草稿/1启用/2停用/3结束） */
     private String status;
+    private String claimEnabled;
     /** 领奖开始时间 */
     private LocalDateTime claimStartTime;
     /** 领奖结束时间 */
@@ -54,4 +55,8 @@ public class QrcodeActivity {
     private LocalDateTime updateTime;
     @TableLogic
     private String delFlag;
+
+    public static boolean claimEnabled(QrcodeActivity activity) {
+        return activity == null || !"0".equals(activity.getClaimEnabled());
+    }
 }

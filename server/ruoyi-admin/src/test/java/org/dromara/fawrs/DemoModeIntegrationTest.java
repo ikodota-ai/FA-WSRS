@@ -176,6 +176,10 @@ class DemoModeIntegrationTest {
         Integer balance = jdbcTemplate.queryForObject(
             "select balance from tenant_account where tenant_id='100001'", Integer.class);
         assertEquals(100000, balance, "计费余额回基线");
+        Integer currentPermissions = jdbcTemplate.queryForObject(
+            "select count(*) from sys_role_menu where role_id in (900001,900002) "
+                + "and menu_id in (1013,901301,901302)", Integer.class);
+        assertEquals(6, currentPermissions, "重置后两个企业管理员必须保留菜单查询、发码和导出权限");
 
         // 平台手动重置端点（000000 触发）
         String adminToken = login("000000", "admin", "admin123");

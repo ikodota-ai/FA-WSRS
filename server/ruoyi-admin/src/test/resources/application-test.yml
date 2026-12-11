@@ -41,3 +41,5 @@ fawrs:
   integration:
     qrcode:
       wework-api-base: http://127.0.0.1:18099
+  qrcode:
+    payment-query-enabled: false

@@ -20,11 +20,17 @@ public class MockRedpackGateway implements RedpackGateway {
     }
 
     @Override
-    public String sendRedpack(String tenantId, String externalUid, int amountFen, String activityName) {
+    public RedpackResult send(RedpackCommand command) {
         String orderNo = "MOCK" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
             + RandomUtil.randomNumbers(4);
         log.info("[活码领奖] Mock 发放 tenant={} uid={} amountFen={} activity={} orderNo={}",
-            tenantId, externalUid, amountFen, activityName, orderNo);
-        return orderNo;
+            command.tenantId(), command.externalUserid(), command.amountFen(),
+            command.activityName(), orderNo);
+        return new RedpackResult(RedpackStatus.SUCCESS, orderNo, null, null);
+    }
+
+    @Override
+    public RedpackResult query(RedpackCommand command) {
+        return new RedpackResult(RedpackStatus.SUCCESS, "MOCK-QUERY-" + command.mchBillNo(), null, null);
     }
 }

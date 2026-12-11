@@ -1,0 +1,2106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%2314212b'/%3E%3Ctext x='32' y='44' font-size='38' text-anchor='middle' fill='%239fc0ff'%3EF%3C/text%3E%3C/svg%3E">
+  <title>FA-WSRS 溯源码全链路页面原型</title>
+  <style>
+    :root {
+      --paper: #edf1f4;
+      --surface: #ffffff;
+      --ink: #17232d;
+      --muted: #65727e;
+      --faint: #8d99a4;
+      --line: #d8e0e7;
+      --line-strong: #b7c3cd;
+      --blue: #2457d6;
+      --blue-dark: #173f9f;
+      --blue-soft: #edf2ff;
+      --orange: #df682d;
+      --orange-soft: #fff1e8;
+      --green: #108862;
+      --green-soft: #e8f6f0;
+      --red: #bf3f3f;
+      --red-soft: #fff0f0;
+      --amber: #9d6418;
+      --amber-soft: #fff7e7;
+      --mono: "SFMono-Regular", "Cascadia Code", "Roboto Mono", Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.55;
+      background-color: var(--paper);
+      background-image:
+        linear-gradient(rgba(94, 112, 126, .055) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(94, 112, 126, .055) 1px, transparent 1px);
+      background-size: 28px 28px;
+    }
+    button, input, select, textarea { font: inherit; }
+    button, a { -webkit-tap-highlight-color: transparent; }
+    button:focus-visible, a:focus-visible { outline: 3px solid rgba(36, 87, 214, .28); outline-offset: 2px; }
+    a { color: inherit; }
+    .mono { font-family: var(--mono); letter-spacing: -.02em; }
+    .muted { color: var(--muted); }
+    .tiny { font-size: 11px; }
+    .nowrap { white-space: nowrap; }
+    [hidden] { display: none !important; }
+
+    .hero {
+      position: relative;
+      overflow: hidden;
+      color: #f5f8fa;
+      background: #14212b;
+      border-bottom: 1px solid #344451;
+    }
+    .hero::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      opacity: .22;
+      background-image:
+        linear-gradient(rgba(255,255,255,.09) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,.09) 1px, transparent 1px);
+      background-size: 40px 40px;
+      mask-image: linear-gradient(90deg, #000 0%, transparent 72%);
+    }
+    .hero-inner {
+      position: relative;
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 54px 42px 44px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 340px;
+      gap: 54px;
+      align-items: center;
+    }
+    .eyebrow {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #9fb0bd;
+      font: 11px/1.4 var(--mono);
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+    .eyebrow::before { content: ""; width: 30px; height: 2px; background: #6ea0ff; }
+    .hero h1 {
+      margin: 18px 0 12px;
+      max-width: 760px;
+      font-size: clamp(34px, 4.2vw, 58px);
+      line-height: 1.08;
+      letter-spacing: -.045em;
+      font-weight: 720;
+    }
+    .hero h1 span { color: #9fc0ff; }
+    .hero-lead { max-width: 760px; margin: 0; color: #bdcad3; font-size: 16px; line-height: 1.8; }
+    .hero-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+    .hero-meta span {
+      padding: 6px 10px;
+      border: 1px solid #3b4c59;
+      border-radius: 3px;
+      color: #d7e0e6;
+      background: rgba(255,255,255,.035);
+      font-size: 12px;
+    }
+    .hero-label {
+      position: relative;
+      padding: 22px 22px 18px;
+      color: var(--ink);
+      background: #f7f8f5;
+      box-shadow: 0 24px 60px rgba(0,0,0,.3);
+      transform: rotate(1.4deg);
+    }
+    .hero-label::before, .hero-label::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      width: 20px;
+      height: 20px;
+      margin-top: -10px;
+      border-radius: 50%;
+      background: #14212b;
+    }
+    .hero-label::before { left: -10px; }
+    .hero-label::after { right: -10px; }
+    .label-top { display: flex; justify-content: space-between; gap: 12px; font-size: 11px; color: var(--muted); }
+    .label-top b { color: var(--ink); letter-spacing: .08em; }
+    .label-main { display: grid; grid-template-columns: 126px 1fr; gap: 18px; align-items: center; margin: 18px 0 14px; }
+    .hero-qr { width: 126px; height: 126px; padding: 7px; background: #fff; border: 1px solid var(--line); }
+    .hero-qr svg { display: block; width: 100%; height: 100%; }
+    .label-product strong { display: block; font-size: 17px; line-height: 1.35; }
+    .label-product span { display: block; margin-top: 5px; color: var(--muted); font-size: 12px; }
+    .label-code { padding-top: 12px; border-top: 1px dashed var(--line-strong); font: 15px/1.4 var(--mono); }
+    .label-foot { display: flex; justify-content: space-between; margin-top: 8px; color: var(--muted); font-size: 10px; }
+
+    .toolbar {
+      position: sticky;
+      z-index: 30;
+      top: 0;
+      border-bottom: 1px solid var(--line);
+      background: rgba(247, 249, 250, .96);
+      backdrop-filter: blur(12px);
+    }
+    .toolbar-inner {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 10px 42px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .filters { display: flex; flex-wrap: wrap; gap: 6px; }
+    .filter-btn, .ghost-btn {
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 7px 12px;
+      color: var(--muted);
+      background: #fff;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .filter-btn.active { color: #fff; border-color: var(--blue); background: var(--blue); }
+    .toolbar-spacer { flex: 1; }
+    .ghost-btn { white-space: nowrap; }
+    .ghost-btn[aria-pressed="false"] { color: var(--faint); text-decoration: line-through; }
+
+    main { max-width: 1440px; margin: 0 auto; padding: 0 42px 80px; }
+    .overview { padding: 38px 0 12px; }
+    .section-block { padding-top: 54px; scroll-margin-top: 70px; }
+    .section-heading { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 18px; align-items: start; margin-bottom: 20px; }
+    .section-letter {
+      display: grid;
+      place-items: center;
+      width: 54px;
+      height: 54px;
+      border: 1px solid var(--ink);
+      font: 24px/1 var(--mono);
+      background: #fff;
+      box-shadow: 4px 4px 0 var(--ink);
+    }
+    .section-heading h2 { margin: 0; font-size: 27px; letter-spacing: -.025em; line-height: 1.25; }
+    .section-heading p { margin: 7px 0 0; color: var(--muted); }
+    .section-count { padding: 6px 10px; border: 1px solid var(--line-strong); color: var(--muted); font: 11px var(--mono); background: rgba(255,255,255,.7); }
+
+    .flow-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border: 1px solid var(--line-strong); background: #fff; }
+    .flow-step { position: relative; min-height: 160px; padding: 18px 18px 16px; border-right: 1px solid var(--line); }
+    .flow-step:last-child { border-right: 0; }
+    .flow-step::after { content: "→"; position: absolute; right: -8px; top: 28px; z-index: 2; width: 16px; color: #8795a1; text-align: center; background: #fff; }
+    .flow-step:last-child::after { display: none; }
+    .flow-index { color: var(--blue); font: 11px var(--mono); }
+    .flow-step h3 { margin: 12px 0 7px; font-size: 15px; }
+    .flow-step p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+    .flow-actor { display: inline-block; margin-top: 14px; padding: 3px 7px; border-radius: 2px; font-size: 10px; }
+    .actor-admin { color: var(--blue); background: var(--blue-soft); }
+    .actor-staff { color: var(--orange); background: var(--orange-soft); }
+    .actor-customer { color: var(--green); background: var(--green-soft); }
+
+    .overview-grid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 18px; margin-top: 18px; }
+    .info-panel { border: 1px solid var(--line); background: rgba(255,255,255,.92); }
+    .info-panel-head { padding: 13px 18px; border-bottom: 1px solid var(--line); font-weight: 650; }
+    .state-machine { padding: 20px 18px 16px; }
+    .state-line { display: flex; align-items: center; gap: 10px; }
+    .state-node { flex: 1; padding: 13px 12px; border: 1px solid var(--line-strong); background: #f8fafb; text-align: center; }
+    .state-node b { display: block; font: 14px var(--mono); }
+    .state-node span { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
+    .state-node.reported { border-color: #b8c9ee; background: var(--blue-soft); }
+    .state-node.claimed { border-color: #add8c7; background: var(--green-soft); }
+    .state-arrow { color: var(--faint); font: 18px var(--mono); }
+    .rollback { margin-top: 12px; padding: 9px 11px; border-left: 3px solid var(--orange); color: #7a4a2c; background: var(--orange-soft); font-size: 12px; }
+    .state-note { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+    .entry-list { padding: 8px 18px 14px; }
+    .entry-row { display: grid; grid-template-columns: 92px 1fr; gap: 12px; padding: 10px 0; border-bottom: 1px dashed var(--line); font-size: 12px; }
+    .entry-row:last-child { border-bottom: 0; }
+    .entry-row b { color: var(--ink); }
+    .entry-row code { color: var(--blue-dark); font: 11px/1.6 var(--mono); word-break: break-all; }
+
+    .scope-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 18px; }
+    .scope-item { padding: 14px 16px; border: 1px solid var(--line); background: #fff; }
+    .scope-item b { display: block; margin-bottom: 4px; font-size: 12px; }
+    .scope-item span { color: var(--muted); font-size: 11px; line-height: 1.65; }
+
+    .screen-card { margin: 0 0 28px; border: 1px solid var(--line-strong); background: #fff; box-shadow: 0 5px 18px rgba(30, 45, 58, .055); scroll-margin-top: 72px; }
+    .screen-head { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 15px 20px; border-bottom: 1px solid var(--line); }
+    .screen-num { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--ink); font: 14px var(--mono); background: #f7f9fa; }
+    .screen-head h3 { margin: 0; font-size: 16px; line-height: 1.35; }
+    .screen-head p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+    .role-badge { padding: 5px 9px; border-radius: 2px; font-size: 11px; white-space: nowrap; }
+    .role-admin { color: var(--blue); background: var(--blue-soft); border: 1px solid #d5e0fb; }
+    .role-staff { color: var(--orange); background: var(--orange-soft); border: 1px solid #f6d9c5; }
+    .role-customer { color: var(--green); background: var(--green-soft); border: 1px solid #cdeadd; }
+    .role-system { color: var(--amber); background: var(--amber-soft); border: 1px solid #f0dfba; }
+    .screen-stage { padding: 20px; overflow-x: auto; background: #e7edf1; background-image: linear-gradient(135deg, rgba(255,255,255,.35) 25%, transparent 25%), linear-gradient(315deg, rgba(255,255,255,.35) 25%, transparent 25%); background-size: 18px 18px; }
+    .screen-foot { display: grid; grid-template-columns: 86px 1fr; gap: 12px; padding: 11px 20px; border-top: 1px solid var(--line); background: #fbfcfd; font-size: 12px; }
+    .screen-foot b { color: var(--muted); font-weight: 600; }
+    .screen-foot p { margin: 0; color: #4e5c68; }
+    body.hide-notes .screen-foot { display: none; }
+
+    .browser { min-width: 1080px; border: 1px solid #aebac4; border-radius: 7px; overflow: hidden; background: #fff; box-shadow: 0 12px 30px rgba(28, 42, 54, .12); }
+    .browser-bar { display: grid; grid-template-columns: 82px 1fr 82px; align-items: center; height: 34px; padding: 0 12px; border-bottom: 1px solid #c8d1d9; background: #f4f6f8; }
+    .browser-dots { display: flex; gap: 5px; }
+    .browser-dots i { width: 8px; height: 8px; border-radius: 50%; background: #c3ccd3; }
+    .browser-dots i:first-child { background: #e39a8d; }
+    .browser-dots i:nth-child(2) { background: #e4c274; }
+    .browser-dots i:nth-child(3) { background: #8fbf9f; }
+    .browser-url { justify-self: center; width: min(560px, 70%); padding: 3px 12px; border: 1px solid #d7dee4; border-radius: 10px; color: #7b8791; background: #fff; font: 10px/1.4 var(--mono); text-align: center; }
+    .browser-lock { justify-self: end; color: #8a969f; font-size: 10px; }
+
+    admin-page { display: block; }
+    .admin-shell { display: grid; grid-template-columns: 178px minmax(0, 1fr); min-height: 650px; }
+    .admin-side { color: #cbd5dd; background: #1d2a34; font-size: 11px; }
+    .admin-logo { display: flex; align-items: center; gap: 9px; height: 54px; padding: 0 16px; color: #fff; border-bottom: 1px solid #33414b; font-size: 13px; font-weight: 650; }
+    .admin-logo-mark { display: grid; place-items: center; width: 24px; height: 24px; color: #17212b; background: #9fc0ff; font: 12px var(--mono); }
+    .admin-tenant { margin: 10px 12px 12px; padding: 8px 9px; border: 1px solid #3b4a56; color: #e7edf1; background: #263641; }
+    .admin-tenant span { display: block; color: #8fa1af; font-size: 9px; }
+    .nav-group { padding: 9px 10px 3px; color: #718493; font-size: 9px; letter-spacing: .08em; }
+    .nav-item { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; margin: 2px 0; border-radius: 3px; color: #b7c3cc; }
+    .nav-item svg { width: 14px; height: 14px; flex: 0 0 14px; }
+    .nav-item.active { color: #fff; background: #2b5bad; }
+    .nav-item.sub { padding-left: 31px; height: 29px; font-size: 10px; }
+    .admin-main { min-width: 0; background: #f3f5f7; }
+    .admin-top { display: flex; align-items: center; justify-content: space-between; height: 42px; padding: 0 16px; border-bottom: 1px solid #dce2e7; background: #fff; color: #7a8791; font-size: 10px; }
+    .admin-user { display: flex; align-items: center; gap: 8px; color: #46545f; }
+    .avatar { display: grid; place-items: center; width: 23px; height: 23px; border-radius: 50%; color: #fff; background: #526b7f; font-size: 10px; }
+    .admin-body { position: relative; min-height: 608px; padding: 15px 16px 22px; color: #303b44; font-size: 11px; }
+    .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 12px; }
+    .page-title { margin: 0; color: #1f2d37; font-size: 19px; line-height: 1.25; font-weight: 650; }
+    .page-subtitle { margin-top: 4px; color: #8a96a0; font-size: 10px; }
+    .page-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 27px; padding: 5px 10px; border: 1px solid #d4dce3; border-radius: 3px; color: #4c5a65; background: #fff; font-size: 10px; white-space: nowrap; }
+    .btn.primary { color: #fff; border-color: var(--blue); background: var(--blue); }
+    .btn.success { color: #fff; border-color: #23865f; background: #23865f; }
+    .btn.danger { color: var(--red); border-color: #e7bcbc; background: #fff; }
+    .btn.warning { color: var(--amber); border-color: #e6cf9f; background: #fffaf0; }
+    .btn.link { min-height: auto; padding: 0; border: 0; color: #2b60c9; background: transparent; }
+    .btn.link.danger { color: var(--red); }
+    .btn.link.muted { color: #8a96a0; }
+    .btn.sm { min-height: 23px; padding: 3px 8px; font-size: 9px; }
+    .btn:disabled { opacity: .48; }
+    .filter-panel { margin-bottom: 10px; padding: 11px 12px; border: 1px solid #e0e5e9; background: #fff; }
+    .filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 9px 14px; }
+    .filter-field { display: flex; align-items: center; gap: 6px; color: #697681; white-space: nowrap; }
+    .input, .select, .textarea { display: inline-flex; align-items: center; min-height: 28px; padding: 4px 9px; border: 1px solid #d5dde4; border-radius: 3px; color: #4e5b66; background: #fff; font-size: 10px; }
+    .input { min-width: 150px; }
+    .input.placeholder { color: #a6b0b8; }
+    .select { min-width: 104px; justify-content: space-between; gap: 12px; }
+    .select::after { content: "⌄"; color: #99a4ad; }
+    .input.wide { width: 100%; }
+    .panel { border: 1px solid #dfe5ea; background: #fff; }
+    .panel + .panel { margin-top: 10px; }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 38px; padding: 8px 12px; border-bottom: 1px solid #e6ebef; }
+    .panel-title { font-weight: 650; color: #283640; }
+    .panel-body { padding: 12px; }
+    .alert { display: flex; gap: 8px; padding: 9px 11px; border: 1px solid #d6e2f6; color: #496485; background: #f2f7ff; line-height: 1.65; }
+    .alert.info { border-color: #d6e2f6; color: #496485; background: #f2f7ff; }
+    .alert.warn { border-color: #efddba; color: #825b20; background: #fff9ed; }
+    .alert.success { border-color: #c8e7da; color: #236b52; background: #effaf5; }
+    .alert.error { border-color: #efcccc; color: #8f3434; background: #fff3f3; }
+    .alert + .alert { margin-top: 7px; }
+    .alert-icon { font: 700 12px var(--mono); }
+    .table-wrap { width: 100%; overflow-x: auto; }
+    table.data { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 10px; }
+    table.data th { padding: 8px 7px; border-bottom: 1px solid #dfe5ea; color: #687580; background: #f7f9fa; font-weight: 600; text-align: left; white-space: nowrap; }
+    table.data td { padding: 9px 7px; border-bottom: 1px solid #edf0f2; color: #46545f; vertical-align: middle; }
+    table.data tr:last-child td { border-bottom: 0; }
+    table.data .strong { color: #25333d; font-weight: 600; }
+    table.data .sub { display: block; margin-top: 2px; color: #939da5; font-size: 9px; }
+    .tag { display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 2px; font-size: 9px; line-height: 1.5; white-space: nowrap; }
+    .tag.blue { color: #2857b9; background: #edf3ff; }
+    .tag.green { color: #187453; background: #e9f7f0; }
+    .tag.orange { color: #a85a21; background: #fff2e7; }
+    .tag.red { color: #a83c3c; background: #fff0f0; }
+    .tag.gray { color: #6d7983; background: #f0f3f5; }
+    .tag.purple { color: #6b4aa8; background: #f3efff; }
+    .table-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+    .pagination { display: flex; justify-content: flex-end; align-items: center; gap: 5px; padding: 10px 12px; color: #8a969f; font-size: 9px; }
+    .page-box { min-width: 21px; height: 21px; display: grid; place-items: center; border: 1px solid #dce2e7; background: #fff; }
+    .page-box.active { color: #fff; border-color: var(--blue); background: var(--blue); }
+    .tabs { display: flex; gap: 20px; padding: 0 14px; border-bottom: 1px solid #e2e8ec; background: #fff; }
+    .tab { position: relative; padding: 12px 0 10px; color: #6e7b86; font-size: 11px; }
+    .tab.active { color: var(--blue); font-weight: 600; }
+    .tab.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--blue); }
+    .record-hint { padding: 9px 13px; color: #87939d; font-size: 9px; }
+
+    .modal-stage { position: relative; min-height: 620px; }
+    .modal-mask { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(23, 35, 45, .44); }
+    .dialog { display: flex; flex-direction: column; width: 620px; max-width: 100%; max-height: 100%; overflow: hidden; border: 1px solid #b9c4cd; border-radius: 5px; background: #fff; box-shadow: 0 22px 60px rgba(12,24,33,.28); }
+    .dialog.lg { width: 940px; }
+    .dialog.xl { width: 1040px; }
+    .dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid #e4e9ed; }
+    .dialog-title { font-size: 15px; font-weight: 650; }
+    .dialog-close { color: #98a2aa; font-size: 18px; }
+    .dialog-body { min-height: 0; padding: 16px 18px; overflow-y: auto; }
+    .dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 11px 18px; border-top: 1px solid #e4e9ed; background: #fafbfc; }
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px 18px; }
+    .form-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .form-item { display: grid; grid-template-columns: 94px minmax(0, 1fr); align-items: start; gap: 8px; }
+    .form-item > label { padding-top: 6px; color: #687580; text-align: right; }
+    .form-item.full { grid-column: 1 / -1; }
+    .form-item .input, .form-item .select { width: 100%; min-height: 30px; }
+    .required::before { content: "*"; margin-right: 3px; color: var(--red); }
+    .form-tip { margin-top: 5px; color: #98a2aa; font-size: 9px; line-height: 1.55; }
+    .radio-row, .check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 30px; color: #4e5b66; }
+    .radio, .check { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+    .radio i { width: 12px; height: 12px; border: 1px solid #b9c4cd; border-radius: 50%; background: #fff; }
+    .radio.on i { border: 3px solid var(--blue); }
+    .check i { display: grid; place-items: center; width: 12px; height: 12px; border: 1px solid #b9c4cd; border-radius: 2px; color: #fff; background: #fff; font: 9px/1 var(--mono); font-style: normal; }
+    .check.on i { border-color: var(--blue); background: var(--blue); }
+    .upload-zone { display: grid; place-items: center; min-height: 118px; padding: 18px; border: 1px dashed #b9c7d3; color: #7b8893; background: #fafcfe; text-align: center; }
+    .upload-zone b { display: block; margin-bottom: 5px; color: #40505c; font-size: 12px; }
+    .column-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+    .column-chip { padding: 3px 6px; border: 1px solid #e0e6eb; color: #65727d; background: #f7f9fa; font-size: 9px; }
+    .column-chip.required { color: #315aa9; border-color: #d5e1f6; background: #f0f5ff; }
+    .split-two { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; }
+    .section-mini-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; color: #2c3b46; font-size: 11px; font-weight: 650; }
+    .number-input { display: inline-flex; align-items: center; justify-content: space-between; width: 76px; min-height: 25px; padding: 2px 6px; border: 1px solid #d5dde4; color: #46545f; background: #fff; font-size: 10px; }
+    .total-bar { display: flex; justify-content: space-between; margin-top: 10px; padding: 9px 10px; background: #f3f6f8; color: #65727d; }
+    .total-bar b { color: var(--blue); }
+
+    .drawer-mask { position: absolute; inset: 0; z-index: 6; background: rgba(23,35,45,.38); }
+    .drawer { position: absolute; top: 0; right: 0; bottom: 0; z-index: 7; width: 84%; overflow: auto; border-left: 1px solid #b7c3cc; background: #fff; box-shadow: -16px 0 40px rgba(20,32,42,.18); }
+    .drawer.narrow { width: 570px; }
+    .drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 15px 18px; border-bottom: 1px solid #e2e8ec; }
+    .drawer-body { padding: 15px 18px; }
+    .desc-grid { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid #e0e6ea; }
+    .desc-item { min-height: 53px; padding: 8px 10px; border-right: 1px solid #e6ebef; border-bottom: 1px solid #e6ebef; }
+    .desc-item:nth-child(3n) { border-right: 0; }
+    .desc-item label { display: block; color: #8b97a0; font-size: 9px; }
+    .desc-item span { display: block; margin-top: 4px; color: #34434e; font-size: 10px; }
+    .timeline { margin: 6px 0 0; padding: 0 0 0 17px; list-style: none; border-left: 1px solid #dce3e8; }
+    .timeline li { position: relative; padding: 0 0 15px 13px; }
+    .timeline li::before { content: ""; position: absolute; left: -21px; top: 4px; width: 7px; height: 7px; border: 2px solid #fff; border-radius: 50%; background: var(--blue); box-shadow: 0 0 0 1px #aab9c6; }
+    .timeline li.warn::before { background: var(--orange); }
+    .timeline li.green::before { background: var(--green); }
+    .timeline time { display: block; color: #98a2aa; font: 9px var(--mono); }
+    .timeline b { display: block; margin-top: 2px; color: #35444f; font-size: 10px; }
+    .timeline p { margin: 2px 0 0; color: #7d8992; font-size: 9px; }
+
+    .template-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr) 250px; gap: 14px; }
+    .template-list { border: 1px solid #e0e6ea; }
+    .template-list .template-row { padding: 10px; border-bottom: 1px solid #edf0f2; }
+    .template-row.active { background: #f0f5ff; box-shadow: inset 3px 0 var(--blue); }
+    .template-row b { display: block; font-size: 10px; }
+    .template-row span { color: #8c979f; font-size: 9px; }
+    .preview-wrap { padding: 14px; border: 1px solid #dfe5ea; background: #eef2f5; }
+    .preview-caption { margin-bottom: 12px; color: #7d8993; font: 9px var(--mono); text-align: center; }
+    .label-preview { position: relative; width: 240px; min-height: 180px; margin: 0 auto; padding: 12px; border: 1px dashed #9daab5; background: #fff; }
+    .label-preview .label-qr { width: 88px; height: 88px; padding: 4px; border: 1px solid #dce2e6; }
+    .label-preview .label-qr svg { display: block; width: 100%; height: 100%; }
+    .label-preview.qr-left { display: grid; grid-template-columns: 92px 1fr; gap: 12px; align-items: center; }
+    .label-preview.qr-top { text-align: center; }
+    .label-preview.qr-top .label-qr { margin: 0 auto 8px; }
+    .label-info { min-width: 0; }
+    .label-info div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #26343e; font-size: 8px; line-height: 1.65; }
+    .label-info .label-title { font-size: 10px; font-weight: 700; }
+    .label-info .label-code { margin-top: 3px; font: 8px var(--mono); }
+    .label-footer { margin-top: 8px; padding-top: 5px; border-top: 1px dashed #c9d1d8; color: #7b8790; font-size: 7px; text-align: center; }
+
+    .print-preview { min-height: 690px; display: grid; grid-template-columns: 250px minmax(0, 1fr); background: #f4f6f8; }
+    .print-settings { padding: 18px; border-right: 1px solid #d7dee4; background: #fff; }
+    .print-settings h4 { margin: 0 0 16px; font-size: 13px; }
+    .print-setting { margin-bottom: 14px; }
+    .print-setting label { display: block; margin-bottom: 5px; color: #75828c; font-size: 10px; }
+    .print-paper-area { padding: 26px; overflow: auto; }
+    .print-paper { width: 430px; min-height: 570px; margin: 0 auto; padding: 24px; background: #fff; box-shadow: 0 4px 18px rgba(30,45,58,.14); }
+    .paper-hint { margin-bottom: 14px; color: #8b97a0; font: 9px var(--mono); text-align: center; }
+    .print-label { position: relative; width: 320px; height: 240px; margin: 0 auto 18px; padding: 18px; border: 1px dashed #aab6bf; background: #fff; }
+    .print-label:last-child { margin-bottom: 0; }
+    .print-label .cut { position: absolute; left: -8px; right: -8px; bottom: -10px; border-top: 1px dashed #c4cdd4; }
+    .print-label-inner { display: grid; grid-template-columns: 132px 1fr; gap: 18px; height: 100%; align-items: center; }
+    .print-label .label-qr { width: 128px; height: 128px; padding: 5px; border: 1px solid #d8e0e6; }
+    .print-label .label-qr svg { display: block; width: 100%; height: 100%; }
+    .print-label .label-title { font-size: 16px; font-weight: 700; line-height: 1.3; }
+    .print-label .label-line { margin-top: 5px; color: #52616c; font-size: 11px; }
+    .print-label .label-code { margin-top: 10px; padding-top: 8px; border-top: 1px dashed #bcc7cf; font: 12px var(--mono); }
+    .print-label .label-bottom { position: absolute; left: 18px; right: 18px; bottom: 10px; color: #8b979f; font-size: 9px; text-align: center; }
+
+    .device-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 28px; }
+    phone-shell { display: block; }
+    .phone { width: 350px; padding: 10px; border: 1px solid #26333d; border-radius: 39px; background: #111a21; box-shadow: 0 16px 36px rgba(22,35,45,.22); }
+    .phone-screen { position: relative; overflow: hidden; min-height: 660px; border-radius: 30px; background: #f5f6f8; }
+    .phone-status { display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 7px 19px 0; color: #1c2830; font: 10px/1 var(--mono); }
+    .phone-status .status-icons { letter-spacing: 2px; }
+    .phone-nav { display: grid; grid-template-columns: 28px 1fr 28px; align-items: center; height: 43px; padding: 0 13px; color: #25323b; background: #fff; border-bottom: 1px solid #e9edef; text-align: center; }
+    .phone-nav .back { text-align: left; font-size: 22px; line-height: 1; }
+    .phone-nav .more { text-align: right; font-size: 16px; letter-spacing: 1px; }
+    .phone-nav b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+    .phone-body { min-height: 589px; padding: 14px; }
+    .phone.staff .phone-nav { background: #fff; }
+    .phone.customer .phone-nav { background: #fff; }
+    .phone.wecom .phone-nav { background: #f7f7f7; }
+    .phone.wecom .phone-body { display: flex; flex-direction: column; padding: 0; background: #ededed; }
+    .phone.wecom .chat-input { margin-top: auto; }
+    .phone-caption { margin-top: 12px; color: #5f6d78; font-size: 12px; text-align: center; }
+    .phone-caption b { display: block; color: #2a3843; }
+    .phone-caption span { font-size: 11px; }
+
+    .m-card { margin-bottom: 11px; padding: 13px; border-radius: 8px; background: #fff; box-shadow: 0 1px 3px rgba(24,38,49,.05); }
+    .m-notice { padding: 9px 11px; border-radius: 6px; color: #9a5b24; background: #fff3e6; font-size: 11px; }
+    .m-scan { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 48px; border: 0; border-radius: 8px; color: #fff; background: var(--orange); font-size: 15px; font-weight: 650; }
+    .m-manual { margin-top: 11px; color: #8b969e; font-size: 11px; text-align: center; }
+    .m-empty { padding: 36px 20px; color: #9aa4ab; font-size: 12px; text-align: center; }
+    .m-sp-title { margin-bottom: 9px; color: #4b5963; font-size: 12px; font-weight: 600; }
+    .m-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+    .m-chip { padding: 5px 10px; border: 1px solid #e0e5e9; border-radius: 14px; color: #68757f; background: #fff; font-size: 11px; }
+    .m-chip.active { color: #b45120; border-color: #efc4a8; background: #fff1e8; }
+    .m-goods { display: flex; gap: 10px; padding: 12px 0; border-bottom: 1px solid #eef1f3; }
+    .m-goods:last-child { border-bottom: 0; }
+    .m-goods-main { flex: 1; min-width: 0; }
+    .m-goods-name { color: #26343e; font-size: 13px; font-weight: 600; }
+    .m-goods-sub { margin-top: 3px; color: #7e8a93; font-size: 10px; }
+    .m-goods-code { margin-top: 5px; color: #9aa4ab; font: 9px var(--mono); }
+    .m-qr-badge { display: inline-block; margin-top: 6px; padding: 2px 5px; border-radius: 3px; color: #b45120; background: #fff1e8; font-size: 9px; }
+    .m-goods-right { text-align: right; }
+    .m-qty { color: #34434e; font-size: 12px; font-weight: 600; }
+    .m-stepper { display: flex; align-items: center; gap: 8px; color: #53616c; }
+    .m-step { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid #dce2e6; border-radius: 4px; background: #fff; }
+    .m-delete { margin-top: 9px; color: #b34a4a; font-size: 10px; }
+    .m-bottom { margin-top: 14px; padding: 12px; border-radius: 8px; background: #fff; box-shadow: 0 1px 3px rgba(24,38,49,.05); }
+    .m-total { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; color: #68757f; font-size: 11px; }
+    .m-total b { color: #d85d24; font-size: 20px; }
+    .m-submit { width: 100%; height: 43px; border: 0; border-radius: 7px; color: #fff; background: var(--orange); font-size: 14px; font-weight: 650; }
+    .m-submit.green { background: var(--green); }
+    .m-submit.blue { background: var(--blue); }
+    .m-submit:disabled { opacity: .45; }
+    .m-success { padding: 30px 16px 22px; text-align: center; }
+    .m-result-icon { display: grid; place-items: center; width: 62px; height: 62px; margin: 0 auto 15px; border-radius: 50%; color: #fff; background: var(--green); font-size: 30px; }
+    .m-result-icon.warn { background: #c57a24; }
+    .m-result-icon.error { background: #bd4545; }
+    .m-result-icon.processing { background: #b78324; }
+    .m-result-title { color: #1f2d37; font-size: 19px; font-weight: 650; }
+    .m-result-desc { margin-top: 8px; color: #74818b; font-size: 12px; line-height: 1.75; }
+    .m-order-no { margin-top: 12px; color: #8b979f; font: 10px var(--mono); }
+    .m-detail-row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid #eef1f3; font-size: 11px; }
+    .m-detail-row:last-child { border-bottom: 0; }
+    .m-detail-row span:first-child { color: #8b979f; }
+    .m-detail-row span:last-child { color: #34434e; text-align: right; }
+    .m-return-type { display: flex; gap: 8px; }
+    .m-return-type .m-chip { flex: 1; text-align: center; }
+    .m-input { margin-top: 10px; padding: 10px; border: 1px solid #e1e6ea; border-radius: 6px; color: #a0a9b0; background: #fafbfc; font-size: 11px; }
+    .m-bottom-actions { display: flex; gap: 9px; margin-top: 14px; }
+    .m-bottom-actions .m-submit { flex: 1; }
+    .m-submit.secondary { color: #5c6973; background: #eef1f3; }
+    .m-submit.danger-outline { color: #b34545; border: 1px solid #e7bcbc; background: #fff; }
+    .m-toast { position: relative; z-index: 3; margin: 12px 4px; padding: 12px 14px; border-radius: 8px; color: #fff; background: rgba(35, 43, 49, .94); box-shadow: 0 8px 24px rgba(20,30,38,.2); }
+    .m-toast.error { background: rgba(143, 47, 47, .96); }
+    .m-toast b { display: block; font-size: 12px; }
+    .m-toast span { display: block; margin-top: 4px; color: rgba(255,255,255,.78); font-size: 10px; line-height: 1.55; }
+    .binding-panel { width: 380px; align-self: center; padding: 20px; border: 1px solid #d6dfe5; background: #fff; }
+    .binding-panel h4 { margin: 0 0 6px; font-size: 15px; }
+    .binding-panel > p { margin: 0 0 16px; color: var(--muted); font-size: 12px; }
+    .binding-step { position: relative; padding: 0 0 17px 28px; border-left: 1px solid #d8e0e6; }
+    .binding-step:last-child { padding-bottom: 0; border-left-color: transparent; }
+    .binding-step i { position: absolute; left: -11px; top: 0; display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; color: #fff; background: var(--green); font: 10px var(--mono); font-style: normal; }
+    .binding-step b { display: block; font-size: 12px; }
+    .binding-step span { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+
+    .c-hero { margin: -14px -14px 14px; padding: 24px 18px 20px; color: #fff; background: #176b50; text-align: center; }
+    .c-brand { font-size: 15px; font-weight: 650; }
+    .c-hero small { display: block; margin-top: 4px; color: rgba(255,255,255,.72); font-size: 10px; }
+    .c-card { margin: 0 0 12px; padding: 19px 16px; border-radius: 12px; background: #fff; box-shadow: 0 3px 12px rgba(24,38,49,.055); text-align: center; }
+    .c-title { color: #1e2d36; font-size: 19px; font-weight: 680; }
+    .c-desc { margin-top: 8px; color: #74818b; font-size: 12px; line-height: 1.75; }
+    .c-qr { width: 174px; height: 174px; margin: 16px auto 9px; padding: 8px; border: 1px solid #dfe6e9; border-radius: 8px; }
+    .c-qr svg { display: block; width: 100%; height: 100%; }
+    .c-qr-hint { color: #8b979f; font-size: 11px; }
+    .c-trace { text-align: left; }
+    .c-trace-title { margin-bottom: 9px; color: #25343e; font-size: 13px; font-weight: 650; }
+    .c-trace-line { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; color: #6f7c86; font-size: 11px; line-height: 1.55; }
+    .c-trace-line span:last-child { color: #35444f; text-align: right; }
+    .c-code { padding: 8px 9px; border: 1px dashed #cbd5da; color: #31424d; background: #f8fafb; font: 11px var(--mono); text-align: center; }
+    .c-safety { margin-top: 10px; padding: 9px 10px; border-radius: 6px; color: #527265; background: #f0f8f4; font-size: 10px; line-height: 1.65; }
+    .c-foot { padding: 8px 0 16px; color: #a1aab0; font-size: 10px; text-align: center; }
+    .c-redpack { position: relative; overflow: hidden; padding: 24px 18px 20px; border-radius: 12px; color: #fff; background: #c94235; text-align: center; }
+    .c-redpack::before { content: ""; position: absolute; left: 50%; top: 74px; width: 340px; height: 170px; transform: translateX(-50%); border-radius: 50%; background: rgba(255,214,143,.13); }
+    .c-redpack > * { position: relative; }
+    .c-redpack-label { color: #ffdca7; font-size: 12px; }
+    .c-amount { margin: 12px 0 4px; font: 46px/1.1 var(--sans); font-weight: 720; }
+    .c-amount small { font-size: 18px; }
+    .c-redpack p { margin: 8px 0 0; color: #ffe3c2; font-size: 11px; }
+    .c-ticket { margin: 12px 0; padding: 10px; border: 1px dashed #d9c5a6; border-radius: 7px; color: #8a6334; background: #fffaf1; font-size: 10px; line-height: 1.65; text-align: left; }
+
+    .chat-time { margin: 12px 0; color: #a3a9ad; font-size: 10px; text-align: center; }
+    .chat-row { display: flex; gap: 8px; margin: 13px 12px; align-items: flex-start; }
+    .chat-avatar { display: grid; place-items: center; flex: 0 0 34px; height: 34px; border-radius: 4px; color: #fff; background: #16855f; font-size: 11px; }
+    .chat-bubble { position: relative; max-width: 235px; padding: 10px 11px; border-radius: 5px; color: #26333c; background: #fff; font-size: 12px; line-height: 1.65; }
+    .chat-bubble::before { content: ""; position: absolute; left: -5px; top: 11px; border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-right: 6px solid #fff; }
+    .chat-link { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px solid #edf0f1; color: #2b67b1; }
+    .chat-link-card { display: flex; gap: 9px; margin-top: 9px; padding: 9px; border-radius: 4px; background: #f5f7f8; }
+    .chat-link-thumb { display: grid; place-items: center; width: 42px; height: 42px; color: #fff; background: #c94235; font-size: 18px; }
+    .chat-link-card b { display: block; font-size: 11px; }
+    .chat-link-card span { color: #8b969d; font-size: 9px; }
+    .chat-input { display: flex; align-items: center; gap: 9px; height: 54px; padding: 7px 10px; border-top: 1px solid #d9dede; background: #f7f7f7; }
+    .chat-input .voice, .chat-input .plus { color: #68737b; font-size: 20px; }
+    .chat-input .field { flex: 1; height: 34px; border-radius: 4px; background: #fff; }
+
+    .config-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .config-card { padding: 14px; border: 1px solid #dfe5ea; background: #fff; }
+    .config-card h4 { margin: 0 0 4px; font-size: 12px; }
+    .config-card p { margin: 0 0 12px; color: #87939d; font-size: 9px; }
+    .config-status { display: flex; align-items: center; gap: 7px; margin-bottom: 10px; color: #227457; font-size: 10px; }
+    .config-status i { width: 7px; height: 7px; border-radius: 50%; background: #25a374; }
+    .config-status.missing { color: #9b641c; }
+    .config-status.missing i { background: #d39432; }
+    .config-footnote { margin-top: 12px; padding: 10px 12px; border-left: 3px solid var(--blue); color: #526b8d; background: #f3f7fd; font-size: 10px; line-height: 1.7; }
+
+    .page-footer { max-width: 1440px; margin: 0 auto; padding: 22px 42px 36px; border-top: 1px solid var(--line-strong); color: #7b8892; font-size: 11px; }
+    .page-footer b { color: #40505c; }
+
+    @media (max-width: 1100px) {
+      .hero-inner { grid-template-columns: 1fr; padding: 42px 24px 34px; }
+      .hero-label { display: none; }
+      .toolbar-inner, main, .page-footer { padding-left: 20px; padding-right: 20px; }
+      .flow-grid { grid-template-columns: repeat(3, 1fr); }
+      .flow-step:nth-child(3) { border-right: 0; }
+      .flow-step:nth-child(n+4) { border-top: 1px solid var(--line); }
+      .flow-step:nth-child(3)::after { display: none; }
+      .overview-grid, .scope-strip { grid-template-columns: 1fr 1fr; }
+      .section-heading { grid-template-columns: 54px 1fr; }
+      .section-count { display: none; }
+    }
+    @media (max-width: 700px) {
+      .toolbar { position: static; }
+      .hero-inner { padding: 34px 18px 28px; }
+      .hero h1 { font-size: 36px; }
+      .hero-lead { font-size: 14px; }
+      .toolbar-inner { align-items: flex-start; flex-direction: column; gap: 8px; padding: 10px 14px; }
+      .toolbar-spacer { display: none; }
+      main { padding: 0 12px 54px; }
+      .flow-grid, .overview-grid, .scope-strip { grid-template-columns: 1fr; }
+      .flow-step { min-height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+      .flow-step::after { display: none; }
+      .flow-step:nth-child(n+4) { border-top: 0; }
+      .section-heading { grid-template-columns: 44px 1fr; gap: 12px; }
+      .section-letter { width: 40px; height: 40px; font-size: 18px; box-shadow: 3px 3px 0 var(--ink); }
+      .section-heading h2 { font-size: 22px; }
+      .screen-head { grid-template-columns: 38px 1fr auto; padding: 12px; gap: 10px; }
+      .screen-num { width: 32px; height: 32px; font-size: 12px; }
+      .screen-head h3 { font-size: 14px; }
+      .screen-head p { font-size: 11px; }
+      .role-badge { padding: 4px 6px; font-size: 10px; }
+      .screen-stage { padding: 12px; }
+      .screen-foot { grid-template-columns: 1fr; gap: 3px; padding: 10px 12px; }
+      .phone { width: min(350px, 100%); }
+      .page-footer { padding: 20px 16px 30px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+    }
+    @media print {
+      body { background: #fff; }
+      .toolbar { display: none; }
+      .hero { color: #000; background: #fff; border-bottom: 2px solid #000; }
+      .hero::before { display: none; }
+      .hero-lead, .eyebrow, .hero-meta { color: #333; }
+      .hero-label { display: none; }
+      .hero-inner { display: block; padding: 24px; }
+      main { max-width: none; padding: 0; }
+      .screen-card { break-inside: avoid; box-shadow: none; }
+      .screen-stage { overflow: visible; }
+      .browser { min-width: 0; }
+      .section-block { padding-top: 28px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-inner">
+      <div>
+        <div class="eyebrow">FA-WSRS / Traceability Storyboard</div>
+        <h1>一枚溯源码的<br><span>完整页面旅程</span></h1>
+        <p class="hero-lead">从商品资料、活动与发码，到标签印刷、店员销售上报，再到顾客溯源、添加企业微信、领取红包与资金对账。</p>
+        <div class="hero-meta">
+          <span>23 个页面 / 状态组</span>
+          <span>企业 Admin</span>
+          <span>店员小程序 / H5</span>
+          <span>微信落地页 + 企微 H5</span>
+          <span>依据 PRD v2.9</span>
+        </div>
+      </div>
+      <div class="hero-label" aria-hidden="true">
+        <div class="label-top"><b>步岚鞋业</b><span>正品溯源标签</span></div>
+        <div class="label-main">
+          <div class="hero-qr" data-qr="hero"></div>
+          <div class="label-product">
+            <strong>轻云缓震跑鞋</strong>
+            <span>BX-26AW-018 · 雾灰 / 39</span>
+            <span>厂家条码 6973288101836</span>
+          </div>
+        </div>
+        <div class="label-code">SY0000010248</div>
+        <div class="label-foot"><span>扫码验真 · 领取奖励</span><span>40 × 30 mm</span></div>
+      </div>
+    </div>
+  </header>
+
+  <nav class="toolbar" aria-label="原型筛选">
+    <div class="toolbar-inner">
+      <div class="filters">
+        <button class="filter-btn active" type="button" data-filter="all" aria-pressed="true">全部页面</button>
+        <button class="filter-btn" type="button" data-filter="admin" aria-pressed="false">企业后台</button>
+        <button class="filter-btn" type="button" data-filter="staff" aria-pressed="false">店员端</button>
+        <button class="filter-btn" type="button" data-filter="customer" aria-pressed="false">顾客 / 企微</button>
+        <button class="filter-btn" type="button" data-filter="system" aria-pressed="false">配置与资金</button>
+      </div>
+      <div class="toolbar-spacer"></div>
+      <button class="ghost-btn" id="toggleNotes" type="button" aria-pressed="true">隐藏业务标注</button>
+      <button class="ghost-btn" type="button" onclick="window.print()">打印 / 存 PDF</button>
+    </div>
+  </nav>
+
+  <main>
+    <section class="overview" id="overview">
+      <div class="flow-grid">
+        <div class="flow-step">
+          <span class="flow-index">01 / PREPARE</span>
+          <h3>商品与活动</h3>
+          <p>Excel 导入 14 列商品资料，建立 SKU；配置红包、时间窗、预算与商家范围。</p>
+          <span class="flow-actor actor-admin">企业管理员 / 子账号</span>
+        </div>
+        <div class="flow-step">
+          <span class="flow-index">02 / ISSUE</span>
+          <h3>按 SKU 发码</h3>
+          <p>填写数量和序号位数，系统全局生成 <span class="mono">SY...</span> 并保存商品快照。</p>
+          <span class="flow-actor actor-admin">企业后台</span>
+        </div>
+        <div class="flow-step">
+          <span class="flow-index">03 / PRINT</span>
+          <h3>模板与印刷</h3>
+          <p>下载 QR ZIP、码值 Excel，或生成单列标签打印页，交由印刷厂贴到吊牌空白区。</p>
+          <span class="flow-actor actor-admin">厂家 / 印刷厂</span>
+        </div>
+        <div class="flow-step">
+          <span class="flow-index">04 / REPORT</span>
+          <h3>店员报销售</h3>
+          <p>扫溯源二维码识别商品，提交销售上报；重复码、异常码和退货均有明确反馈。</p>
+          <span class="flow-actor actor-staff">店长 / 店员</span>
+        </div>
+        <div class="flow-step">
+          <span class="flow-index">05 / CONNECT</span>
+          <h3>顾客加企微</h3>
+          <p>顾客扫码看溯源；已上报且在活动期内可添加企业微信，从欢迎语进入领取页。</p>
+          <span class="flow-actor actor-customer">门店客户</span>
+        </div>
+        <div class="flow-step">
+          <span class="flow-index">06 / REWARD</span>
+          <h3>红包与对账</h3>
+          <p>领取成功翻转状态；处理中 / 结果未知保持码锁，后台同步原发放单并导出记录。</p>
+          <span class="flow-actor actor-customer">企微 + 商户号</span>
+        </div>
+      </div>
+
+      <div class="overview-grid">
+        <div class="info-panel">
+          <div class="info-panel-head">码状态机：扫码只留痕，提交销售才翻转</div>
+          <div class="state-machine">
+            <div class="state-line">
+              <div class="state-node"><b>0 未上报</b><span>可重复扫码，不改变状态</span></div>
+              <span class="state-arrow">→</span>
+              <div class="state-node reported"><b>1 已上报</b><span>提交销售单后翻转</span></div>
+              <span class="state-arrow">→</span>
+              <div class="state-node claimed"><b>2 已领奖</b><span>红包明确成功后翻转</span></div>
+            </div>
+            <div class="rollback">退货 / 整单作废：未领奖且无资金锁时，相关码回滚为「0 未上报」；已领奖或存在处理中发放单时禁止随意回滚。</div>
+            <p class="state-note">非法签名、重复上报、重复领取、活动窗外访问均进入异常扫码记录；不能把“处理中”当成失败重新发一笔。</p>
+          </div>
+        </div>
+        <div class="info-panel">
+          <div class="info-panel-head">各端入口与登录身份</div>
+          <div class="entry-list">
+            <div class="entry-row"><b>企业 Admin</b><div><code>/</code><br>企业管理员、老板、代理商及被授权子账号；按角色权限 + 商家 / 门店数据范围可见。</div></div>
+            <div class="entry-row"><b>店员端</b><div><code>/h5/</code> 或企业微信 / 微信小程序<br>门店账号、店长、店员；商家老板默认可读，不可提交报销售。</div></div>
+            <div class="entry-row"><b>顾客落地页</b><div><code>/fawrs/qrcode/r?c=...&amp;s=...</code><br>无需注册登录；验签后展示溯源与加微入口。</div></div>
+            <div class="entry-row"><b>企微领取页</b><div><code>/fawrs/qrcode/claim/ticket?token=...</code><br>只能从企微欢迎语的一次性短期票据进入，不使用普通 OAuth 自动绑定。</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="scope-strip">
+        <div class="scope-item"><b>POS / ERP 边界</b><span>真实开单、收银和库存仍在门店 ERP / POS；本系统只做销售上报，不回写 POS。</span></div>
+        <div class="scope-item"><b>“抽奖”的准确含义</b><span>当前是固定金额或随机区间现金红包，没有大转盘、抽奖动画或奖品库存。</span></div>
+        <div class="scope-item"><b>溯源码与条码解耦</b><span><span class="mono">SY + 全局序号</span> 绑定 SKU 快照；厂家条码只用于识别，不拼接、不等同单件唯一码。</span></div>
+        <div class="scope-item"><b>平台与企业配置</b><span>平台管 OSS / 短信 / OCR 等；企微、联系我、企业支付商户号与证书属于当前企业，不混用平台支付凭证。</span></div>
+      </div>
+    </section>
+
+    <section class="section-block" id="prepare" data-filter-region>
+      <div class="section-heading">
+        <div class="section-letter">A</div>
+        <div><h2>商品与活动准备</h2><p>先有可识别的 SKU，再配置活动规则；溯源码不负责解析厂家的条码规则。</p></div>
+        <span class="section-count">03 SCREENS</span>
+      </div>
+
+      <article class="screen-card" id="product-import" data-role="admin">
+        <header class="screen-head">
+          <span class="screen-num">01</span>
+          <div><h3>商品资料与 Excel 新增导入</h3><p>企业后台 → 商品管理 → 商品资料；导入时直接携带品牌、颜色、尺码和厂家条码。</p></div>
+          <span class="role-badge role-admin">企业后台</span>
+        </header>
+        <div class="screen-stage">
+          <admin-page active="product" crumb="商品管理 / 商品资料">
+            <div class="modal-stage">
+              <div class="page-head">
+                <div><h2 class="page-title">商品资料</h2><div class="page-subtitle">商品按 SPU + 颜色 / 尺码 SKU 管理；每个 SKU 至少保留一个有效厂家条码。</div></div>
+                <div class="page-actions"><span class="btn">下载导入模板</span><span class="btn success">新增导入</span><span class="btn primary">新增商品</span></div>
+              </div>
+              <div class="filter-panel">
+                <div class="filter-row">
+                  <div class="filter-field">关键词<span class="input placeholder">货号 / 品名 / 条码</span></div>
+                  <div class="filter-field">品牌<span class="select">全部</span></div>
+                  <div class="filter-field">状态<span class="select">全部</span></div>
+                  <span class="btn primary">搜索</span><span class="btn">重置</span>
+                </div>
+              </div>
+              <div class="panel">
+                <div class="table-wrap">
+                  <table class="data">
+                    <colgroup><col style="width:150px"><col style="width:90px"><col style="width:80px"><col style="width:70px"><col style="width:70px"><col><col style="width:74px"><col style="width:130px"></colgroup>
+                    <thead><tr><th>货号 / 品名</th><th>品牌</th><th>大类 / 小类</th><th>年份</th><th>季节</th><th>颜色 / 尺码 / 条码</th><th>状态</th><th>操作</th></tr></thead>
+                    <tbody>
+                      <tr><td class="strong">BX-26AW-018<span class="sub">轻云缓震跑鞋</span></td><td>步岚</td><td>鞋履 / 跑鞋</td><td>2026</td><td>冬</td><td>雾灰 / 39<span class="sub mono">6973288101836</span></td><td><span class="tag green">启用</span></td><td><div class="table-actions"><span class="btn link">编辑</span><span class="btn link">SKU</span></div></td></tr>
+                      <tr><td class="strong">BX-26AW-026<span class="sub">云朵加绒短靴</span></td><td>步岚</td><td>鞋履 / 短靴</td><td>2026</td><td>冬</td><td>栗棕 / 37<span class="sub mono">6973288102637</span></td><td><span class="tag green">启用</span></td><td><div class="table-actions"><span class="btn link">编辑</span><span class="btn link">SKU</span></div></td></tr>
+                      <tr><td class="strong">BX-25FW-112<span class="sub">城市通勤板鞋</span></td><td>步岚</td><td>鞋履 / 板鞋</td><td>2025</td><td>秋</td><td>米白 / 38<span class="sub mono">6973287112381</span></td><td><span class="tag gray">停用</span></td><td><div class="table-actions"><span class="btn link">编辑</span><span class="btn link">启用</span></div></td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div class="pagination">共 28 条 <span class="page-box active">1</span><span class="page-box">2</span><span class="page-box">3</span><span>10 条 / 页</span></div>
+              </div>
+
+              <div class="modal-mask">
+                <div class="dialog">
+                  <div class="dialog-head"><span class="dialog-title">Excel 新增导入</span><span class="dialog-close">×</span></div>
+                  <div class="dialog-body">
+                    <div class="alert info"><span class="alert-icon">i</span><div>仅导入全新商品；已有商品在后台编辑维护。同一 SKU 可填写多条码，同组校验失败则整组不导入，其他合法 SKU 不受影响。</div></div>
+                    <div class="upload-zone" style="margin-top:13px">
+                      <div><b>选择或拖入 .xlsx / .xls 文件</b><span>条码列请按文本填写，系统不会解析或生成厂家条码</span></div>
+                    </div>
+                    <div style="margin-top:13px">
+                      <div class="section-mini-title">Excel 固定 14 列 <span class="tiny muted">前 6 列必填，其余可选</span></div>
+                      <div class="column-chips">
+                        <span class="column-chip required">品牌*</span><span class="column-chip required">货号*</span><span class="column-chip required">品名*</span><span class="column-chip required">颜色*</span><span class="column-chip required">尺码*</span><span class="column-chip required">条码*</span><span class="column-chip">吊牌价</span><span class="column-chip">大类</span><span class="column-chip">小类</span><span class="column-chip">年份</span><span class="column-chip">季节</span><span class="column-chip">系列</span><span class="column-chip">波段</span><span class="column-chip">面料</span>
+                      </div>
+                    </div>
+                    <div class="alert success" style="margin-top:13px"><span class="alert-icon">✓</span><div>导入完成：成功 2 组商品 / 4 个 SKU，失败 0 行。可前往商品资料继续维护颜色编码、尺码编码和多条码。</div></div>
+                  </div>
+                  <div class="dialog-foot"><span class="btn">取消</span><span class="btn primary">开始导入</span></div>
+                </div>
+              </div>
+            </div>
+          </admin-page>
+        </div>
+        <footer class="screen-foot"><b>关键规则</b><p>不同厂家的条码规则不同，因此系统只保存导入的条码，不尝试从货号、颜色或尺码反推。商品资料是发码时的 SKU 与快照来源。</p></footer>
+      </article>
+
+      <article class="screen-card" id="activity-list" data-role="admin">
+        <header class="screen-head">
+          <span class="screen-num">02</span>
+          <div><h3>活动列表与三端入口提示</h3><p>企业后台 → 活码营销 → 活动管理；一个活动可包含多个发码批次。</p></div>
+          <span class="role-badge role-admin">企业后台</span>
+        </header>
+        <div class="screen-stage">
+          <admin-page active="activity" crumb="活码营销 / 活动管理">
+            <div class="page-head">
+              <div><h2 class="page-title">活动管理</h2><div class="page-subtitle">活动决定领奖时间、红包规则、预算、参与商家和顾客可见的溯源字段。</div></div>
+              <div class="page-actions"><span class="btn">打印模板</span><span class="btn primary">新建活动</span></div>
+            </div>
+            <div class="alert info" style="margin-bottom:10px"><span class="alert-icon">i</span><div><b>三端入口不要混用：</b>企业后台负责发码、打印、记录、活动与凭证；店员 H5 / 小程序负责报销售；顾客领奖页由服务端直接输出，不是店员 App 页面。</div></div>
+            <div class="filter-panel">
+              <div class="filter-row">
+                <div class="filter-field">关键词<span class="input placeholder">活动名称</span></div>
+                <div class="filter-field">状态<span class="select">全部</span></div>
+                <span class="btn primary">搜索</span><span class="btn">重置</span>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="table-wrap">
+                <table class="data">
+                  <colgroup><col style="width:170px"><col style="width:66px"><col style="width:205px"><col style="width:120px"><col style="width:70px"><col style="width:140px"><col style="width:135px"><col></colgroup>
+                  <thead><tr><th>活动名称</th><th>状态</th><th>领奖时间窗</th><th>红包规则</th><th>限领 / 人</th><th>预算占用 / 上限</th><th>创建时间</th><th>操作</th></tr></thead>
+                  <tbody>
+                    <tr>
+                      <td class="strong">冬季溯源感恩红包</td><td><span class="tag green">启用</span></td><td>2026-12-01 00:00<br>至 2027-02-28 23:59</td><td>固定 1.00 元</td><td>1 次</td><td>¥ 8,426.00 / 50,000.00</td><td>2026-11-28 16:20</td>
+                      <td><div class="table-actions"><span class="btn link primary">发码</span><span class="btn link primary">导入</span><span class="btn link">批次</span><span class="btn link warning">停用</span><span class="btn link">更多</span></div></td>
+                    </tr>
+                    <tr>
+                      <td class="strong">新品上市随机红包</td><td><span class="tag gray">草稿</span></td><td>2026-12-20 10:00<br>至 2027-01-20 22:00</td><td>随机 1.00~8.88 元</td><td>2 次</td><td>¥ 0.00 / 20,000.00</td><td>2026-12-05 11:08</td>
+                      <td><div class="table-actions"><span class="btn link primary">发码</span><span class="btn link primary">导入</span><span class="btn link">批次</span><span class="btn link success">启用</span><span class="btn link">编辑</span></div></td>
+                    </tr>
+                    <tr>
+                      <td class="strong">秋季城市跑步季</td><td><span class="tag red">结束</span></td><td>2026-09-01 00:00<br>至 2026-10-31 23:59</td><td>随机 1.00~5.00 元</td><td>1 次</td><td>¥ 12,680.00 / 15,000.00</td><td>2026-08-25 09:42</td>
+                      <td><div class="table-actions"><span class="btn link">批次</span><span class="btn link">详情</span><span class="btn link muted">已结束</span></div></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="pagination">共 3 条 <span class="page-box active">1</span><span>10 条 / 页</span></div>
+            </div>
+            <div class="record-hint">预算占用包含发放中、结果未知和已成功；只有明确失败才释放。活动停用后不可新领取，已领奖记录与资金单不受影响。</div>
+          </admin-page>
+        </div>
+        <footer class="screen-foot"><b>权限与范围</b><p>活动、发码和导出按钮受功能权限控制；子账号只能看到其商家 / 门店数据范围内的活动、码、销售和领取记录。</p></footer>
+      </article>
+
+      <article class="screen-card" id="activity-edit" data-role="admin">
+        <header class="screen-head">
+          <span class="screen-num">03</span>
+          <div><h3>新建 / 编辑活动</h3><p>配置领奖窗口、固定或随机红包、每人限领、预算、适用商家和溯源展示字段。</p></div>
+          <span class="role-badge role-admin">企业后台</span>
+        </header>
+        <div class="screen-stage">
+          <admin-page active="activity" crumb="活码营销 / 活动管理 / 编辑活动">
+            <div class="modal-stage">
+              <div class="page-head"><div><h2 class="page-title">活动管理</h2></div><div class="page-actions"><span class="btn primary">新建活动</span></div></div>
+              <div class="panel"><div class="panel-body"><table class="data"><thead><tr><th>活动名称</th><th>状态</th><th>领奖时间窗</th><th>红包规则</th><th>预算</th></tr></thead><tbody><tr><td>冬季溯源感恩红包</td><td><span class="tag green">启用</span></td><td>2026-12-01 ~ 2027-02-28</td><td>固定 1.00 元</td><td>50,000.00 元</td></tr></tbody></table></div></div>
+              <div class="modal-mask">
+                <div class="dialog">
+                  <div class="dialog-head"><span class="dialog-title">编辑活动</span><span class="dialog-close">×</span></div>
+                  <div class="dialog-body">
+                    <div class="alert warn" style="margin-bottom:15px"><span class="alert-icon">!</span><div>时间窗、每人限领、预算和适用商家调整仅影响新发起的领取，不会改变已有发放单的金额与商户单号。</div></div>
+                    <div class="form-grid">
+                      <div class="form-item full"><label class="required">活动名称</label><div><span class="input wide">冬季溯源感恩红包</span></div></div>
+                      <div class="form-item full"><label>领奖时间窗</label><div><span class="input wide mono">2026-12-01 00:00:00 &nbsp;至&nbsp; 2027-02-28 23:59:59</span></div></div>
+                      <div class="form-item full"><label>红包类型</label><div class="radio-row"><span class="radio on"><i></i>固定金额</span><span class="radio"><i></i>随机区间</span></div></div>
+                      <div class="form-item"><label>固定金额</label><div><span class="input wide">1.00 元</span><div class="form-tip">最低 1.00 元，以企业微信商户平台实际限制为准</div></div></div>
+                      <div class="form-item"><label>每人限领</label><div><span class="input wide">1 次</span></div></div>
+                      <div class="form-item"><label>预算上限</label><div><span class="input wide">50,000.00 元</span><div class="form-tip">0 = 不限；占用含发放中、未知和已成功</div></div></div>
+                      <div class="form-item"><label>适用商家</label><div><span class="select wide">留空 = 当前企业全部商家</span><div class="form-tip">仅限制活动参与资格，不改变账号数据权限</div></div></div>
+                      <div class="form-item full"><label>溯源展示</label><div class="check-row"><span class="check on"><i>✓</i>品牌</span><span class="check on"><i>✓</i>商家</span><span class="check on"><i>✓</i>门店</span><span class="check on"><i>✓</i>上报时间</span></div><div class="form-tip">系统溯源码、厂家商品条码和防伪查询提示始终展示。</div></div>
+                      <div class="form-item full"><label>备注</label><div><span class="textarea wide" style="min-height:50px;padding-top:7px">冬季吊牌溯源活动，红包由本企业微信支付商户号出资。</span></div></div>
+                    </div>
+                  </div>
+                  <div class="dialog-foot"><span class="btn">取消</span><span class="btn primary">保存活动</span></div>
+                </div>
+              </div>
+            </div>
+          </admin-page>
+        </div>
+        <footer class="screen-foot"><b>不是抽奖转盘</b><p>这里的“抽奖 / 抽奖金额”实际是固定或随机现金红包。随机金额在领取时按规则计算，活动页不展示大转盘或奖品图形。</p></footer>
+      </article>
+    </section>
+
+    <section class="section-block" id="issue-print" data-filter-region>
+      <div class="section-heading">
+        <div class="section-letter">B</div>
+        <div><h2>发码、标签模板与批量印刷</h2><p>系统只生成和管理溯源码；厂家负责把标签贴到吊牌预留区域，印刷厂不需要登录后台。</p></div>
+        <span class="section-count">06 SCREENS</span>
+      </div>
+
+      <article class="screen-card" id="generate-codes" data-role="admin">
+        <header class="screen-head">
+          <span class="screen-num">04</span>
+          <div><h3>按商品 SKU 生成溯源码</h3><p>活动列表 → 发码；左侧搜索商品，右侧填写每个 SKU 的生成数量和最少序号位数。</p></div>
+          <span class="role-badge role-admin">企业后台</span>
+        </header>
+        <div class="screen-stage">
+          <admin-page active="activity" crumb="活码营销 / 活动管理 / 发码">
+            <div class="modal-stage">
+              <div class="page-head"><div><h2 class="page-title">冬季溯源感恩红包</h2></div><div class="page-actions"><span class="btn">批次</span><span class="btn primary">发码</span></div></div>
+              <div class="panel"><div class="panel-body muted">活动状态：启用 · 固定红包 1.00 元 · 预算占用 ¥8,426.00 / ¥50,000.00</div></div>
+              <div class="modal-mask">
+                <div class="dialog xl">
+                  <div class="dialog-head"><span class="dialog-title">按商品 SKU 生成溯源码</span><span class="dialog-close">×</span></div>
+                  <div class="dialog-body">
+                    <div class="alert info" style="margin-bottom:13px"><span class="alert-icon">i</span><div>溯源码由系统全局发号并绑定 SKU；厂家条码只用于商品识别，不拼入溯源码。</div></div>
+                    <div class="form-grid" style="grid-template-columns:1fr 1.5fr;margin-bottom:13px">
+                      <div class="form-item"><label>所属活动</label><div><span class="input wide">冬季溯源感恩红包</span></div></div>
+                      <div class="form-item"><label class="required">批次名称</label><div><span class="input wide">冬季跑鞋-雾灰39-20261206</span></div></div>
+                    </div>
+                    <div class="split-two">
+                      <div>
+                        <div class="section-mini-title"><span>1. 搜索并添加 SKU</span></div>
+                        <div class="input wide placeholder" style="margin-bottom:8px">品牌 / 货号 / 品名 / 颜色 / 尺码 / 条码 &nbsp; 搜索</div>
+                        <div class="panel">
+                          <table class="data">
+                            <colgroup><col><col style="width:82px"><col style="width:94px"><col style="width:46px"></colgroup>
+                            <thead><tr><th>货号 / 品名</th><th>颜色 / 尺码</th><th>厂家条码</th><th></th></tr></thead>
+                            <tbody>
+                              <tr><td class="strong">BX-26AW-018<span class="sub">轻云缓震跑鞋</span></td><td>雾灰 / 39</td><td class="mono">6973288101836</td><td><span class="btn link primary">添加</span></td></tr>
+                              <tr><td class="strong">BX-26AW-018<span class="sub">轻云缓震跑鞋</span></td><td>雾灰 / 40</td><td class="mono">6973288101843</td><td><span class="btn link primary">添加</span></td></tr>
+                              <tr><td class="strong">BX-26AW-026<span class="sub">云朵加绒短靴</span></td><td>栗棕 / 37</td><td class="mono">6973288102637</td><td><span class="btn link primary">添加</span></td></tr>
+                              <tr><td class="strong">BX-26AW-026<span class="sub">云朵加绒短靴</span></td><td>栗棕 / 38</td><td class="mono">6973288102644</td><td><span class="btn link primary">添加</span></td></tr>
+                              <tr><td class="strong">BX-25FW-112<span class="sub">城市通勤板鞋</span></td><td>米白 / 38</td><td class="mono">6973287112381</td><td><span class="btn link primary">添加</span></td></tr>
+                            </tbody>
+                          </table>
+                        </div>
+                        <div class="record-hint">共 28 个 SKU · 每页 10 条</div>
+                      </div>
+                      <div>
+                        <div class="section-mini-title"><span>2. 本次发码清单</span><span class="tiny muted">数量 / 序号位数</span></div>
+                        <div class="panel">
+                          <table class="data">
+                            <colgroup><col><col style="width:76px"><col style="width:78px"><col style="width:34px"></colgroup>
+                            <thead><tr><th>SKU</th><th>数量</th><th>序号位数</th><th></th></tr></thead>
+                            <tbody>
+                              <tr><td class="strong">BX-26AW-018<span class="sub">雾灰 / 39 · 6973288101836</span></td><td><span class="number-input">5,000 ⌃⌄</span></td><td><span class="number-input">4 ⌃⌄</span></td><td><span class="btn link danger">×</span></td></tr>
+                              <tr><td class="strong">BX-26AW-018<span class="sub">雾灰 / 40 · 6973288101843</span></td><td><span class="number-input">3,000 ⌃⌄</span></td><td><span class="number-input">4 ⌃⌄</span></td><td><span class="btn link danger">×</span></td></tr>
+                              <tr><td colspan="4" style="height:150px;color:#a0aab2;text-align:center">继续从左侧添加 SKU</td></tr>
+                            </tbody>
+                          </table>
+                        </div>
+                        <div class="total-bar"><span>共 <b>2</b> 个 SKU</span><span>预计生成 <b>8,000</b> 枚</span></div>
+                        <div class="form-tip" style="margin-top:9px">单个 SKU 最多 100,000 枚，单次合计最多 200,000 枚；序号超过指定位数时自动扩位，例如 9999 后继续为 10000。</div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="dialog-foot"><span class="btn">取消</span><span class="btn primary">确认发码</span></div>
+                </div>
+              </div>
+            </div>
+          </admin-page>
+        </div>
+        <footer class="screen-foot"><b>生成结果</b><p>每个 SKU 生成指定数量的全局唯一溯源码，同时保存品牌、货号、品名、颜色、尺码、条码、吊牌价等商品快照，后续修改商品不影响历史码。</p></footer>
+      </article>
+
+      <article class="screen-card" id="excel-import-codes" data-role="admin">
+        <header class="screen-head">
+          <span class="screen-num">05</span>
+          <div><h3>历史 Excel 导入发码</h3><p>活动列表 → 导入；兼容旧文件列：条码、数量、序号长度、批次号名称。</p></div>
+          <span class="role-badge role-admin">企业后台</span>
+        </header>
+        <div class="screen-stage">
+          <admin-page active="activity" crumb="活码营销 / 活动管理 / Excel 导入">
+            <div class="modal-stage">
+              <div class="page-head"><div><h2 class="page-title">冬季溯源感恩红包</h2></div></div>
+              <div class="panel"><div class="panel-body muted">建议新批次使用“发码”，直接选择 SKU；Excel 入口用于兼容既有厂家文件。</div></div>
+              <div class="modal-mask">
+                <div class="dialog">
+                  <div class="dialog-head"><span class="dialog-title">Excel 导入生成</span><span class="dialog-close">×</span></div>
+                  <div class="dialog-body">
+                    <div class="alert info"><span class="alert-icon">i</span><div>条码必须匹配当前企业已导入商品的 SKU；系统仍使用全局 <span class="mono">SY...</span> 作为溯源码，不会按厂家条码拼接序号。</div></div>
+                    <div class="upload-zone" style="margin-top:14px;min-height:105px"><div><b>选择发码 Excel</b><span>仅支持 xlsx / xls · 活动：冬季溯源感恩红包</span></div></div>
+                    <div class="column-chips" style="margin-top:12px"><span class="column-chip required">条码</span><span class="column-chip required">数量</span><span class="column-chip required">序号长度</span><span class="column-chip required">批次号名称</span></div>
+                    <div class="alert success" style="margin-top:14px"><span class="alert-icon">✓</span><div>批次「冬季老款补码-A」：共 12 行，成功 12 行，失败 0 行，生成 6,000 枚。</div></div>
+                    <div class="alert warn" style="margin-top:8px"><span class="alert-icon">!</span><div>若某行条码未建档或数量不合法，会显示失败行数与具体原因；合法行仍可生成。</div></div>
+                  </div>
+                  <div class="dialog-foot"><span class="btn">取消</span><span class="btn primary">开始导入</span></div>
+                </div>
+              </div>
+            </div>
+          </admin-page>
+        </div>
+        <footer class="screen-foot"><b>与商品导入的区别</b><p>“商品 Excel”建立商品与厂家条码；“发码 Excel”只按已存在条码请求生成溯源码。两者不是同一个导入模板。</p></footer>
+      </article>
+
+      <article class="screen-card" id="batch-drawer" data-role="admin">
+        <header class="screen-head">
+          <span class="screen-num">06</span>
+          <div><h3>批次列表与交付下载</h3><p>活动列表 → 批次；每个批次可打印标签、下载 QR 图片 ZIP、导出码值 Excel。</p></div>
+          <span class="role-badge role-admin">企业后台</span>
+        </header>
+        <div class="screen-stage">
+          <admin-page active="activity" crumb="活码营销 / 活动管理 / 批次">
+            <div class="page-head"><div><h2 class="page-title">活动管理</h2></div><div class="page-actions"><span class="btn primary">新建活动</span><span class="btn">打印模板</span></div></div>
+            <div class="panel"><div class="panel-body"><table class="data"><thead><tr><th>活动名称</th><th>状态</th><th>红包规则</th><th>预算</th></tr></thead><tbody><tr><td>冬季溯源感恩红包</td><td><span class="tag green">启用</span></td><td>固定 1.00 元</td><td>¥8,426 / ¥50,000</td></tr></tbody></table></div></div>
+            <div class="drawer-mask"></div>
+            <aside class="drawer">
+              <div class="drawer-head"><strong>批次 - 冬季溯源感恩红包</strong><span class="dialog-close">×</span></div>
+              <div class="drawer-body">
+                <div class="table-wrap">
+                  <table class="data">
+                    <colgroup><col style="width:160px"><col style="width:62px"><col style="width:105px"><col style="width:55px"><col style="width:58px"><col style="width:50px"><col style="width:48px"><col style="width:120px"><col style="width:210px"></colgroup>
+                    <thead><tr><th>批次号名称</th><th>方式</th><th>源文件</th><th>码量</th><th>总行数</th><th>成功</th><th>失败</th><th>导入时间</th><th>操作</th></tr></thead>
+                    <tbody>
+                      <tr>
+                        <td class="strong">冬季跑鞋-雾灰39-20261206</td><td><span class="tag green">SKU发码</span></td><td>-</td><td>5,000</td><td>-</td><td>-</td><td>0</td><td>2026-12-06 10:18</td>
+                        <td><div class="table-actions"><span class="btn link primary">打印标签</span><span class="btn link primary">QR打包</span><span class="btn link">码值Excel</span></div></td>
+                      </tr>
+                      <tr>
+                        <td class="strong">冬季跑鞋-雾灰40-20261206</td><td><span class="tag green">SKU发码</span></td><td>-</td><td>3,000</td><td>-</td><td>-</td><td>0</td><td>2026-12-06 10:19</td>
+                        <td><div class="table-actions"><span class="btn link primary">打印标签</span><span class="btn link primary">QR打包</span><span class="btn link">码值Excel</span></div></td>
+                      </tr>
+                      <tr>
+                        <td class="strong">冬季老款补码-A</td><td><span class="tag gray">Excel</span></td><td>old-codes-a.xlsx</td><td>6,000</td><td>12</td><td>12</td><td>0</td><td>2026-12-04 15:42</td>
+                        <td><div class="table-actions"><span class="btn link primary">打印标签</span><span class="btn link primary">QR打包</span><span class="btn link">码值Excel</span></div></td>
+                      </tr>
+                      <tr>
+                        <td class="strong">板栗棕短靴-首单</td><td><span class="tag gray">Excel</span></td><td>boots-01.xlsx</td><td>1,980</td><td>8</td><td>7</td><td><span class="tag red">1</span></td><td>2026-12-02 09:26</td>
+                        <td><div class="table-actions"><span class="btn link primary">打印标签</span><span class="btn link primary">QR打包</span><span class="btn link">码值Excel</span></div></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div class="pagination">共 4 条 <span class="page-box active">1</span><span>10 条 / 页</span></div>
+                <div class="alert info" style="margin-top:14px"><span class="alert-icon">i</span><div><b>QR 打包：</b>每枚溯源码对应一张 PNG；<b>码值 Excel：</b>包含溯源码、厂家条码、SKU 和批次等字段。二维码实际 URL 含 <span class="mono">c</span> 与 HMAC 签名 <span class="mono">s</span>。</div></div>
+              </div>
+            </aside>
+          </admin-page>
+        </div>
+        <footer class="screen-foot"><b>下载用途</b><p>QR ZIP 可交给印刷或防伪标签厂；码值 Excel 用于生产核对和导入其它系统。两者都不改变码状态，也不等于销售上报。</p></footer>
+      </article>
+
+      <article class="screen-card" id="print-template" data-role="admin">
+        <header class="screen-head">
+          <span class="screen-num">07</span>
+          <div><h3>单列标签打印模板</h3><p>活动列表 → 打印模板；只设计单列吊牌标签，不做 A4 多列排版和拖拽设计器。</p></div>
+          <span class="role-badge role-admin">企业后台</span>
+        </header>
+        <div class="screen-stage">
+          <admin-page active="activity" crumb="活码营销 / 打印模板">
+            <div class="modal-stage">
+              <div class="page-head"><div><h2 class="page-title">打印模板</h2></div></div>
+              <div class="modal-mask">
+                <div class="dialog xl">
+                  <div class="dialog-head"><span class="dialog-title">单列标签模板</span><span class="dialog-close">×</span></div>
+                  <div class="dialog-body">
+                    <div class="template-layout">
+                      <div>
+                        <div class="section-mini-title"><span>本企业模板</span><span class="btn sm primary">新建</span></div>
+                        <div class="template-list">
+                          <div class="template-row active"><b>吊牌空白区 40×30</b><span>40 × 30 mm · 默认</span></div>
+                          <div class="template-row"><b>方形售后卡 35×35</b><span>35 × 35 mm</span></div>
+                          <div class="template-row"><b>鞋盒侧标 60×40</b><span>60 × 40 mm</span></div>
+                        </div>
+                      </div>
+                      <div>
+                        <div class="section-mini-title"><span>编辑模板</span><span class="tiny muted">单位：毫米 / 磅</span></div>
+                        <div class="form-grid" style="grid-template-columns:1fr 1fr;gap:10px 12px">
+                          <div class="form-item" style="grid-column:1/-1"><label>模板名称</label><div><span class="input wide">吊牌空白区 40×30</span></div></div>
+                          <div class="form-item"><label>标签宽</label><div><span class="input wide">40.0</span></div></div>
+                          <div class="form-item"><label>标签高</label><div><span class="input wide">30.0</span></div></div>
+                          <div class="form-item"><label>页边距</label><div><span class="input wide">1.0</span></div></div>
+                          <div class="form-item"><label>二维码</label><div><span class="input wide">14.0</span></div></div>
+                          <div class="form-item"><label>布局</label><div class="radio-row"><span class="radio on"><i></i>左</span><span class="radio"><i></i>上</span></div></div>
+                          <div class="form-item"><label>字号</label><div><span class="input wide">7.0 pt</span></div></div>
+                          <div class="form-item" style="grid-column:1/-1"><label>打印字段</label><div class="check-row"><span class="check on"><i>✓</i>品牌</span><span class="check on"><i>✓</i>货号</span><span class="check on"><i>✓</i>品名</span><span class="check on"><i>✓</i>颜色</span><span class="check on"><i>✓</i>尺码</span><span class="check"><i></i>吊牌价</span><span class="check on"><i>✓</i>条码</span><span class="check on"><i>✓</i>溯源码</span></div></div>
+                          <div class="form-item" style="grid-column:1/-1"><label>底部文案</label><div><span class="input wide">正品溯源，扫码核验</span></div></div>
+                          <div class="form-item" style="grid-column:1/-1"><label>默认模板</label><div class="check-row"><span class="check on"><i>✓</i>设为默认</span></div></div>
+                        </div>
+                      </div>
+                      <div class="preview-wrap">
+                        <div class="preview-caption">比例预览 · 4px/mm</div>
+                        <div class="label-preview qr-left">
+                          <div class="label-qr" data-qr="template"></div>
+                          <div class="label-info">
+                            <div class="label-title">步岚</div>
+                            <div>BX-26AW-018</div><div>轻云缓震跑鞋</div><div>雾灰 / 39</div><div class="label-code">SY0000010248</div>
+                          </div>
+                          <div class="label-footer">正品溯源，扫码核验</div>
+                        </div>
+                        <div class="form-tip" style="text-align:center">二维码与字段总高度不得超出可打印区域；过高时提示减少字段、缩短文案或调小字号。</div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="dialog-foot"><span class="btn danger" style="margin-right:auto">删除模板</span><span class="btn">取消</span><span class="btn primary">保存模板</span></div>
+                </div>
+              </div>
+            </div>
+          </admin-page>
+        </div>
+        <footer class="screen-foot"><b>尺寸约束</b><p>标签宽高支持 15–100mm，默认 40×30mm；二维码不能超出可打印区域。预览只用于核对内容比例，实际打印需按标签纸尺寸设置。</p></footer>
+      </article>
+
+      <article class="screen-card" id="print-range" data-role="admin">
+        <header class="screen-head">
+          <span class="screen-num">08</span>
+          <div><h3>打印参数与序号范围</h3><p>批次 → 打印标签；可打印整个批次、指定 SKU 或指定起止序号，单次最多 2,000 枚。</p></div>
+          <span class="role-badge role-admin">企业后台</span>
+        </header>
+        <div class="screen-stage">
+          <admin-page active="activity" crumb="活码营销 / 批次 / 打印">
+            <div class="modal-stage">
+              <div class="drawer-mask"></div>
+              <aside class="drawer" style="width:70%"><div class="drawer-head"><strong>批次 - 冬季溯源感恩红包</strong><span>×</span></div><div class="drawer-body muted">批次列表仍保留在弹窗下层，打印完成后可继续下载 QR ZIP 或码值 Excel。</div></aside>
+              <div class="modal-mask" style="z-index:8">
+                <div class="dialog" style="width:680px">
+                  <div class="dialog-head"><span class="dialog-title">打印溯源标签</span><span class="dialog-close">×</span></div>
+                  <div class="dialog-body">
+                    <div class="desc-grid" style="grid-template-columns:1fr 1fr;margin-bottom:16px">
+                      <div class="desc-item"><label>批次</label><span>冬季跑鞋-雾灰39-20261206</span></div>
+                      <div class="desc-item"><label>码量</label><span>5,000 枚</span></div>
+                    </div>
+                    <div class="form-grid" style="gap:14px">
+                      <div class="form-item full"><label>标签模板</label><div><span class="select wide">吊牌空白区 40×30（40 × 30mm）</span><div class="form-tip">管理模板</div></div></div>
+                      <div class="form-item full"><label>仅打印 SKU</label><div><span class="select wide">留空 = 批次内全部 SKU</span></div></div>
+                      <div class="form-item full"><label>序号范围</label><div class="radio-row"><span class="input" style="width:150px">1</span><span>至</span><span class="input" style="width:150px">2000</span></div><div class="form-tip">留空打印全部；起止序号必须属于当前批次。</div></div>
+                      <div class="form-item full"><label>预计标签数</label><div style="padding-top:6px;color:#34434e"><b>2,000 枚</b> <span class="tiny muted">单次最多 2,000 枚</span></div></div>
+                    </div>
+                    <div class="alert info" style="margin-top:16px"><span class="alert-icon">i</span><div>生成后在新窗口核对标签，再使用浏览器打印。纸张选择实际标签尺寸，边距设为“无”，并关闭页眉页脚。</div></div>
+                  </div>
+                  <div class="dialog-foot"><span class="btn">取消</span><span class="btn primary">生成打印页</span></div>
+                </div>
+              </div>
+            </div>
+          </admin-page>
+        </div>
+        <footer class="screen-foot"><b>超量保护</b><p>结束序号小于开始序号或范围超过 2,000 枚时，“生成打印页”不可用。这里的序号是批次内选择范围，不等同于完整 <span class="mono">SY</span> 溯源码。</p></footer>
+      </article>
+
+      <article class="screen-card" id="print-sheet" data-role="admin">
+        <header class="screen-head">
+          <span class="screen-num">09</span>
+          <div><h3>浏览器标签打印页</h3><p>后端生成自包含 HTML；左侧是打印说明，右侧是单列标签纸预览，不依赖 Admin 页面样式。</p></div>
+          <span class="role-badge role-admin">印刷 / 打印</span>
+        </header>
+        <div class="screen-stage">
+          <div class="browser">
+            <div class="browser-bar"><div class="browser-dots"><i></i><i></i><i></i></div><div class="browser-url">https://fawrs.example/fawrs/qrcode/print/batch/… · 打印预览</div><div class="browser-lock">安全连接</div></div>
+            <div class="print-preview">
+              <aside class="print-settings">
+                <h4>打印设置</h4>
+                <div class="print-setting"><label>打印机</label><span class="select wide">标签打印机 / 普通打印机</span></div>
+                <div class="print-setting"><label>纸张尺寸</label><span class="select wide">40 × 30 mm</span></div>
+                <div class="print-setting"><label>边距</label><span class="select wide">无</span></div>
+                <div class="print-setting"><label>缩放</label><span class="select wide">100% / 实际大小</span></div>
+                <div class="print-setting"><label>页眉和页脚</label><span class="select wide">关闭</span></div>
+                <div class="alert warn"><span class="alert-icon">!</span><div>先打印 1 枚并测量扫码识别与位置，再批量输出。</div></div>
+              </aside>
+              <div class="print-paper-area">
+                <div class="paper-hint">单列连续标签 · 40 × 30 mm · 示意放大</div>
+                <div class="print-paper">
+                  <div class="print-label">
+                    <div class="print-label-inner">
+                      <div class="label-qr" data-qr="print1"></div>
+                      <div>
+                        <div class="label-title">步岚 · 轻云缓震跑鞋</div>
+                        <div class="label-line">BX-26AW-018</div>
+                        <div class="label-line">雾灰 / 39</div>
+                        <div class="label-line mono">6973288101836</div>
+                        <div class="label-code">SY0000010248</div>
+                      </div>
+                    </div>
+                    <div class="label-bottom">正品溯源，扫码核验</div>
+                    <span class="cut"></span>
+                  </div>
+                  <div class="print-label">
+                    <div class="print-label-inner">
+                      <div class="label-qr" data-qr="print2"></div>
+                      <div>
+                        <div class="label-title">步岚 · 轻云缓震跑鞋</div>
+                        <div class="label-line">BX-26AW-018</div>
+                        <div class="label-line">雾灰 / 39</div>
+                        <div class="label-line mono">6973288101836</div>
+                        <div class="label-code">SY0000010249</div>
+                      </div>
+                    </div>
+                    <div class="label-bottom">正品溯源，扫码核验</div>
+                    <span class="cut"></span>
+                  </div>
+                  <div class="print-label">
+                    <div class="print-label-inner">
+                      <div class="label-qr" data-qr="print3"></div>
+                      <div>
+                        <div class="label-title">步岚 · 轻云缓震跑鞋</div>
+                        <div class="label-line">BX-26AW-018</div>
+                        <div class="label-line">雾灰 / 39</div>
+                        <div class="label-line mono">6973288101836</div>
+                        <div class="label-code">SY0000010250</div>
+                      </div>
+                    </div>
+                    <div class="label-bottom">正品溯源，扫码核验</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <footer class="screen-foot"><b>印刷衔接</b><p>标签贴在厂家吊牌预留空白区，商品到店后店员扫的是这枚溯源二维码；开销售仍在门店 ERP / POS 完成。</p></footer>
+      </article>
+    </section>
+
+    <section class="section-block" id="store-report" data-filter-region>
+      <div class="section-heading">
+        <div class="section-letter">C</div>
+        <div><h2>门店扫码与销售上报</h2><p>店员扫的是吊牌上的溯源二维码；普通厂家条码只用于无码补报，扫码动作本身不翻转状态。</p></div>
+        <span class="section-count">03 SCREENS</span>
+      </div>
+
+      <article class="screen-card" id="staff-scan" data-role="staff">
+        <header class="screen-head">
+          <span class="screen-num">10</span>
+          <div><h3>店员扫码工作台与销售清单</h3><p>店员小程序 / App / H5 → 销售上报；H5 可粘贴溯源链接或厂家条码，小程序可直接调起扫码。</p></div>
+          <span class="role-badge role-staff">店长 / 店员</span>
+        </header>
+        <div class="screen-stage">
+          <div class="device-row">
+            <div>
+              <phone-shell tone="staff" title="扫码报销售">
+                <div class="m-card" style="padding:12px">
+                  <button class="m-scan" type="button">▦ &nbsp;扫溯源码报销售</button>
+                  <div class="m-manual">无码补报（手动输入厂家条码）⌄</div>
+                </div>
+                <div class="m-empty">扫描商品溯源码开始报销售</div>
+                <div class="m-card">
+                  <div class="m-sp-title">营业员（可多选）</div>
+                  <div class="m-chips"><span class="m-chip active">林晓（本人）</span><span class="m-chip">周敏</span><span class="m-chip">陈杰</span></div>
+                </div>
+                <div class="m-bottom">
+                  <div class="m-total"><span>共 0 件</span><b>¥0.00</b></div>
+                  <button class="m-submit" type="button" disabled>提交报销售</button>
+                </div>
+              </phone-shell>
+              <div class="phone-caption"><b>初始扫码页</b><span>店员本人默认选中并锁定；商家老板为只读身份。</span></div>
+            </div>
+            <div>
+              <phone-shell tone="staff" title="扫码报销售">
+                <div class="m-card" style="padding:12px">
+                  <button class="m-scan" type="button">▦ &nbsp;继续扫溯源码</button>
+                  <div class="m-manual">收起无码补报</div>
+                  <div class="m-input mono">https://fawrs.example/fawrs/qrcode/r?c=SY…&amp;s=… &nbsp; 添加</div>
+                </div>
+                <div class="m-card">
+                  <div class="m-goods">
+                    <div class="m-goods-main">
+                      <div class="m-goods-name">轻云缓震跑鞋</div>
+                      <div class="m-goods-sub">雾灰 / 39 · ¥399.00</div>
+                      <div class="m-goods-code">6973288101836</div>
+                      <span class="m-qr-badge">溯源码 × 2</span>
+                    </div>
+                    <div class="m-goods-right"><div class="m-qty">2 件</div><div class="m-delete">删除</div></div>
+                  </div>
+                  <div class="m-goods">
+                    <div class="m-goods-main">
+                      <div class="m-goods-name">云朵加绒短靴</div>
+                      <div class="m-goods-sub">栗棕 / 37 · ¥469.00</div>
+                      <div class="m-goods-code">6973288102637</div>
+                      <span class="m-qr-badge">溯源码 × 1</span>
+                    </div>
+                    <div class="m-goods-right"><div class="m-qty">1 件</div><div class="m-delete">删除</div></div>
+                  </div>
+                </div>
+                <div class="m-card">
+                  <div class="m-sp-title">营业员（可多选）</div>
+                  <div class="m-chips"><span class="m-chip active">林晓（本人）</span><span class="m-chip active">周敏</span><span class="m-chip">陈杰</span></div>
+                </div>
+                <div class="m-bottom">
+                  <div class="m-total"><span>共 3 件</span><b>¥1,267.00</b></div>
+                  <button class="m-submit" type="button">提交报销售</button>
+                </div>
+              </phone-shell>
+              <div class="phone-caption"><b>已扫入多件商品</b><span>每个溯源码只能进入清单一次，数量与码数一致。</span></div>
+            </div>
+          </div>
+        </div>
+        <footer class="screen-foot"><b>识别规则</b><p>溯源 URL 验签后直接返回码绑定的 SKU 与快照；普通厂家条码可无码补报数量。已按无码数量录入的 SKU 不能直接混扫溯源码，需删除后重新录入。</p></footer>
+      </article>
+
+      <article class="screen-card" id="staff-exceptions" data-role="staff">
+        <header class="screen-head">
+          <span class="screen-num">11</span>
+          <div><h3>提交成功、重复上报与异常码</h3><p>成功后生成销售上报单；已上报、已领奖、签名非法和未建档都要给出可理解提示并留痕。</p></div>
+          <span class="role-badge role-staff">店员端状态</span>
+        </header>
+        <div class="screen-stage">
+          <div class="device-row">
+            <div>
+              <phone-shell tone="staff" title="销售上报详情">
+                <div class="m-card m-success">
+                  <div class="m-result-icon">✓</div>
+                  <div class="m-result-title">报销售成功</div>
+                  <div class="m-result-desc">3 枚溯源码已转为「已上报」<br>顾客现在可以查看溯源并参与活动</div>
+                  <div class="m-order-no">单号 XS2026120600128</div>
+                </div>
+                <div class="m-card">
+                  <div class="m-detail-row"><span>门店</span><span>杭州湖滨银泰店</span></div>
+                  <div class="m-detail-row"><span>业务日期</span><span>2026-12-06</span></div>
+                  <div class="m-detail-row"><span>状态</span><span class="tag green">已提交</span></div>
+                  <div class="m-detail-row"><span>营业员</span><span>林晓、周敏</span></div>
+                </div>
+                <div class="m-card">
+                  <div class="m-goods-name" style="margin-bottom:6px">商品明细</div>
+                  <div class="m-detail-row"><span>轻云缓震跑鞋 ×2</span><span>¥798.00</span></div>
+                  <div class="m-detail-row"><span>云朵加绒短靴 ×1</span><span>¥469.00</span></div>
+                </div>
+                <div class="m-bottom"><div class="m-total"><span>合计 3 件</span><b>¥1,267.00</b></div><button class="m-submit" type="button">继续报销售</button></div>
+              </phone-shell>
+              <div class="phone-caption"><b>提交成功</b><span>整单提交成功后才批量翻码，不是每扫一枚就上报。</span></div>
+            </div>
+            <div>
+              <phone-shell tone="staff" title="扫码报销售">
+                <div class="m-card"><button class="m-scan" type="button">▦ &nbsp;扫溯源码报销售</button></div>
+                <div class="m-card">
+                  <div class="m-goods-name">轻云缓震跑鞋</div>
+                  <div class="m-goods-sub">雾灰 / 39 · 溯源码 × 1</div>
+                </div>
+                <div class="m-toast error">
+                  <b>该码已上报过销售</b>
+                  <span>单号 XS2026120500096，请勿重复报单</span>
+                </div>
+                <div class="m-empty">异常不会加入销售清单<br>但会写入扫码记录</div>
+              </phone-shell>
+              <div class="phone-caption"><b>重复上报</b><span>提示原销售单号，便于门店核对；不改变原单据。</span></div>
+            </div>
+            <div>
+              <phone-shell tone="staff" title="扫码报销售">
+                <div class="m-card"><button class="m-scan" type="button">▦ &nbsp;扫溯源码报销售</button></div>
+                <div class="m-toast error">
+                  <b>该码已完成领奖</b>
+                  <span>谨防假冒 / 重复使用，请核对商品来源</span>
+                </div>
+                <div class="m-card" style="margin-top:90px">
+                  <div class="m-detail-row"><span>异常场景</span><span>已领奖码再报销售</span></div>
+                  <div class="m-detail-row"><span>记录结果</span><span class="tag red">abnormal</span></div>
+                  <div class="m-detail-row"><span>是否翻码</span><span>否</span></div>
+                </div>
+              </phone-shell>
+              <div class="phone-caption"><b>已领奖 / 非法码</b><span>统一风险提示，不暴露不必要的内部判断细节。</span></div>
+            </div>
+          </div>
+        </div>
+        <footer class="screen-foot"><b>异常留痕</b><p>正常和异常扫码都记录码、场景、原因、扫码人、IP / UA 和时间。未上报前重复扫码允许，只记录；已上报或已领奖后再次扫则阻止加入清单。</p></footer>
+      </article>
+
+      <article class="screen-card" id="sale-return" data-role="staff">
+        <header class="screen-head">
+          <span class="screen-num">12</span>
+          <div><h3>销售详情、部分退货与整单作废</h3><p>销售上报详情 → 申请退货；退货 / 作废会影响相关溯源码的可领取状态。</p></div>
+          <span class="role-badge role-staff">店长 / 授权店员</span>
+        </header>
+        <div class="screen-stage">
+          <div class="device-row">
+            <div>
+              <phone-shell tone="staff" title="销售上报详情">
+                <div class="m-card">
+                  <div class="m-detail-row"><span>单号</span><span class="mono">XS2026120600128</span></div>
+                  <div class="m-detail-row"><span>门店</span><span>杭州湖滨银泰店</span></div>
+                  <div class="m-detail-row"><span>状态</span><span class="tag green">已提交</span></div>
+                  <div class="m-detail-row"><span>来源</span><span>扫码</span></div>
+                  <div class="m-detail-row"><span>营业员</span><span>林晓、周敏</span></div>
+                </div>
+                <div class="m-card">
+                  <div class="m-goods-name" style="margin-bottom:7px">商品明细</div>
+                  <div class="m-goods"><div class="m-goods-main"><div class="m-goods-name" style="font-size:12px">轻云缓震跑鞋</div><div class="m-goods-sub">BX-26AW-018 · 雾灰 / 39</div><div class="m-goods-code">SY0000010248 等 2 枚</div></div><div class="m-goods-right"><div class="m-qty">×2</div><div class="m-goods-sub">¥798</div></div></div>
+                  <div class="m-goods"><div class="m-goods-main"><div class="m-goods-name" style="font-size:12px">云朵加绒短靴</div><div class="m-goods-sub">BX-26AW-026 · 栗棕 / 37</div><div class="m-goods-code">SY0000010366</div></div><div class="m-goods-right"><div class="m-qty">×1</div><div class="m-goods-sub">¥469</div></div></div>
+                </div>
+                <div class="m-bottom"><div class="m-total"><span>合计 3 件</span><b>¥1,267.00</b></div><button class="m-submit danger-outline" type="button">申请退货</button></div>
+              </phone-shell>
+              <div class="phone-caption"><b>已上报销售单</b><span>详情保留商品、溯源码、营业员和金额快照。</span></div>
+            </div>
+            <div>
+              <phone-shell tone="staff" title="申请退货">
+                <div class="m-card">
+                  <div class="m-goods-name" style="margin-bottom:10px">退货方式</div>
+                  <div class="m-return-type"><span class="m-chip active">部分退货</span><span class="m-chip">整单作废</span></div>
+                  <div class="m-input">退货原因（选填）：尺码不合 / 顾客取消</div>
+                </div>
+                <div class="m-card">
+                  <div class="m-goods">
+                    <span class="check on" style="margin-top:3px"><i>✓</i></span>
+                    <div class="m-goods-main"><div class="m-goods-name" style="font-size:12px">轻云缓震跑鞋</div><div class="m-goods-sub">可退 2 件 · 关联 2 枚溯源码</div></div>
+                    <div class="m-stepper"><span class="m-step">−</span><b>1</b><span class="m-step">＋</span></div>
+                  </div>
+                  <div class="m-goods">
+                    <span class="check" style="margin-top:3px"><i></i></span>
+                    <div class="m-goods-main"><div class="m-goods-name" style="font-size:12px">云朵加绒短靴</div><div class="m-goods-sub">可退 1 件 · 关联 1 枚溯源码</div></div>
+                    <div class="m-stepper"><span class="m-step">−</span><b>1</b><span class="m-step">＋</span></div>
+                  </div>
+                </div>
+                <div class="alert warn"><span class="alert-icon">!</span><div>退货成功后，未领奖且无资金锁的溯源码立即回滚为「未上报」；已领奖或发放处理中的码不能直接回滚。</div></div>
+                <div class="m-bottom-actions"><button class="m-submit secondary" type="button">取消</button><button class="m-submit danger-outline" type="button">确认退货</button></div>
+              </phone-shell>
+              <div class="phone-caption"><b>部分退货 / 整单作废</b><span>真实退款仍在原 POS / ERP 处理，这里只回滚销售上报关系。</span></div>
+            </div>
+          </div>
+        </div>
+        <footer class="screen-foot"><b>资金保护</b><p>如果码已领奖、已绑定处理中 / 结果未知的发放单，或存在其它资金锁，不能通过退货把码重置后再次领取。后台码详情会显示原因和关联发放单。</p></footer>
+      </article>
+    </section>
+
+    <section class="section-block" id="customer-claim" data-filter-region>
+      <div class="section-heading">
+        <div class="section-letter">D</div>
+        <div><h2>顾客溯源、加微与现金红包</h2><p>顾客不注册账号；真正的领取身份来自企业微信回调绑定，而不是普通微信 OAuth 昵称或手动填写的手机号。</p></div>
+        <span class="section-count">05 SCREENS</span>
+      </div>
+
+      <article class="screen-card" id="customer-landing" data-role="customer">
+        <header class="screen-head">
+          <span class="screen-num">13</span>
+          <div><h3>顾客扫码落地页：未上报 / 可加微</h3><p>微信扫一扫商品上的溯源二维码；服务端验签后输出 H5，并展示商品与销售溯源信息。</p></div>
+          <span class="role-badge role-customer">顾客微信 H5</span>
+        </header>
+        <div class="screen-stage">
+          <div class="device-row">
+            <div>
+              <phone-shell tone="customer" title="正品溯源">
+                <div class="c-hero"><div class="c-brand">步岚鞋业</div><small>一物一码 · 正品保障</small></div>
+                <div class="c-card">
+                  <div class="m-result-icon warn" style="width:50px;height:50px;font-size:24px">!</div>
+                  <div class="c-title">该商品尚未完成销售登记</div>
+                  <div class="c-desc">暂不能领取奖励，请在购买门店完成销售登记后再扫码</div>
+                </div>
+                <div class="c-card c-trace">
+                  <div class="c-trace-title">溯源信息</div>
+                  <div class="c-code">SY0000010248</div>
+                  <div class="c-trace-line"><span>品牌</span><span>步岚</span></div>
+                  <div class="c-trace-line"><span>商品</span><span>轻云缓震跑鞋</span></div>
+                  <div class="c-trace-line"><span>货号 / 颜色 / 尺码</span><span>BX-26AW-018 / 雾灰 / 39</span></div>
+                  <div class="c-trace-line"><span>厂家商品条码</span><span class="mono">6973288101836</span></div>
+                  <div class="c-trace-line"><span>吊牌价</span><span>¥399.00</span></div>
+                  <div class="c-trace-line"><span>销售门店</span><span>尚未登记</span></div>
+                  <div class="c-safety">本码首次查询，请放心。系统溯源码与厂家商品条码相互独立，请勿仅凭条码判断真伪。</div>
+                </div>
+                <div class="c-foot">一物一码 · 正品保障</div>
+              </phone-shell>
+              <div class="phone-caption"><b>0 未上报</b><span>可看商品溯源，但不显示加微二维码和领取按钮。</span></div>
+            </div>
+            <div>
+              <phone-shell tone="customer" title="正品溯源">
+                <div class="c-hero"><div class="c-brand">步岚鞋业</div><small>一物一码 · 正品保障</small></div>
+                <div class="c-card">
+                  <div class="m-result-icon" style="width:50px;height:50px;font-size:24px">✓</div>
+                  <div class="c-title">正品溯源验证通过</div>
+                  <div class="c-desc">添加企业微信领取现金奖励</div>
+                  <div class="c-qr" data-qr="contact"></div>
+                  <div class="c-qr-hint">长按二维码，添加企业微信领取奖励</div>
+                </div>
+                <div class="c-card c-trace">
+                  <div class="c-trace-title">溯源信息</div>
+                  <div class="c-code">SY0000010248</div>
+                  <div class="c-trace-line"><span>品牌</span><span>步岚</span></div>
+                  <div class="c-trace-line"><span>商品</span><span>轻云缓震跑鞋 / 雾灰 / 39</span></div>
+                  <div class="c-trace-line"><span>厂家条码</span><span class="mono">6973288101836</span></div>
+                  <div class="c-trace-line"><span>所属商家</span><span>杭州步履商贸有限公司</span></div>
+                  <div class="c-trace-line"><span>销售门店</span><span>杭州湖滨银泰店</span></div>
+                  <div class="c-trace-line"><span>销售登记时间</span><span>2026-12-06 14:28</span></div>
+                  <div class="c-safety">本码首次查询，请放心。领奖资格与当前活动时间、商家范围及领取次数有关。</div>
+                </div>
+                <div class="c-foot">一物一码 · 正品保障</div>
+              </phone-shell>
+              <div class="phone-caption"><b>1 已上报 · 活动进行中</b><span>显示临时“联系我”二维码；后台为该码创建加微意图。</span></div>
+            </div>
+          </div>
+        </div>
+        <footer class="screen-foot"><b>防伪与历史归属</b><p>非法签名或码不存在显示统一的“无法验证的二维码，谨防假冒”。退货后若已有历史上报，溯源页显示“历史所属商家 / 历史上报门店 / 历史上报时间”，避免伪造当前销售关系。</p></footer>
+      </article>
+
+      <article class="screen-card" id="wecom-welcome" data-role="customer">
+        <header class="screen-head">
+          <span class="screen-num">14</span>
+          <div><h3>企业微信欢迎语与直接访问拦截</h3><p>添加企微后，后台通过一次性 welcome_code 推送欢迎语；领奖链接是短期签名票据，不是永久通用 URL。</p></div>
+          <span class="role-badge role-customer">企业微信</span>
+        </header>
+        <div class="screen-stage">
+          <div class="device-row">
+            <div>
+              <phone-shell tone="wecom" title="步岚鞋业客服">
+                <div class="chat-time">今天 14:32</div>
+                <div class="chat-row">
+                  <div class="chat-avatar">步</div>
+                  <div class="chat-bubble">
+                    您好，我是步岚鞋业福利官。您购买的商品已完成正品登记，请点击下方卡片领取 1.00 元现金奖励。
+                    <div class="chat-link-card">
+                      <div class="chat-link-thumb">¥</div>
+                      <div><b>点击领取现金红包</b><span>专属凭证 · 请在有效期内打开</span></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="chat-row">
+                  <div class="chat-avatar">步</div>
+                  <div class="chat-bubble" style="color:#7a858d;font-size:11px">如链接过期，请重新扫描商品溯源码获取最新入口。</div>
+                </div>
+                <div class="chat-input"><span class="voice">◎</span><span class="field"></span><span class="plus">＋</span></div>
+              </phone-shell>
+              <div class="phone-caption"><b>企微欢迎语</b><span>每个票据绑定码、加微记录和 external_userid，只能使用一次。</span></div>
+            </div>
+            <div>
+              <phone-shell tone="customer" title="现金奖励">
+                <div class="c-hero"><div class="c-brand">步岚鞋业</div><small>企业微信专属奖励</small></div>
+                <div class="c-card">
+                  <div class="m-result-icon warn" style="width:50px;height:50px;font-size:24px">!</div>
+                  <div class="c-title">请先添加企业微信</div>
+                  <div class="c-desc">请从欢迎语中的领取链接进入领奖页</div>
+                </div>
+                <div class="c-card">
+                  <div class="c-desc" style="text-align:left">直接打开旧 OAuth 回跳或转发链接，不会自动建立“external_userid ↔ 溯源码”的加微绑定。这样可避免他人截获链接后代领。</div>
+                </div>
+              </phone-shell>
+              <div class="phone-caption"><b>非票据入口 / 旧 OAuth</b><span>只提示先加企微，不自动绑定，也不显示“立即领取”。</span></div>
+            </div>
+            <aside class="binding-panel">
+              <h4>后台如何确认“是本人加微”</h4>
+              <p>页面上没有手机号登录，也不让顾客手填 external_userid。</p>
+              <div class="binding-step"><i>1</i><b>扫码创建加微意图</b><span>联系我二维码携带 state；数据库只保存 state 的 SHA-256 哈希，并设置过期时间。</span></div>
+              <div class="binding-step"><i>2</i><b>企微回调</b><span>校验回调、去重幂等，将 external_userid 与本次 code / intent 绑定。</span></div>
+              <div class="binding-step"><i>3</i><b>欢迎语票据</b><span>一次性 ticket 绑定 code、bindId 和过期时间；打开后才显示确认领取。</span></div>
+              <div class="binding-step"><i>4</i><b>发放到企微</b><span>后台转换 openid，使用当前企业自己的微信支付商户号发放红包。</span></div>
+            </aside>
+          </div>
+        </div>
+        <footer class="screen-foot"><b>防重复与防盗领</b><p>同一个微信用户受活动“每人限领次数”约束；同一码只能有一个成功领取。欢迎语票据过期、已使用或与绑定记录不匹配时，需要重新从最新欢迎语进入。</p></footer>
+      </article>
+
+      <article class="screen-card" id="claim-confirm" data-role="customer">
+        <header class="screen-head">
+          <span class="screen-num">15</span>
+          <div><h3>欢迎语票据进入后的领取确认</h3><p>系统预检码状态、活动窗口、用户限领、预算和企微绑定；通过后展示奖励预览与“确认领取”。</p></div>
+          <span class="role-badge role-customer">企微 H5</span>
+        </header>
+        <div class="screen-stage">
+          <div class="device-row">
+            <div>
+              <phone-shell tone="customer" title="领取现金奖励">
+                <div class="c-hero"><div class="c-brand">步岚鞋业</div><small>冬季溯源感恩红包</small></div>
+                <div class="c-card">
+                  <div class="m-result-icon" style="width:52px;height:52px;font-size:25px">✓</div>
+                  <div class="c-title">恭喜获得现金红包 1.00 元</div>
+                  <div class="c-desc">点击下方按钮领取，红包将发放到您的企业微信</div>
+                  <div class="c-ticket">当前为企业微信欢迎语专属领取凭证<br>绑定联系人：wm***8f2a · 凭证有效</div>
+                  <button class="m-submit green" type="button">确认领取</button>
+                </div>
+                <div class="c-card c-trace">
+                  <div class="c-trace-title">本次奖励对应的商品</div>
+                  <div class="c-code">SY0000010248</div>
+                  <div class="c-trace-line"><span>商品</span><span>轻云缓震跑鞋</span></div>
+                  <div class="c-trace-line"><span>颜色 / 尺码</span><span>雾灰 / 39</span></div>
+                  <div class="c-trace-line"><span>销售门店</span><span>杭州湖滨银泰店</span></div>
+                  <div class="c-trace-line"><span>活动限领</span><span>每人 1 次</span></div>
+                </div>
+                <div class="c-foot">领取即表示同意活动规则；如有疑问请联系购买门店。</div>
+              </phone-shell>
+              <div class="phone-caption"><b>可领取预检通过</b><span>点击后创建固定商户单号并执行发放，重复点击不会换单重付。</span></div>
+            </div>
+          </div>
+        </div>
+        <footer class="screen-foot"><b>金额预览</b><p>固定活动显示具体金额；随机活动显示金额区间。最终金额在领取事务中按规则计算，已有发放单始终保持原金额和原商户单号。</p></footer>
+      </article>
+
+      <article class="screen-card" id="claim-result" data-role="customer">
+        <header class="screen-head">
+          <span class="screen-num">16</span>
+          <div><h3>领取成功、发放处理中与明确失败</h3><p>只有通道明确成功才显示“领取成功”并把码置为已领奖；未知结果必须查询原单。</p></div>
+          <span class="role-badge role-customer">结果页</span>
+        </header>
+        <div class="screen-stage">
+          <div class="device-row">
+            <div>
+              <phone-shell tone="customer" title="领取结果">
+                <div class="c-hero"><div class="c-brand">步岚鞋业</div><small>冬季溯源感恩红包</small></div>
+                <div class="c-card">
+                  <div class="m-result-icon">✓</div>
+                  <div class="c-title">领取成功 1.00 元</div>
+                  <div class="c-desc">红包已发放到您的企业微信，请注意查收</div>
+                  <div class="c-ticket">商户单号：QR2026120614320001<br>通道单号：420000298120261206…</div>
+                </div>
+                <div class="c-card c-trace"><div class="c-trace-title">溯源凭证</div><div class="c-code">SY0000010248</div><div class="c-safety">该码已完成领奖。再次访问会显示领取时间，谨防截图冒充或重复使用。</div></div>
+              </phone-shell>
+              <div class="phone-caption"><b>SUCCESS</b><span>码：1 已上报 → 2 已领奖。</span></div>
+            </div>
+            <div>
+              <phone-shell tone="customer" title="领取结果">
+                <div class="c-hero"><div class="c-brand">步岚鞋业</div><small>冬季溯源感恩红包</small></div>
+                <div class="c-card">
+                  <div class="m-result-icon processing">…</div>
+                  <div class="c-title">奖励发放处理中</div>
+                  <div class="c-desc">发放结果正在向企业微信查询确认，请勿重复提交，可稍后重新打开本页</div>
+                </div>
+                <div class="c-card">
+                  <div class="m-detail-row"><span>发放单状态</span><span class="tag orange">UNKNOWN</span></div>
+                  <div class="m-detail-row"><span>商户单号</span><span class="mono">QR2026120614320001</span></div>
+                  <div class="m-detail-row"><span>操作</span><span>不展示加微或领取按钮</span></div>
+                </div>
+              </phone-shell>
+              <div class="phone-caption"><b>PROCESSING / UNKNOWN</b><span>持续占用预算和码锁，按退避策略查询原单。</span></div>
+            </div>
+            <div>
+              <phone-shell tone="customer" title="领取结果">
+                <div class="c-hero"><div class="c-brand">步岚鞋业</div><small>冬季溯源感恩红包</small></div>
+                <div class="c-card">
+                  <div class="m-result-icon error">×</div>
+                  <div class="c-title">红包发放失败</div>
+                  <div class="c-desc">企业微信返回：openid 与联系人绑定关系失效，请稍后重新点击领取或联系客服</div>
+                </div>
+                <div class="c-card">
+                  <div class="m-detail-row"><span>码状态</span><span>仍为已上报</span></div>
+                  <div class="m-detail-row"><span>预算</span><span>明确失败后释放占用</span></div>
+                  <div class="m-detail-row"><span>记录</span><span>claim_log + 发放单失败原因</span></div>
+                </div>
+              </phone-shell>
+              <div class="phone-caption"><b>FAILED</b><span>不能把超时或未知当成失败；只有明确失败才释放码锁和预算。</span></div>
+            </div>
+          </div>
+        </div>
+        <footer class="screen-foot"><b>资金一致性</b><p>后台“发放记录”可手动同步结果，定时任务按 1 / 2 / 5 / 10 / 30 / 60 分钟退避查询；任何情况下都不能换一个新商户单号重付同一码。</p></footer>
+      </article>
+
+      <article class="screen-card" id="claim-errors" data-role="customer">
+        <header class="screen-head">
+          <span class="screen-num">17</span>
+          <div><h3>重复领取、活动窗外、超限与非法二维码</h3><p>异常页同时服务顾客提示和风控留痕；文案要明确下一步，而不是只显示“系统错误”。</p></div>
+          <span class="role-badge role-customer">异常与限制</span>
+        </header>
+        <div class="screen-stage">
+          <div class="device-row">
+            <div>
+              <phone-shell tone="customer" title="正品溯源">
+                <div class="c-hero"><div class="c-brand">步岚鞋业</div><small>一物一码 · 正品保障</small></div>
+                <div class="c-card"><div class="m-result-icon warn" style="width:50px;height:50px;font-size:24px">!</div><div class="c-title">该奖励已于 2026-12-06 14:36 领取</div><div class="c-desc">谨防假冒 / 重复使用</div></div>
+                <div class="c-card c-trace"><div class="c-code">SY0000010248</div><div class="c-trace-line"><span>领取金额</span><span>¥1.00</span></div><div class="c-trace-line"><span>领取时间</span><span>2026-12-06 14:36</span></div></div>
+              </phone-shell>
+              <div class="phone-caption"><b>已领奖再扫码</b><span>不展示加微二维码或领取按钮。</span></div>
+            </div>
+            <div>
+              <phone-shell tone="customer" title="活动提示">
+                <div class="c-hero"><div class="c-brand">步岚鞋业</div><small>冬季溯源感恩红包</small></div>
+                <div class="c-card"><div class="m-result-icon warn" style="width:50px;height:50px;font-size:24px">!</div><div class="c-title">活动已结束，敬请关注</div><div class="c-desc">敬请关注「冬季溯源感恩红包」</div></div>
+                <div class="c-card"><div class="m-detail-row"><span>领奖时间窗</span><span class="mono">2026-12-01 ~ 2027-02-28</span></div><div class="m-detail-row"><span>当前状态</span><span class="tag red">已结束</span></div></div>
+              </phone-shell>
+              <div class="phone-caption"><b>未开始 / 已结束 / 已停用</b><span>窗外不创建新的加微意图。</span></div>
+            </div>
+            <div>
+              <phone-shell tone="customer" title="领取提示">
+                <div class="c-hero"><div class="c-brand">步岚鞋业</div><small>冬季溯源感恩红包</small></div>
+                <div class="c-card"><div class="m-result-icon warn" style="width:50px;height:50px;font-size:24px">!</div><div class="c-title">您的领取次数已达上限</div><div class="c-desc">本活动每个企业微信用户限领 1 次</div></div>
+                <div class="c-card"><div class="c-desc">如有多个商品，可查看各自溯源信息；是否仍可领取以活动规则和后台记录为准。</div></div>
+              </phone-shell>
+              <div class="phone-caption"><b>用户超限</b><span>按 external_userid 统计，而非按微信昵称或 IP。</span></div>
+            </div>
+            <div>
+              <phone-shell tone="customer" title="安全提示">
+                <div class="c-hero" style="background:#7d3434"><div class="c-brand">安全核验</div><small>FA-WSRS 防伪验证</small></div>
+                <div class="c-card"><div class="m-result-icon error">×</div><div class="c-title">无法验证的二维码，谨防假冒</div><div class="c-desc">请通过商品包装上的正规二维码访问</div></div>
+                <div class="c-card"><div class="c-desc" style="text-align:left">码不存在、签名被篡改、链接参数缺失或活动归属不匹配时，统一记录为异常扫码，不显示商品和商家溯源信息。</div></div>
+              </phone-shell>
+              <div class="phone-caption"><b>非法签名 / 不存在的码</b><span>记录原始串、IP、UA 和异常原因。</span></div>
+            </div>
+          </div>
+        </div>
+        <footer class="screen-foot"><b>异常记录</b><p>正常与异常访问都可在后台“扫码记录”查询；已领奖码再报销售、伪造签名、重复领取和超限是重点风控事件。预算不足、商家不在活动范围等拒绝原因也应明确记录。</p></footer>
+      </article>
+    </section>
+
+    <section class="section-block" id="records-config" data-filter-region>
+      <div class="section-heading">
+        <div class="section-letter">E</div>
+        <div><h2>运营记录、单码追踪与资金对账</h2><p>每一枚码都能从生成追到扫码、上报、加微、领取和发放；异常与正常行为分开记录，导出复用当前筛选。</p></div>
+        <span class="section-count">06 SCREENS</span>
+      </div>
+
+      <article class="screen-card" id="code-records" data-role="admin">
+        <header class="screen-head">
+          <span class="screen-num">18</span>
+          <div><h3>溯源码记录</h3><p>活码营销 → 码与记录 → 溯源码记录；支持活动、批次、状态、商家、门店、时间和关键字筛选。</p></div>
+          <span class="role-badge role-admin">企业后台</span>
+        </header>
+        <div class="screen-stage">
+          <admin-page active="records" crumb="活码营销 / 码与记录">
+            <div class="page-head"><div><h2 class="page-title">码与领取记录</h2><div class="page-subtitle">按企业与子账号数据范围展示；导出复用当前筛选条件。</div></div></div>
+            <div class="panel">
+              <div class="tabs"><span class="tab active">溯源码记录</span><span class="tab">扫码记录</span><span class="tab">领取记录</span><span class="tab">发放记录</span></div>
+              <div class="panel-body" style="padding-bottom:4px">
+                <div class="filter-row">
+                  <div class="filter-field">活动<span class="select">全部活动</span></div>
+                  <div class="filter-field">批次<span class="select">全部批次</span></div>
+                  <div class="filter-field">状态<span class="select">全部状态</span></div>
+                  <div class="filter-field">商家<span class="select">全部商家</span></div>
+                  <div class="filter-field">门店<span class="select">全部门店</span></div>
+                  <div class="filter-field">关键字<span class="input placeholder" style="min-width:190px">溯源码 / 条码 / 销售单号</span></div>
+                  <span class="btn primary">搜索</span><span class="btn">重置</span><span class="btn success">导出码记录</span>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data">
+                  <colgroup><col style="width:145px"><col style="width:150px"><col style="width:130px"><col style="width:70px"><col style="width:145px"><col style="width:150px"><col style="width:105px"><col style="width:135px"><col style="width:54px"></colgroup>
+                  <thead><tr><th>溯源码</th><th>商品 / 条码</th><th>活动 / 批次</th><th>状态</th><th>商家 / 门店</th><th>上报单号 / 时间</th><th>领奖金额</th><th>领奖时间 / 通道单号</th><th>操作</th></tr></thead>
+                  <tbody>
+                    <tr>
+                      <td class="mono strong">SY0000010248</td><td class="strong">轻云缓震跑鞋<span class="sub">雾灰 / 39 · 6973288101836</span></td><td>冬季感恩红包<span class="sub">雾灰39-20261206</span></td><td><span class="tag green">已领奖</span></td><td>杭州步履商贸<span class="sub">湖滨银泰店</span></td><td class="mono">XS2026120600128<span class="sub">2026-12-06 14:28</span></td><td>¥1.00</td><td>2026-12-06 14:36<span class="sub mono">4200002981…</span></td><td><span class="btn link primary">详情</span></td>
+                    </tr>
+                    <tr>
+                      <td class="mono strong">SY0000010249</td><td class="strong">轻云缓震跑鞋<span class="sub">雾灰 / 39 · 6973288101836</span></td><td>冬季感恩红包<span class="sub">雾灰39-20261206</span></td><td><span class="tag blue">已上报</span></td><td>杭州步履商贸<span class="sub">湖滨银泰店</span></td><td class="mono">XS2026120600128<span class="sub">2026-12-06 14:28</span></td><td>-</td><td>-</td><td><span class="btn link primary">详情</span></td>
+                    </tr>
+                    <tr>
+                      <td class="mono strong">SY0000010250</td><td class="strong">轻云缓震跑鞋<span class="sub">雾灰 / 39 · 6973288101836</span></td><td>冬季感恩红包<span class="sub">雾灰39-20261206</span></td><td><span class="tag gray">未上报</span></td><td>-<span class="sub">未关联上报门店</span></td><td>-</td><td>-</td><td>-</td><td><span class="btn link primary">详情</span></td>
+                    </tr>
+                    <tr>
+                      <td class="mono strong">SY0000010366</td><td class="strong">云朵加绒短靴<span class="sub">栗棕 / 37 · 6973288102637</span></td><td>冬季感恩红包<span class="sub">短靴37-20261206</span></td><td><span class="tag blue">已上报</span></td><td>宁波鄞州商贸<span class="sub">鄞州万达店</span></td><td class="mono">XS2026120600119<span class="sub">2026-12-06 13:55</span></td><td>-</td><td>-</td><td><span class="btn link primary">详情</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="pagination">共 14,286 条 <span class="page-box">‹</span><span class="page-box active">1</span><span class="page-box">2</span><span class="page-box">…</span><span class="page-box">1429</span><span class="page-box">›</span><span>10 条 / 页</span></div>
+            </div>
+          </admin-page>
+        </div>
+        <footer class="screen-foot"><b>数据范围</b><p>商家老板和企业管理员自动看到其组织范围内新增的商家 / 门店；代理商等子账号按勾选的商家和门店集合过滤。导出也必须遵守同样范围。</p></footer>
+      </article>
+
+      <article class="screen-card" id="code-detail" data-role="admin">
+        <header class="screen-head">
+          <span class="screen-num">19</span>
+          <div><h3>单码档案与流转时间线</h3><p>溯源码记录 → 详情；在一个抽屉里查看商品快照、上报关系、加微绑定、领取记录、发放单和原始扫码日志。</p></div>
+          <span class="role-badge role-admin">企业后台</span>
+        </header>
+        <div class="screen-stage">
+          <admin-page active="records" crumb="活码营销 / 溯源码记录 / 详情">
+            <div class="page-head"><div><h2 class="page-title">溯源码记录</h2></div></div>
+            <div class="panel"><div class="panel-body muted">列表中的每一枚溯源码都可以打开独立档案；跨租户访问由全局唯一码定位后再进入对应租户上下文。</div></div>
+            <div class="drawer-mask"></div>
+            <aside class="drawer narrow">
+              <div class="drawer-head"><strong>溯源码详情</strong><span class="dialog-close">×</span></div>
+              <div class="drawer-body">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:13px;padding:13px;border:1px solid #cddcf3;background:#f2f7ff">
+                  <div><div class="mono" style="font-size:18px;font-weight:700">SY0000010248</div><div class="tiny muted">冬季跑鞋-雾灰39-20261206</div></div>
+                  <span class="tag green" style="font-size:11px">已领奖</span>
+                </div>
+                <div class="section-mini-title">商品与活动</div>
+                <div class="desc-grid" style="grid-template-columns:1fr 1fr">
+                  <div class="desc-item"><label>品牌</label><span>步岚</span></div>
+                  <div class="desc-item"><label>厂家条码</label><span class="mono">6973288101836</span></div>
+                  <div class="desc-item"><label>货号 / 品名</label><span>BX-26AW-018 / 轻云缓震跑鞋</span></div>
+                  <div class="desc-item"><label>颜色 / 尺码 / 吊牌价</label><span>雾灰 / 39 / ¥399.00</span></div>
+                  <div class="desc-item"><label>活动</label><span>冬季溯源感恩红包</span></div>
+                  <div class="desc-item"><label>批次</label><span>冬季跑鞋-雾灰39-20261206</span></div>
+                  <div class="desc-item"><label>商家</label><span>杭州步履商贸有限公司</span></div>
+                  <div class="desc-item"><label>门店</label><span>杭州湖滨银泰店</span></div>
+                  <div class="desc-item"><label>销售单号</label><span class="mono">XS2026120600128</span></div>
+                  <div class="desc-item"><label>上报时间</label><span>2026-12-06 14:28:16</span></div>
+                  <div class="desc-item"><label>领奖人</label><span class="mono">wm***8f2a</span></div>
+                  <div class="desc-item"><label>领奖金额 / 时间</label><span>¥1.00 / 2026-12-06 14:36:42</span></div>
+                </div>
+                <div class="section-mini-title" style="margin-top:18px">流转时间线</div>
+                <ol class="timeline">
+                  <li><time>2026-12-06 10:18:22</time><b>生成溯源码</b><p>SKU 发码 · 操作人 企业管理员 · 批次 5,000 枚</p></li>
+                  <li><time>2026-12-06 14:21:05</time><b>店员扫码正常</b><p>门店报销售 · 林晓 · 杭州湖滨银泰店</p></li>
+                  <li class="green"><time>2026-12-06 14:28:16</time><b>销售上报成功，码变为已上报</b><p>XS2026120600128 · 3 件中的 1 枚</p></li>
+                  <li><time>2026-12-06 14:31:40</time><b>顾客访问落地页并创建加微意图</b><p>claim 场景 · 首次查询 · state 哈希已保存</p></li>
+                  <li class="green"><time>2026-12-06 14:32:12</time><b>企业微信回调绑定</b><p>external_userid wm***8f2a · 欢迎语票据已推送</p></li>
+                  <li class="green"><time>2026-12-06 14:36:42</time><b>红包发放成功，码变为已领奖</b><p>商户单号 QR2026120614320001 · ¥1.00</p></li>
+                </ol>
+                <div class="section-mini-title" style="margin-top:16px">发放单</div>
+                <table class="data"><thead><tr><th>商户单号</th><th>金额</th><th>状态</th><th>通道单号</th></tr></thead><tbody><tr><td class="mono">QR2026120614320001</td><td>¥1.00</td><td><span class="tag green">已发放</span></td><td class="mono">4200002981…</td></tr></tbody></table>
+                <div class="alert info" style="margin-top:13px"><span class="alert-icon">i</span><div>原始扫码记录默认折叠；退款 / 作废、加微绑定和每次发放状态变化也会保留可追踪记录。</div></div>
+              </div>
+            </aside>
+          </admin-page>
+        </div>
+        <footer class="screen-foot"><b>排查顺序</b><p>顾客说“领不了”时，先看码状态和上报门店，再看扫码异常、加微绑定 / 票据、领取记录和发放单状态；不要只凭顾客截图判断是否已领奖。</p></footer>
+      </article>
+
+      <article class="screen-card" id="scan-records" data-role="admin">
+        <header class="screen-head">
+          <span class="screen-num">20</span>
+          <div><h3>扫码记录与异常原因</h3><p>码与记录 → 扫码记录；覆盖门店报销售和顾客领奖两类场景，正常 / 异常均可导出。</p></div>
+          <span class="role-badge role-admin">企业后台</span>
+        </header>
+        <div class="screen-stage">
+          <admin-page active="records" crumb="活码营销 / 扫码记录">
+            <div class="panel">
+              <div class="tabs"><span class="tab">溯源码记录</span><span class="tab active">扫码记录</span><span class="tab">领取记录</span><span class="tab">发放记录</span></div>
+              <div class="panel-body">
+                <div class="filter-row">
+                  <div class="filter-field">活动<span class="select">全部活动</span></div>
+                  <div class="filter-field">场景<span class="select">全部场景</span></div>
+                  <div class="filter-field">结果<span class="select">全部结果</span></div>
+                  <div class="filter-field">商家 / 门店<span class="select">全部</span></div>
+                  <div class="filter-field">关键字<span class="input placeholder" style="min-width:190px">溯源码 / 原因 / 扫码人 / IP</span></div>
+                  <span class="btn primary">搜索</span><span class="btn">重置</span><span class="btn success">导出</span>
+                </div>
+              </div>
+              <table class="data">
+                <colgroup><col style="width:135px"><col style="width:145px"><col style="width:100px"><col style="width:70px"><col><col style="width:150px"><col style="width:130px"><col style="width:110px"></colgroup>
+                <thead><tr><th>扫码时间</th><th>溯源码</th><th>场景</th><th>结果</th><th>原因 / 说明</th><th>商家 / 门店</th><th>扫码人</th><th>IP</th></tr></thead>
+                <tbody>
+                  <tr><td>2026-12-06 14:21:05</td><td class="mono">SY0000010248</td><td>门店报销售</td><td><span class="tag green">正常</span></td><td>校验通过；未上报前扫码</td><td>杭州步履商贸<span class="sub">湖滨银泰店</span></td><td>store_staff<span class="sub">林晓 / ST***21</span></td><td class="mono">10.20.**.**</td></tr>
+                  <tr><td>2026-12-06 14:29:44</td><td class="mono">SY0000010248</td><td>顾客领奖</td><td><span class="tag green">正常</span></td><td>落地页查询；首次查询</td><td>杭州步履商贸<span class="sub">湖滨银泰店</span></td><td>anonymous<span class="sub">-</span></td><td class="mono">112.17.**.**</td></tr>
+                  <tr><td>2026-12-06 14:32:12</td><td class="mono">SY0000010248</td><td>顾客领奖</td><td><span class="tag green">正常</span></td><td>企微欢迎语票据打开</td><td>杭州步履商贸<span class="sub">湖滨银泰店</span></td><td>wework<span class="sub">wm***8f2a</span></td><td class="mono">112.17.**.**</td></tr>
+                  <tr><td>2026-12-06 14:40:18</td><td class="mono">SY0000010248</td><td>门店报销售</td><td><span class="tag red">异常</span></td><td>已领奖码再报销售</td><td>杭州步履商贸<span class="sub">湖滨银泰店</span></td><td>store_staff<span class="sub">周敏 / ST***08</span></td><td class="mono">10.20.**.**</td></tr>
+                  <tr><td>2026-12-06 14:46:02</td><td class="mono">原始串 c=SY…&amp;s=bad</td><td>顾客领奖</td><td><span class="tag red">异常</span></td><td>签名非法或码不存在</td><td>-</td><td>anonymous<span class="sub">-</span></td><td class="mono">45.83.**.**</td></tr>
+                  <tr><td>2026-12-06 15:02:31</td><td class="mono">SY0000010411</td><td>顾客领奖</td><td><span class="tag red">异常</span></td><td>活动已结束，敬请关注</td><td>宁波鄞州商贸<span class="sub">鄞州万达店</span></td><td>wework<span class="sub">wm***1c7d</span></td><td class="mono">120.199.**.**</td></tr>
+                </tbody>
+              </table>
+              <div class="pagination">共 32,918 条 <span class="page-box active">1</span><span class="page-box">2</span><span>10 条 / 页</span></div>
+            </div>
+          </admin-page>
+        </div>
+        <footer class="screen-foot"><b>隐私与审计</b><p>联系人、店员标识和 IP 在列表中按需脱敏；UA、原始串等细节用于安全排查。异常记录不等于资金损失，需要结合码详情和发放单判断。</p></footer>
+      </article>
+
+      <article class="screen-card" id="claim-records" data-role="admin">
+        <header class="screen-head">
+          <span class="screen-num">21</span>
+          <div><h3>领取记录</h3><p>码与记录 → 领取记录；记录每次领取尝试的联系人、金额、通道、结果和失败原因。</p></div>
+          <span class="role-badge role-admin">企业后台</span>
+        </header>
+        <div class="screen-stage">
+          <admin-page active="records" crumb="活码营销 / 领取记录">
+            <div class="panel">
+              <div class="tabs"><span class="tab">溯源码记录</span><span class="tab">扫码记录</span><span class="tab active">领取记录</span><span class="tab">发放记录</span></div>
+              <div class="panel-body">
+                <div class="filter-row">
+                  <div class="filter-field">活动<span class="select">冬季感恩红包</span></div>
+                  <div class="filter-field">通道<span class="select">全部通道</span></div>
+                  <div class="filter-field">状态<span class="select">全部状态</span></div>
+                  <div class="filter-field">商家 / 门店<span class="select">全部</span></div>
+                  <div class="filter-field">关键字<span class="input placeholder" style="min-width:205px">溯源码 / 联系人 / 商户单号</span></div>
+                  <span class="btn primary">搜索</span><span class="btn">重置</span><span class="btn success">导出领取记录</span>
+                </div>
+              </div>
+              <table class="data">
+                <colgroup><col style="width:128px"><col style="width:138px"><col style="width:108px"><col style="width:112px"><col style="width:58px"><col style="width:92px"><col style="width:58px"><col style="width:145px"><col style="width:132px"><col style="width:120px"></colgroup>
+                <thead><tr><th>领取时间</th><th>溯源码</th><th>活动</th><th>外部联系人</th><th>金额</th><th>通道</th><th>状态</th><th>商户单号</th><th>商家 / 门店</th><th>失败原因</th></tr></thead>
+                <tbody>
+                  <tr><td>2026-12-06 14:36:42</td><td class="mono">SY0000010248</td><td>冬季感恩红包</td><td class="mono">wm***8f2a</td><td>¥1.00</td><td>企业微信红包</td><td><span class="tag green">成功</span></td><td class="mono">QR2026120614320001</td><td>杭州步履商贸<span class="sub">湖滨银泰店</span></td><td>-</td></tr>
+                  <tr><td>2026-12-06 14:18:09</td><td class="mono">SY0000010197</td><td>冬季感恩红包</td><td class="mono">wm***6b18</td><td>¥1.88</td><td>企业微信红包</td><td><span class="tag green">成功</span></td><td class="mono">QR2026120614170088</td><td>宁波鄞州商贸<span class="sub">鄞州万达店</span></td><td>-</td></tr>
+                  <tr><td>2026-12-06 13:57:31</td><td class="mono">SY0000010342</td><td>冬季感恩红包</td><td class="mono">wm***2f6c</td><td>¥1.00</td><td>企业微信红包</td><td><span class="tag red">失败</span></td><td class="mono">QR2026120613560042</td><td>杭州步履商贸<span class="sub">湖滨银泰店</span></td><td>openid 与绑定关系失效</td></tr>
+                  <tr><td>2026-12-06 13:42:16</td><td class="mono">SY0000010288</td><td>冬季感恩红包</td><td class="mono">wm***a91d</td><td>¥1.00</td><td>企业微信红包</td><td><span class="tag red">失败</span></td><td class="mono">QR2026120613410027</td><td>杭州步履商贸<span class="sub">武林店</span></td><td>该用户今日领取次数超限</td></tr>
+                </tbody>
+              </table>
+              <div class="pagination">共 8,426 条 <span class="page-box active">1</span><span class="page-box">2</span><span>10 条 / 页</span></div>
+            </div>
+          </admin-page>
+        </div>
+        <footer class="screen-foot"><b>与发放记录分工</b><p>领取记录偏“谁在何时对哪个码发起了领取以及业务结果”；发放记录偏“资金通道原单、查询次数、下次查询时间和通道失败码”。两者通过商户单号和码关联。</p></footer>
+      </article>
+
+      <article class="screen-card" id="payment-records" data-role="system">
+        <header class="screen-head">
+          <span class="screen-num">22</span>
+          <div><h3>红包发放记录与原单对账</h3><p>码与记录 → 发放记录；处理中 / 结果未知只能查询原单，不能更换商户单号重新付款。</p></div>
+          <span class="role-badge role-system">资金 / 对账</span>
+        </header>
+        <div class="screen-stage">
+          <admin-page active="records" crumb="活码营销 / 发放记录">
+            <div class="panel">
+              <div class="tabs"><span class="tab">溯源码记录</span><span class="tab">扫码记录</span><span class="tab">领取记录</span><span class="tab active">发放记录</span></div>
+              <div class="panel-body">
+                <div class="filter-row">
+                  <div class="filter-field">活动<span class="select">全部活动</span></div>
+                  <div class="filter-field">状态<span class="select">全部状态</span></div>
+                  <div class="filter-field">商家 / 门店<span class="select">全部</span></div>
+                  <div class="filter-field">创建时间<span class="input placeholder" style="min-width:245px">2026-12-01 00:00 至 2026-12-06 23:59</span></div>
+                  <div class="filter-field">关键字<span class="input placeholder" style="min-width:220px">溯源码 / 商户单号 / 通道单号</span></div>
+                  <span class="btn primary">搜索</span><span class="btn">重置</span><span class="btn success">导出对账</span>
+                </div>
+              </div>
+              <table class="data">
+                <colgroup><col style="width:118px"><col style="width:132px"><col style="width:100px"><col style="width:52px"><col style="width:84px"><col style="width:150px"><col style="width:135px"><col style="width:108px"><col style="width:120px"><col style="width:70px"></colgroup>
+                <thead><tr><th>创建时间</th><th>溯源码</th><th>活动</th><th>金额</th><th>状态</th><th>商户单号 / 通道单号</th><th>失败码 / 原因</th><th>查询 / 下次查询</th><th>商家 / 门店</th><th>操作</th></tr></thead>
+                <tbody>
+                  <tr><td>2026-12-06 14:32:01</td><td class="mono">SY0000010248</td><td>冬季感恩红包</td><td>¥1.00</td><td><span class="tag green">已发放</span></td><td><span class="mono">QR2026120614320001</span><span class="sub mono">42000029812026…</span></td><td>-</td><td>第 1 次<span class="sub">已结束</span></td><td>杭州步履商贸<span class="sub">湖滨银泰店</span></td><td><span class="muted tiny">14:36 完成</span></td></tr>
+                  <tr><td>2026-12-06 14:29:55</td><td class="mono">SY0000010251</td><td>冬季感恩红包</td><td>¥1.00</td><td><span class="tag orange">发放中</span></td><td><span class="mono">QR2026120614290093</span><span class="sub">-</span></td><td>-</td><td>第 2 次<span class="sub">14:40 后查询</span></td><td>杭州步履商贸<span class="sub">湖滨银泰店</span></td><td><span class="btn link primary">同步结果</span></td></tr>
+                  <tr><td>2026-12-06 14:24:18</td><td class="mono">SY0000010227</td><td>冬季感恩红包</td><td>¥1.88</td><td><span class="tag purple">结果待确认</span></td><td><span class="mono">QR2026120614240076</span><span class="sub mono">4200002981…</span></td><td>通道超时，结果未知</td><td>第 3 次<span class="sub">14:54 后查询</span></td><td>宁波鄞州商贸<span class="sub">鄞州万达店</span></td><td><span class="btn link primary">同步结果</span></td></tr>
+                  <tr><td>2026-12-06 13:56:12</td><td class="mono">SY0000010342</td><td>冬季感恩红包</td><td>¥1.00</td><td><span class="tag red">发放失败</span></td><td><span class="mono">QR2026120613560042</span><span class="sub">-</span></td><td>OPENID_ERROR<span class="sub">openid 与绑定关系失效</span></td><td>第 1 次<span class="sub">已结束</span></td><td>杭州步履商贸<span class="sub">湖滨银泰店</span></td><td><span class="muted tiny">已完结</span></td></tr>
+                </tbody>
+              </table>
+              <div class="pagination">共 8,426 条 <span class="page-box active">1</span><span class="page-box">2</span><span>10 条 / 页</span></div>
+            </div>
+            <div class="alert warn" style="margin-top:10px"><span class="alert-icon">!</span><div><b>对账红线：</b>PROCESSING / UNKNOWN 持续占用预算和码锁；只有原单明确成功才置“已领奖”，只有明确失败才释放预算与码锁。禁止生成新的商户单号对同一码重复付款。</div></div>
+          </admin-page>
+        </div>
+        <footer class="screen-foot"><b>财务核对</b><p>导出字段包含金额、商户单号、通道单号、状态、失败原因、查询次数和完成时间。系统提供通道记录对账，不宣称自动完成企业微信账单或银行流水勾对。</p></footer>
+      </article>
+
+      <article class="screen-card" id="wework-config" data-role="system">
+        <header class="screen-head">
+          <span class="screen-num">23</span>
+          <div><h3>企业微信、客户联系与红包凭证</h3><p>企业后台 → 企微配置；这里的凭证属于当前企业，和平台配置中心的 OSS / 短信 / OCR / 支付平台凭证分开。</p></div>
+          <span class="role-badge role-system">租户级配置</span>
+        </header>
+        <div class="screen-stage">
+          <admin-page active="wework" crumb="活码营销 / 企微与红包配置">
+            <div class="page-head"><div><h2 class="page-title">企微凭证（活码领奖链路）</h2><div class="page-subtitle">所有密钥与证书加密保存；输入框留空表示保持原值。</div></div><span class="tag green">客户联系与红包链路就绪</span></div>
+            <div class="alert info" style="margin-bottom:10px"><span class="alert-icon">i</span><div>平台「配置中心」的支付、短信、OCR、OSS 不用于本活动。红包资金、商户号、APIv2 密钥、支付应用、证书以及客户联系均由当前企业承担和维护；材料不完整不会自动改用 Mock 发钱。</div></div>
+            <div class="config-grid">
+              <section class="config-card">
+                <h4>发放通道</h4><p>开发 / 演示可显式选择 Mock；上线必须切换企业微信红包。</p>
+                <div class="radio-row"><span class="radio"><i></i>Mock 模拟</span><span class="radio on"><i></i>企业微信红包</span></div>
+              </section>
+              <section class="config-card">
+                <h4>就绪检查</h4><p>分别检查客户联系与红包发放所需材料。</p>
+                <div class="config-status"><i></i>客户联系就绪：corpid、secret、agentid、回调、接待成员</div>
+                <div class="config-status"><i></i>红包就绪：商户号、支付应用、APIv2、证书与证书密码</div>
+              </section>
+              <section class="config-card">
+                <h4>企业微信基础应用</h4><p>用于回调、欢迎语和自建应用身份。</p>
+                <div class="form-grid" style="grid-template-columns:1fr;gap:9px">
+                  <div class="form-item"><label>corpid</label><div><span class="input wide">ww8f2a**********</span></div></div>
+                  <div class="form-item"><label>应用 secret</label><div><span class="input wide placeholder">已配置（留空保持不变）</span></div></div>
+                  <div class="form-item"><label>agentid</label><div><span class="input wide">1000002</span></div></div>
+                  <div class="form-item"><label>回调 Token</label><div><span class="input wide">••••••••••••</span></div></div>
+                  <div class="form-item"><label>EncodingAESKey</label><div><span class="input wide placeholder">已配置（43 位，留空保持不变）</span></div></div>
+                </div>
+              </section>
+              <section class="config-card">
+                <h4>客户联系与加微意图</h4><p>临时“联系我”按码创建；固定二维码仅作兜底，不视为已加微凭证。</p>
+                <div class="form-grid" style="grid-template-columns:1fr;gap:9px">
+                  <div class="form-item"><label>接待成员</label><div><span class="input wide">kefu01, kefu02</span></div></div>
+                  <div class="form-item"><label>联系我 config_id</label><div><span class="input wide placeholder">可选；临时渠道由 API 生成</span></div></div>
+                  <div class="form-item"><label>固定二维码 URL</label><div><span class="input wide placeholder">https://oss.example/wework-contact.png</span></div></div>
+                </div>
+                <h4 style="margin-top:16px">企业红包与商户证书</h4><p>使用当前企业绑定的微信支付商户号出资。</p>
+                <div class="form-grid" style="grid-template-columns:1fr;gap:9px">
+                  <div class="form-item"><label>支付商户号</label><div><span class="input wide">168****220</span></div></div>
+                  <div class="form-item"><label>支付 agentid</label><div><span class="input wide">1000008</span></div></div>
+                  <div class="form-item"><label>支付 secret</label><div><span class="input wide placeholder">已配置（留空保持不变）</span></div></div>
+                  <div class="form-item"><label>APIv2 密钥</label><div><span class="input wide placeholder">已配置（留空保持不变）</span></div></div>
+                  <div class="form-item"><label>PKCS12 证书</label><div><span class="input wide placeholder">已配置；重新上传会替换原证书</span></div></div>
+                  <div class="form-item"><label>证书密码</label><div><span class="input wide placeholder">已配置（留空保持不变）</span></div></div>
+                </div>
+              </section>
+            </div>
+            <div class="config-footnote"><b>平台 / 企业边界：</b>平台维护 SaaS 计费、短信、OCR、OSS、公众号 / 小程序第三方平台等公共能力；单个企业的企微客户联系、支付商户号、支付证书和活动预算不能被其它企业复用。真实回调地址、可信域名、IP 白名单和证书有效期需在部署时另行核验。</div>
+            <div class="page-actions" style="margin-top:13px"><span class="btn">保存配置</span><span class="btn warning">校验并上传证书</span></div>
+          </admin-page>
+        </div>
+        <footer class="screen-foot"><b>上线前验收</b><p>必须用公网 HTTPS 验证企微回调、欢迎语票据、external_userid → openid 转换和最小金额真实红包。未获得明确付款许可前，只验证到“加微、票据、配置缺失提示”，不发起真实转账。</p></footer>
+      </article>
+    </section>
+  </main>
+
+  <footer class="page-footer">
+    <b>FA-WSRS 溯源码全链路页面原型</b> · 示例企业、商家、门店、人员与单号均为演示数据。二维码仅为视觉示意，实际二维码内容由后端按「溯源码 + HMAC 签名」生成。<br>
+    本文件是静态交互线框 / 高保真稿，不连接生产接口，也不代表真实资金操作。
+  </footer>
+
+  <script>
+    const iconPaths = {
+      dashboard: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="4" rx="1"/><rect x="14" y="11" width="7" height="10" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
+      product: '<path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>',
+      sale: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+      qrcode: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v7M14 20h3M20 20h1"/>',
+      record: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/>',
+      wework: '<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9.7 9.7 0 0 1-3.4-.7L4 21l1.5-4.2A8.1 8.1 0 0 1 4 11.5a8.4 8.4 0 0 1 9-8.4 8.4 8.4 0 0 1 8 8.4z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/>',
+      org: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2"/><circle cx="17" cy="9" r="2"/><path d="M16 13h2a3 3 0 0 1 3 3v4"/>',
+      system: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/>'
+    };
+
+    function navIcon(name) {
+      return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconPaths[name] || iconPaths.record}</svg>`;
+    }
+
+    class AdminPage extends HTMLElement {
+      connectedCallback() {
+        if (this.dataset.rendered === "true") return;
+        const body = this.innerHTML;
+        const active = this.getAttribute("active") || "activity";
+        const crumb = this.getAttribute("crumb") || "企业后台";
+        const navigation = [
+          { label: "经营概览", items: [{ key: "dashboard", label: "经营看板", icon: "dashboard" }] },
+          { label: "商品与销售", items: [{ key: "product", label: "商品资料", icon: "product" }, { key: "sale", label: "销售上报", icon: "sale" }] },
+          { label: "一物一码", items: [{ key: "activity", label: "活动与发码", icon: "qrcode" }, { key: "records", label: "码与领取记录", icon: "record" }, { key: "wework", label: "企微与红包", icon: "wework" }] },
+          { label: "组织与系统", items: [{ key: "org", label: "商家 / 门店 / 账号", icon: "org" }, { key: "system", label: "系统设置", icon: "system" }] }
+        ];
+        const paths = { product: "/fawrs/product", activity: "/fawrs/qrcode", records: "/fawrs/qrcode/records", wework: "/fawrs/wework/config" };
+        const groups = navigation.map((group) => `
+          <div class="nav-group">${group.label}</div>
+          ${group.items.map((item) => `<div class="nav-item${item.key === active ? " active" : ""}">${navIcon(item.icon)}<span>${item.label}</span></div>`).join("")}
+        `).join("");
+        this.dataset.rendered = "true";
+        this.innerHTML = `
+          <div class="browser">
+            <div class="browser-bar">
+              <div class="browser-dots"><i></i><i></i><i></i></div>
+              <div class="browser-url">https://fawrs.example${paths[active] || "/"}</div>
+              <div class="browser-lock">HTTPS</div>
+            </div>
+            <div class="admin-shell">
+              <aside class="admin-side">
+                <div class="admin-logo"><span class="admin-logo-mark">F</span><span>FA-WSRS 管理端</span></div>
+                <div class="admin-tenant"><span>当前企业</span>步岚鞋业有限公司</div>
+                ${groups}
+              </aside>
+              <div class="admin-main">
+                <div class="admin-top"><span>${crumb}</span><div class="admin-user"><span>数据范围：全部商家</span><span class="avatar">管</span><span>企业管理员</span></div></div>
+                <div class="admin-body">${body}</div>
+              </div>
+            </div>
+          </div>`;
+      }
+    }
+
+    class PhoneShell extends HTMLElement {
+      connectedCallback() {
+        if (this.dataset.rendered === "true") return;
+        const body = this.innerHTML;
+        const tone = this.getAttribute("tone") || "staff";
+        const title = this.getAttribute("title") || "";
+        this.dataset.rendered = "true";
+        this.innerHTML = `
+          <div class="phone ${tone}">
+            <div class="phone-screen">
+              <div class="phone-status"><span>14:28</span><span class="status-icons">▮▮▮ 5G</span></div>
+              <div class="phone-nav"><span class="back">‹</span><b>${title}</b><span class="more">···</span></div>
+              <div class="phone-body">${body}</div>
+            </div>
+          </div>`;
+      }
+    }
+
+    customElements.define("admin-page", AdminPage);
+    customElements.define("phone-shell", PhoneShell);
+
+    function hashSeed(text) {
+      let hash = 2166136261;
+      for (let index = 0; index < text.length; index += 1) {
+        hash ^= text.charCodeAt(index);
+        hash = Math.imul(hash, 16777619);
+      }
+      return hash >>> 0;
+    }
+
+    function qrSvg(seedText) {
+      const size = 25;
+      let seed = hashSeed(seedText) || 123456789;
+      function random() {
+        seed ^= seed << 13;
+        seed ^= seed >>> 17;
+        seed ^= seed << 5;
+        return (seed >>> 0) / 4294967296;
+      }
+      function inFinder(x, y) {
+        return (x < 8 && y < 8) || (x > size - 9 && y < 8) || (x < 8 && y > size - 9);
+      }
+      let modules = "";
+      for (let y = 0; y < size; y += 1) {
+        for (let x = 0; x < size; x += 1) {
+          if (!inFinder(x, y) && random() > 0.54) modules += `M${x} ${y}h1v1h-1z`;
+        }
+      }
+      const finder = (x, y) => `
+        <rect x="${x}" y="${y}" width="7" height="7" fill="#17232d"/>
+        <rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/>
+        <rect x="${x + 2}" y="${y + 2}" width="3" height="3" fill="#17232d"/>`;
+      return `<svg viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges" role="img" aria-label="二维码示意图">
+        <rect width="${size}" height="${size}" fill="#fff"/>
+        <path d="${modules}" fill="#17232d"/>
+        ${finder(0, 0)}${finder(size - 7, 0)}${finder(0, size - 7)}
+      </svg>`;
+    }
+
+    document.querySelectorAll("[data-qr]").forEach((element) => {
+      element.innerHTML = qrSvg(element.dataset.qr);
+    });
+
+    const filterButtons = document.querySelectorAll("[data-filter]");
+    const cards = document.querySelectorAll(".screen-card");
+    const regions = document.querySelectorAll("[data-filter-region]");
+    const overview = document.getElementById("overview");
+
+    function applyFilter(filter) {
+      filterButtons.forEach((button) => {
+        const active = button.dataset.filter === filter;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+      });
+      cards.forEach((card) => {
+        card.hidden = filter !== "all" && card.dataset.role !== filter;
+      });
+      regions.forEach((region) => {
+        const hasVisible = Array.from(region.querySelectorAll(".screen-card")).some((card) => !card.hidden);
+        region.hidden = !hasVisible;
+      });
+      overview.hidden = filter !== "all";
+    }
+
+    filterButtons.forEach((button) => {
+      button.addEventListener("click", () => applyFilter(button.dataset.filter));
+    });
+
+    const notesButton = document.getElementById("toggleNotes");
+    notesButton.addEventListener("click", () => {
+      const hidden = document.body.classList.toggle("hide-notes");
+      notesButton.setAttribute("aria-pressed", String(!hidden));
+      notesButton.textContent = hidden ? "显示业务标注" : "隐藏业务标注";
+    });
+
+    window.addEventListener("beforeprint", () => applyFilter("all"));
+  </script>
+</body>
+</html>

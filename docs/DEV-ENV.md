@@ -222,7 +222,7 @@ curl http://localhost:8081/system/user/getInfo \
 ## 19. 活码域建模（M11-11.2，2026-10-08）
 
 - **V14 六表**（`V14__fawrs_qrcode.sql`，dev/test 已执行，均带 tenant_id 走租户拦截器）：`qrcode_activity`/`qrcode_batch`/`qrcode_unique_code`/`qrcode_scan_log`/`qrcode_claim_log`/`qrcode_secret`。
-- **关键设计**：① `unique_value`（=条码+顺序号）**全表 uk**——防伪锚点，跨租户同值导入直接冲突（PRD 明示，一物一码全局唯一）；`seq_num` 数值列供续排 max+1，`seq_len` 记录超位扩位后实际长度。② 状态机终版无「待上报」：`0 未上报`（上报前可重复扫码只记录）→`1 已上报`→`2 已领奖`；取消/作废/退货回滚 0。③ 防重领取不用 MySQL 5.7 生成列（引用自增列受限），改 `success_uk` **应用层防重键**：成功=唯一值、失败=F+随机串，uk 兜底「同码成功态仅一条」，失败可多条留痕。④ 活动规则落列：reward_rule JSON（fixed amountFen / random minFen~maxFen）+ per_user_limit + budget_limit/used_fen（发放原子累加）+ merchant_scope CSV（空=全部）+ trace_config JSON。
+- **关键设计**：① `unique_value` 全表 uk；V27 起改为 `SY+全局序号`，不再使用“条码+顺序号”，详见 §31。`seq_num` 保存全局序号，`seq_len` 保存展示位数。② 状态机终版无「待上报」：`0 未上报`（上报前可重复扫码只记录）→`1 已上报`→`2 已领奖`；取消/作废/退货回滚 0。③ 防重领取不用 MySQL 5.7 生成列（引用自增列受限），改 `success_uk` **应用层防重键**：成功=唯一值、失败=F+随机串，uk 兜底「同码成功态仅一条」，失败可多条留痕。④ 活动规则落列：reward_rule JSON（fixed amountFen / random minFen~maxFen）+ per_user_limit + budget_limit/used_fen（预算占用）+ merchant_scope CSV（空=全部）+ trace_config JSON。
 - **密钥**：`QrcodeSecretService`（ensure 幂等+uk(tenant_id) 并发兜底重读/secretOf/rotate version+1）；AES 复用 hutool 模式，加密密钥配置组 `fawrs.integration.qrcode.secret-key`（16 字节 dev 默认 `fawrs-qrc-devkey`，生产环境变量覆盖）；落库密文 255 位。
 - **测试**：`QrcodeSchemaIntegrationTest` 4 例——TenantHelper.dynamic 三表租户隔离、跨租户同值 uk 冲突、claim 成功 uk+失败多条、密钥生命周期（幂等/密文不含明文/轮换换值 version+1/B 不可见）；**全量回归 148 绿**（46+5+97）；OEM 种子重生成（V14 入序列）。
 
@@ -268,7 +268,7 @@ curl http://localhost:8081/system/user/getInfo \
 
 - **V18**（dev/test 已执行）：`tenant_wework_config`（uk tenant_id；provider mock/wework；secret/APIv3 AES 存储；contact_config_id/qr_url「联系我」）+ 菜单 9014 企微凭证（fawrs:wework:config；仅同步管理员角色——**子账号不可管租户级凭证**，PRD §18.10）。
 - **凭证服务**：`TenantWeworkConfigService`（仿 ErpConfigService：getByTenant=ignore 跨上下文、maskedView 密钥只回 has 布尔、save upsert 传空保持、ready 四要素判定、AES 复用 `fawrs.integration.qrcode.secret-key`）。
-- **发放路由**：`fawrs.qrcode.gateway`——`RedpackGateway` 契约 + `MockRedpackGateway`（MOCK 单号）+ `WeworkRedpackGateway`（企微红包契约骨架：gettoken/sendworkredpack/错误码映射注释，真实调用待 11.7，抛「契约先行」）+ `RedpackService`（ready→企微[降级 Mock 告警]，否则 Mock）。`doClaim` 接入路由：发放异常→RedpackSendException **整事务回滚**（码仍已上报/预算未扣）→ 控制器 catch→`recordSendFail` **独立事务**插失败 claim_log（补偿重试/对账数据源）。
+- **发放路由（V29 现状）**：`RedpackGateway` + `MockRedpackGateway` + 企业微信真实红包网关。只有显式 `provider=mock` 才模拟；`provider=wework` 配置不完整直接失败，不回退 Mock。发送结果未知时落 `UNKNOWN` 并按原商户单号查询，不换单重付。
 - **落地页真实引导**：wework ready 且 contact_qr_url 非空 → 展示「联系我」二维码+「长按二维码领取现金奖励」（LandingModel.contactQrUrl），否则 Mock 按钮。
 - **并发防重**：两线程同码同 uid 领取 → 原子翻码（WHERE status='1'）唯一胜者 + claim_log 成功 uk 双兜底；断言 成功仅 1 单/码只翻一次/预算只扣一份。
 - **管理 API**：`GET/PUT /fawrs/wework-config`；前端 `views/fawrs/wework/config.vue`（路由 component `fawrs/wework/config`）。
@@ -277,27 +277,27 @@ curl http://localhost:8081/system/user/getInfo \
 
 ## 24. 真实凭证切换（M11-11.7，2026-10-08）
 
-- **契约文档**：《WECHAT-COM-MAPPING.md》——四接口映射（加企微回调/绑定三方案[state 首选]/消息推送[欢迎语+token 缓存]/红包发放[企业红包首选 mch_billno 幂等+商家转账备选]）+ 7 项待真实账号确认清单；CREDENTIALS.md 增补 §6（租户级 vs 平台级区别：企业出资/私域归企业）。
-- **通道核查租户级**：`GET /fawrs/platform/integration/check?tenantId=X` 追加 `tenant-wework[X]` 项（mock→OK 降级说明 / 四要素不全→501 / 齐全→OK 契约先行）；ServiceException(message, 501) 映射 501 状态。
-- **三步演练留证**（8081 实测，见下 §25 冒烟记录）：留空→Mock OK；假 wework→OK 契约先行+降级 Mock 发放（WARN 日志）；真链路待凭证。
+- **契约文档**：《WECHAT-COM-MAPPING.md》——当前实现以 V29 的临时联系我 `state`、欢迎语签名票据、`re_openid` 转换、`sendworkwxredpack/queryworkwxredpack` 和原商户单状态机为准；早期备选方案与待确认清单已由该文档 v2.0 替换。CREDENTIALS.md §6 区分租户级与平台级材料（企业出资/客户资产归企业）。
+- **通道核查租户级**：`GET /fawrs/platform/integration/check?tenantId=X` 追加 `tenant-wework[X]` 项（mock→显式模拟 / 材料不全→501 缺项 / 齐全→可进入真实链路）；ServiceException(message, 501) 映射 501 状态。
+- **历史演练说明**：早期版本曾允许假 wework 自动降级 Mock，该行为已删除；当前配置不全必须显式报错，不能显示模拟成功。
 - **测试**：IntegrationCheckIntegrationTest.tenantWeworkCheck（try/finally 清配置）；**全量回归 173 绿**（business 50+demo-erp 5+admin 118）。
 - **M11 验收达成**：导入生成码→QR 下载→店员扫码报销售→码翻已上报→顾客 H5 溯源→加企微（Mock）→收链接→领取成功翻已领奖；防重（原子翻码+成功 uk+限领）/防伪（HMAC sign+统一文案）/回滚（退货作废即滚）全过；子账号范围隔离正确（11.1）；组织重构后全量回归绿。
 
 ## 25. 企微真实链路（M11-11.8，2026-10-08）
 
-- **V19 迁移**：`tenant_wework_config` 补 `agent_id`/`callback_token`/`callback_aes_key_enc`；msgReady 五要素（corpid+secret+agentid+回调Token+回调AESKey）管消息链路（落地页引导/OAuth/回调），ready 四要素（corpid+secret+商户号+APIv3）管红包发放路由，双 ready 分级。
-- **新端点**（均已加 security.excludes）：`GET/POST /fawrs/qrcode/wework/callback?tenantId=X`（企微回调：GET=URL 验证 echostr 解密原样返回，POST=add_external_contact→欢迎语，异常也答 success 防重推）；`GET /fawrs/qrcode/wework/oauth?code=&state=`（OAuth 回跳：state=c.s→getuserinfo→自动绑定→领奖页）。回调 URL 按 ?tenantId 路由租户——**每企业在自己企微后台登记自己的回调 URL**。
+- **V19 迁移与 V29 修正**：V19 增加 `agent_id/callback_token/callback_aes_key_enc`；V29 再增加支付应用、APIv2 密钥和加密 PKCS12 证书。消息就绪与红包就绪分别判断，真实红包不再使用 APIv3 密钥作为签名材料。
+- **回调端点**：`GET/POST /fawrs/qrcode/wework/callback?tenantId=X`；GET 做 URL 验证，POST 解密并处理 `add_external_contact`，异常也答 success 防重推。旧 `/wework/oauth` 仅保留兼容提示，不再自动绑定。回调 URL 按 `tenantId` 路由，**每企业在自己企微后台登记自己的回调 URL**。
 - **WeworkApiClient**：accessToken Redis 缓存（`global:fawrs:wework:access_token:{tenantId}` TTL 7000s，42001/40014 强制重取重试一次）；apiBase 配置 `fawrs.integration.qrcode.wework-api-base`（默认官方，application-test.yml 指向 127.0.0.1:18099 桩）。
-- **绑定方案落地**：不依赖「联系我」state/unionid——领奖页 OAuth 首访即自动绑定 external_userid↔码（扫过码+企微内打开即成立）；「联系我」二维码固定无法带码，欢迎语只发引导文案（请用企微扫一扫再扫商品码）。
-- **红包通道**：`WeworkRedpackGateway` 仍抛「契约先行」，`RedpackService` 捕获降级 Mock+WARN；真实 sendworkredpack 待商户号材料（mapping §4 契约已备）。
+- **当前绑定方案**：每个码创建临时「联系我」意图，随机 `state` 只存 SHA-256；加微回调校验 state 后绑定 `external_userid ↔ intent/code`，再用一次性 `welcome_code` 推送短期签名票据。直接访问 `claim?c&s&uid` 或伪造 OAuth 回跳不能获得真实领取资格。
+- **红包通道**：V29 已实现 `sendworkwxredpack` 发送与 `queryworkwxredpack` 查询；历史“契约先行/自动降级 Mock”说明不再适用。
 - **部署需用户提供**：HTTPS 域名+测试服务器；企微后台登记回调（Token/EncodingAESKey 自填后配入「企微凭证」页）；可信域名=claim-base-url 域；商户号材料（红包切真）。
 - **测试**：WeworkCryptoTest 3 例 + WeworkLinkIntegrationTest 4 例（桩 18099）；**全量回归 178 绿**（business 53+demo-erp 5+admin 120）；admin 前端 `pnpm build:dev` 通过。
 
-### 25.1 8081 冒烟实录（2026-10-08 21:40）
+### 25.1 8081 历史冒烟实录（2026-10-08；旧 OAuth 方案，V29 起以 §32 为准）
 
 - 凭证校验：42 位回调 AESKey 保存被拒（「必须为 43 位」防呆）；43 位保存成功，脱敏视图 msgReady/ready 双 true。
 - 回调 URL 验证：openssl 手工构造加密 echostr → GET `/fawrs/qrcode/wework/callback?tenantId=100001` 原样返回明文；错签名 → 500「回调签名校验失败」。
-- OAuth 拼装：企微 UA 落地页出「点击领取奖励」+溯源；claim 无 uid → authorize URL（appid=corpid/agentid=1000005/scope=snsapi_privateinfo/state=c.s/redirect_uri=/wework/oauth）全对；微信 UA →「联系我」二维码。
+- 历史 OAuth 拼装曾验证 authorize URL；当前已取消 OAuth 自动绑定，不能再把该记录当作现行领奖流程验收。微信 UA 落地页仍展示「联系我」二维码。
 - Mock 回归：切回 mock 通道 → 上报 0004 → mock-add 绑定 wmock uid → claim/do 领取成功（1.00 元）→ 码翻已领奖 → 重复领取出「该奖励已于…领取，谨防假冒」→ claim_log mock/成功/100 分。
 
 ## 26. 小程序代发真实链路（M12，2026-10-08）
@@ -372,3 +372,39 @@ reset：csa 建商家成功 → 平台 POST /fawrs/platform/demo/reset → 商�
 - 定向验证：`mvn -P dev test -DskipTests=false -pl ruoyi-admin -am -Dtest='PlatformApiIntegrationTest#openTenant,SubUserIntegrationTest#merchantScope+autoGrantOnMerchantCreate+crudRoundTrip' -Dsurefire.failIfNoSpecifiedTests=false`。
 - V24 迁移使用派生列 `m.mid`，角色 ID 从现有 924 号段最大值续号；全量回归 189 绿，OEM 空库生成及迁移重跑验证通过。
 - 后续交互调整仅修改账号拼接与新增校验，不改变 V25 字段结构；老商家及既有短编号继续可用。
+
+## 30. 商品 Excel 新增导入（2026-11-22）
+
+- **V26 迁移**：已应用于本地 `fawrs/fawrs_test`；`product` 增加 `subcategory/series/wave`，`brand` 归一为非空，商品唯一键改为 `(tenant_id, brand, code)`。生产升级先执行 `server/script/sql/fawrs/V26__fawrs_product_excel_import.sql`，再替换后端和 Admin 产物。
+- **固定模板**：品牌、货号、品名、颜色、尺码、条码、吊牌价、大类、小类、年份、季节、系列、波段、面料共 14 列；前六列必填。条码按独立文本值保存，不解析、不生成，也不以货号+颜色+尺码推断。
+- **接口**：`GET /fawrs/product/import/template` 下载模板，`POST /fawrs/product/import` 上传 Excel；沿用 `fawrs:product:list` 页面权限。Admin 商品页提供“下载模板/新增导入”和行号错误结果弹窗。
+- **仅新增**：已存在的企业+品牌+货号商品整批拒绝，不覆盖资料，也不追加 SKU/条码；已有商品通过后台编辑维护。商品下可有多 SKU，同 SKU 可有多条码，首条码为主条码。
+- **事务与统计**：按 SKU 独立事务，单组失败不影响其他合法组；完全重复行计跳过，跨 SKU 重码及同商品资料不一致在写库前拒绝。返回 `total/success/failure/skipped/errors`，满足 `total = success + failure + skipped`。
+- **定向测试**：`cd server && mvn -P dev -pl ruoyi-admin -am test -DskipTests=false -Dtest=ProductImportIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false`，17 项覆盖模板、必填/长度/价格、真实行号、多商品多 SKU 多条码、分组回滚、重复行、企业隔离和权限。
+- **全量回归**：`cd server && mvn -P dev test -DskipTests=false` 共 206 项通过（business 53 + demo-erp 5 + admin 148）；Admin、H5、微信小程序生产构建通过。
+- **OEM**：`deploy/gen-oem-seed.sh` 已重新生成包含 V26 的 `fawrs-oem-seed.sql`，生成物不可手改。
+
+## 31. 溯源码 SKU 发码与单列标签打印（2026-12-06）
+
+- **V27 迁移**：新增 `qrcode_trace_sequence`、`qrcode_batch_item`、`qrcode_print_template`；`qrcode_unique_code` 增加 `product_id/sku_id/batch_item_id`，`qrcode_batch` 增加 `generate_mode/total_quantity`。本地测试库已验证；存量 RDS 发布前先备份，并按 `docs/DEPLOY.md` §7 的 V27→V28→V29 顺序执行。
+- **全局发号**：溯源码格式为 `SY + 全局序号`，由数据库单行序列原子分配，跨企业/活动/批次唯一；厂家条码只用于识别 SKU。新码保存商品、SKU、批次明细和打印快照，历史无 SKU 码继续兼容查询与旧上报。
+- **发码接口**：`GET /fawrs/qrcode/sku/options` 搜索当前企业 SKU；`POST /fawrs/qrcode/batch/generate` 接收 `activityId/batchName/items[{skuId,quantity,seqLen}]`。单 SKU 最多 100000、单次合计最多 200000；旧 Excel 导入仍可用，但条码必须匹配已导入 SKU。
+- **扫码上报契约**：门店扫溯源码后由后端直接返回 `skuId/sku/qrcode.traceCode`；提交明细优先使用 `skuId + traceCodes`，`uniqueValues` 仅为兼容别名。新码逐枚校验 SKU，不再走 ERP/OCR 兜底；活动商家范围在上报时校验。
+- **标签打印**：模板 CRUD 位于 `/fawrs/qrcode/print-template`，打印页为 `GET /fawrs/qrcode/batch/{batchId}/print.html`。只支持单列纸，默认 40×30mm，宽高 15~100mm；QR Base64 内嵌，支持模板/SKU/起止序号筛选，单次最多 2000 枚。
+- **Admin**：活动行新增“发码”，顶部新增“打印模板”，批次行新增“打印标签”；发码弹窗支持 SKU 搜索、清单数量/序号位数和总量校验。打印 HTML 经鉴权 request 获取后写入新窗口，避免把 token 放进 URL。
+- **阶段一验证**：`Qrcode*Test + ProductImportIntegrationTest + Sale*Test` 定向通过；Admin、H5、微信小程序生产构建成功，H5 资源前缀为 `/h5/`。最终全量测试、App 类型检查和 V29 验证记录见 §32，不以本阶段记录代替最终验收。
+- **OEM**：阶段一曾从 V1–V27 生成种子；最终空库种子必须包含 V28/V29，以 §32 的重新生成结果为准，不得手工编辑生成物。
+
+## 32. 记录对账、企微红包与全链路收尾（2026-12-06）
+
+- **V28**：补充上报单号、创建时间、扫码场景/结果、领取时间/状态索引；新增导出权限 `901302=fawrs:qrcode:export`，并同步套餐、存量 `admin/ops` 角色和新企业默认 `ops` 角色。
+- **V29**：新增 `qrcode_add_intent`、`qrcode_payment_order`；`qrcode_unique_code` 增加 `claim_inflight_no/claim_bind_id`，`qrcode_wework_bind` 增加意图、用户哈希和加密 openid，`tenant_wework_config` 增加支付应用、APIv2 密钥、加密 PKCS12 证书及密码。
+- **记录与导出**：Admin 提供码、扫码、领取/发放记录页签和码详情时间线；分页、详情、导出复用商家/门店数据范围。支付单支持按原 `mch_billno` 主动同步和对账导出，不提供换单号重付。
+- **资金状态**：`PROCESSING/UNKNOWN` 占用预算和码锁；定时任务按 1/2/5/10/30/60 分钟退避查询原单。只有明确 `FAILED` 释放，`SUCCESS` 才将码置为已领奖。
+- **顾客页**：优先使用批次 SKU 商品快照，历史码回退 SKU/厂家条码；展示系统溯源码、厂家商品条码、SKU、吊牌价及可选商家/门店/上报时间。退货清空当前上报关系后，从最近销售码关联显示历史上报门店/时间；处理中/未知支付单只显示处理中提示。
+- **演示重置修复**：`fawrs-demo-seed.sql` 曾漏掉 `1013/901301/901302`，重置后 csa/csb 无法新增角色、发码和导出。已为两个企业管理员补齐，并在 `DemoModeIntegrationTest.resetMode` 断言重置后 6 条授权存在。
+- **后端全量验证**：`mvn -P dev -pl ruoyi-admin -am test -DskipTests=false` 最终 BUILD SUCCESS；business 54、demo-erp 5、admin 209，合计 **268 项，0 失败、0 错误、0 跳过**。首次全量曾暴露上述演示重置权限回归，修复后重跑通过。
+- **前端验证**：Node `v22.22.2` 下 `admin/npm run build:prod`、`app/npm run type-check`、`app/npm run build:h5`、`app/npm run build:mp-weixin` 均退出码 0；H5 入口资源为 `/h5/assets/...`，微信产物包含 `dist/build/mp-weixin/app.json`。
+- **后端产物**：`mvn -P prod -pl ruoyi-admin -am package -DskipTests` 成功，生成 `server/ruoyi-admin/target/ruoyi-admin.jar`（约 137 MB）；编译目标为 release 17。
+- **OEM**：`deploy/gen-oem-seed.sh` 从框架 SQL 连续执行 V1–V29、`oem_clean.sql` 后重新导出 `fawrs-oem-seed.sql`。已确认包含 `qrcode_batch_item/qrcode_print_template/qrcode_add_intent/qrcode_payment_order`、`claim_inflight_no/pay_cert_enc` 和 `901301/901302`；未手工编辑生成物。
+- **未替代的人工验收**：真实企微 callback/客户联系/欢迎语、可信域名与真实证书仍需在部署环境验证；真实红包及原单查询必须取得负责人明确许可后用最小金额执行，不在自动化测试中转账。

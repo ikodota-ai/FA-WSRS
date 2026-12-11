@@ -3,6 +3,7 @@ package org.dromara.fawrs;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.tenant.helper.TenantHelper;
 import org.dromara.fawrs.qrcode.domain.QrcodeActivity;
 import org.dromara.fawrs.qrcode.domain.QrcodeClaimLog;
@@ -40,6 +41,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -236,10 +238,9 @@ class QrcodeRedpackIntegrationTest {
             configService.corpSecretOf(configMapper.selectOne(new LambdaQueryWrapper<TenantWeworkConfig>()
                 .eq(TenantWeworkConfig::getTenantId, TENANT_A))), "传空保持原密钥"));
 
-        // 路由：wework 齐全但契约先行 → 降级 Mock（channel=mock）
-        RedpackService.SendResult result = redpackService.send(TENANT_A, "wmockabcdef", 100, "测试活动");
-        assertEquals("mock", result.channel(), "契约先行降级 Mock");
-        assertTrue(result.orderNo().startsWith("MOCK"));
+        ServiceException error = assertThrows(ServiceException.class,
+            () -> redpackService.send(TENANT_A, "wmockabcdef", 100, "测试活动"));
+        assertTrue(error.getMessage().contains("企微红包配置不完整"), "wework 缺支付材料必须直接拒绝");
     }
 
     @Test

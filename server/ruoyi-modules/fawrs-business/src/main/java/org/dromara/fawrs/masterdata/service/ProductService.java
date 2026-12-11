@@ -78,23 +78,26 @@ public class ProductService {
         product.setCode(body.getCode());
         product.setName(body.getName());
         product.setCategory(body.getCategory());
-        product.setBrand(body.getBrand());
+        product.setSubcategory(body.getSubcategory());
+        product.setBrand(StringUtils.trimToEmpty(body.getBrand()));
         product.setYear(body.getYear());
         product.setSeason(body.getSeason());
+        product.setSeries(body.getSeries());
+        product.setWave(body.getWave());
         product.setGender(body.getGender());
         product.setFabric(body.getFabric());
         product.setSupplier(body.getSupplier());
         product.setRetailPrice(retailPrice);
         product.setRemark(body.getRemark());
         if (product.getId() == null) {
-            checkCodeUnique(product.getCode(), null);
+            checkCodeUnique(product.getCode(), product.getBrand(), null);
             product.setTenantId(tenantId);
             product.setSource(source);
             product.setStatus("0");
             product.setCreateTime(LocalDateTime.now());
             productMapper.insert(product);
         } else {
-            checkCodeUnique(product.getCode(), product.getId());
+            checkCodeUnique(product.getCode(), product.getBrand(), product.getId());
             product.setUpdateTime(LocalDateTime.now());
             productMapper.updateById(product);
             // 全量删除旧 SKU 与条码（单据明细存快照，不受影响）
@@ -165,12 +168,32 @@ public class ProductService {
 
     /** 条码 → SKU + 商品（报销售命中） */
     public Map<String, Object> findByBarcode(String barcode) {
+        if (StringUtils.isBlank(barcode)) {
+            return null;
+        }
         SkuBarcode bc = skuBarcodeMapper.selectOne(new LambdaQueryWrapper<SkuBarcode>()
             .eq(SkuBarcode::getBarcode, StringUtils.trim(barcode)));
         if (bc == null) {
             return null;
         }
-        ProductSku sku = productSkuMapper.selectById(bc.getSkuId());
+        return findBySkuId(bc.getSkuId(), bc.getBarcode());
+    }
+
+    /** SKU → SKU + 商品 + 主识别码（溯源码上报的权威商品依据） */
+    public Map<String, Object> findBySkuId(Long skuId) {
+        if (skuId == null) {
+            return null;
+        }
+        SkuBarcode primary = skuBarcodeMapper.selectOne(new LambdaQueryWrapper<SkuBarcode>()
+            .eq(SkuBarcode::getSkuId, skuId)
+            .orderByDesc(SkuBarcode::getIsPrimary)
+            .orderByAsc(SkuBarcode::getId)
+            .last("limit 1"));
+        return findBySkuId(skuId, primary == null ? null : primary.getBarcode());
+    }
+
+    private Map<String, Object> findBySkuId(Long skuId, String barcode) {
+        ProductSku sku = productSkuMapper.selectById(skuId);
         if (sku == null || !"0".equals(sku.getStatus())) {
             return null;
         }
@@ -181,7 +204,7 @@ public class ProductService {
         Map<String, Object> result = new HashMap<>();
         result.put("sku", sku);
         result.put("product", product);
-        result.put("barcode", bc.getBarcode());
+        result.put("barcode", barcode);
         return result;
     }
 
@@ -275,12 +298,13 @@ public class ProductService {
         return product;
     }
 
-    private void checkCodeUnique(String code, Long excludeId) {
+    private void checkCodeUnique(String code, String brand, Long excludeId) {
         Long count = productMapper.selectCount(new LambdaQueryWrapper<Product>()
             .eq(Product::getCode, code)
+            .eq(Product::getBrand, StringUtils.trimToEmpty(brand))
             .ne(excludeId != null, Product::getId, excludeId));
         if (count > 0) {
-            throw new ServiceException("货号已存在：" + code);
+            throw new ServiceException("该品牌下货号已存在：" + code);
         }
     }
 }

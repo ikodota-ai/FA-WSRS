@@ -91,7 +91,7 @@ public class SaleService {
         // 1.5) 欠费拦截（默认只提醒不中断；开关打开且低于 -欠费额度 时暂停上报）
         billingParamService.assertSubmittable(user.getTenantId());
 
-        // 2) 同条码合并
+        // 2) 同 SKU/条码合并
         List<SaleSubmitBody.ItemInput> merged = SaleAssembler.mergeItems(body.getItems());
 
         // 3) 解析条码 → SKU + 商品（快照来源）
@@ -100,14 +100,16 @@ public class SaleService {
         int totalQty = 0;
         BigDecimal totalAmount = BigDecimal.ZERO;
         for (SaleSubmitBody.ItemInput item : merged) {
-            Map<String, Object> hit = productService.findByBarcode(item.getBarcode());
-            if (hit == null) {
+            Map<String, Object> hit = item.getSkuId() != null
+                ? productService.findBySkuId(item.getSkuId())
+                : productService.findByBarcode(item.getBarcode());
+            if (hit == null && item.getSkuId() == null) {
                 // 未知条码兜底：① 已对接 ERP → 商品查询建档；② OCR 草稿字段建档（PRD 4.2）
                 hit = tryCreateFromErpOrDraft(user.getTenantId(), item);
-                if (hit == null) {
-                    missing.add(item.getBarcode());
-                    continue;
-                }
+            }
+            if (hit == null) {
+                missing.add(item.getSkuId() != null ? "SKU:" + item.getSkuId() : item.getBarcode());
+                continue;
             }
             Product product = (Product) hit.get("product");
             ProductSku sku = (ProductSku) hit.get("sku");

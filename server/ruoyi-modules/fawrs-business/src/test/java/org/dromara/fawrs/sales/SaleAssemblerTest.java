@@ -68,4 +68,23 @@ class SaleAssemblerTest {
         assertThrows(ServiceException.class, () -> SaleAssembler.mergeItems(new ArrayList<>()));
         assertThrows(ServiceException.class, () -> SaleAssembler.mergeItems(null));
     }
+
+    @Test
+    @DisplayName("有 SKU 时允许无条码，并按 SKU 合并、保留溯源码")
+    void mergesBySkuAndKeepsTraceCodes() {
+        SaleSubmitBody.ItemInput first = item(null, 1);
+        first.setSkuId(900001L);
+        first.setTraceCodes(List.of("SY0001"));
+        SaleSubmitBody.ItemInput second = item("690000000001", 1);
+        second.setSkuId(900001L);
+        second.setTraceCodes(List.of("SY0002"));
+
+        List<SaleSubmitBody.ItemInput> merged = SaleAssembler.mergeItems(List.of(first, second));
+
+        assertEquals(1, merged.size());
+        assertEquals(2, merged.get(0).getQty());
+        assertEquals(900001L, merged.get(0).getSkuId());
+        assertEquals("690000000001", merged.get(0).getBarcode());
+        assertEquals(List.of("SY0001", "SY0002"), merged.get(0).getTraceCodes());
+    }
 }

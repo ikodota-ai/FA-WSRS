@@ -128,10 +128,14 @@ public class IntegrationProperties {
     public static class Qrcode {
         /** 企业活码 HMAC 密钥的 AES 加密密钥（16 字节；生产用环境变量覆盖） */
         private String secretKey = "fawrs-qrc-devkey";
+        /** 单个现金红包最低金额（分，默认 100=1 元） */
+        private Integer minRedpackFen = 100;
         /** 领奖落地 H5 基础地址（QR 内容=baseUrl?c=唯一值&s=防伪sign；生产指向企业 H5 域名） */
         private String claimBaseUrl = "http://127.0.0.1:8081/fawrs/qrcode/r";
         /** 企微 API 基础地址（仅联调/演练覆盖指向本地桩；生产留空用官方） */
         private String weworkApiBase = "https://qyapi.weixin.qq.com";
+        /** 微信支付 API 基础地址（仅联调/演练覆盖指向本地 HTTP 桩；生产必须为官方 HTTPS） */
+        private String payApiBase = "https://api.mch.weixin.qq.com";
     }
 
     @Data

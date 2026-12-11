@@ -12,9 +12,12 @@ export function scanContent(content: string): Promise<BarcodeResolve> {
 }
 
 export interface SubmitItem {
-  barcode: string;
+  barcode?: string;
+  skuId?: number;
   qty: number;
-  /** 活码唯一值列表（一物一码；数量须=qty） */
+  /** 溯源码列表（一物一码；数量须=qty） */
+  traceCodes?: string[];
+  /** 旧版客户端兼容字段，与 traceCodes 保持一致 */
   uniqueValues?: string[];
   /** OCR 草稿字段（条码未建档时兜底建档） */
   productCode?: string;

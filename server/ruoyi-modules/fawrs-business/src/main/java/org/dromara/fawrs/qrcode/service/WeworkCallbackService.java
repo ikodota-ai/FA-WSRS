@@ -4,6 +4,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.StringUtils;
+import org.dromara.fawrs.qrcode.domain.QrcodeClaimTicket;
+import org.dromara.fawrs.qrcode.domain.QrcodeWeworkBind;
 import org.dromara.fawrs.qrcode.domain.TenantWeworkConfig;
 import org.dromara.fawrs.wechatopen.service.WXBizMsgCrypt;
 import org.springframework.stereotype.Service;
@@ -24,12 +26,13 @@ import java.io.StringReader;
 @RequiredArgsConstructor
 public class WeworkCallbackService {
 
-    /** 欢迎语文案（合规：无诱导分享表述，PRD §18.11） */
-    public static final String WELCOME_TEXT =
-        "感谢添加！请使用企业微信「扫一扫」再次扫描商品包装上的二维码，验证正品并领取现金奖励。";
+    private static final String WELCOME_TEXT = "感谢添加企业微信。请点击下方链接完成正品核验并领取现金奖励：\n"
+        + "%s\n链接仅用于本次奖励领取，请勿转发给他人。";
 
     private final TenantWeworkConfigService configService;
     private final WeworkApiClient apiClient;
+    private final QrcodeContactWayService contactWayService;
+    private final QrcodeClaimTicketService claimTicketService;
 
     /**
      * GET URL 有效性验证：解密 echostr 原样返回明文
@@ -58,17 +61,41 @@ public class WeworkCallbackService {
         String externalUserid = xmlValue(plain, "ExternalUserID");
         String welcomeCode = xmlValue(plain, "WelcomeCode");
         String state = xmlValue(plain, "State");
-        log.info("[企微回调] 新增外部联系人 tenant={} uid={} state={}", tenantId, externalUserid, state);
+        log.info("[企微回调] 新增外部联系人 tenant={} uid={}", tenantId, mask(externalUserid));
+        if (StringUtils.isBlank(state)) {
+            log.warn("[企微回调] state 为空，拒绝绑定 tenant={} uid={}", tenantId, mask(externalUserid));
+            return;
+        }
+        QrcodeContactWayService.BindOutcome outcome = contactWayService.bindByState(tenantId, state, externalUserid);
+        if (outcome == null) {
+            log.warn("[企微回调] state 无效、过期或不属于当前企业 tenant={}", tenantId);
+            return;
+        }
+        if (!outcome.newlyBound()) {
+            log.info("[企微回调] 重复事件已处理，跳过欢迎语 tenant={} bindId={}", tenantId,
+                outcome.bind() == null ? null : outcome.bind().getId());
+            return;
+        }
         if (StringUtils.isBlank(welcomeCode)) {
-            log.warn("[企微回调] 无 welcome_code，跳过欢迎语 tenant={} uid={}", tenantId, externalUserid);
+            log.warn("[企微回调] 无 welcome_code，绑定已完成但跳过欢迎语 tenant={} bindId={}",
+                tenantId, outcome.bind().getId());
             return;
         }
         try {
-            apiClient.sendWelcomeText(config, welcomeCode, WELCOME_TEXT);
+            QrcodeWeworkBind bind = outcome.bind();
+            QrcodeClaimTicket ticket = claimTicketService.issue(bind.getId(), bind.getCodeId());
+            String ticketUrl = claimTicketService.ticketUrl(ticket.token());
+            apiClient.sendWelcomeText(config, welcomeCode, String.format(WELCOME_TEXT, ticketUrl));
         } catch (Exception e) {
-            // 欢迎语失败不阻塞回调应答（企微只认 success；失败记日志事后补偿）
             log.warn("[企微回调] 欢迎语发送失败 tenant={} uid={} err={}", tenantId, externalUserid, e.getMessage());
         }
+    }
+
+    private String mask(String value) {
+        if (StringUtils.isBlank(value) || value.length() <= 6) {
+            return "***";
+        }
+        return value.substring(0, 3) + "***" + value.substring(value.length() - 3);
     }
 
     private TenantWeworkConfig requireMsgReady(String tenantId) {

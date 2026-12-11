@@ -57,13 +57,12 @@ public class QrcodeLandingController {
     @GetMapping(value = "/claim", produces = "text/html;charset=UTF-8")
     public String claim(@RequestParam(required = false) String c, @RequestParam(required = false) String s,
                         @RequestParam(required = false) String uid, HttpServletRequest request) {
-        if (uid == null || uid.isBlank()) {
-            String oauthUrl = landingService.oauthEntry(c, s);
-            if (oauthUrl != null) {
-                return redirectPage(oauthUrl);
-            }
-        }
         return page(landingService.claimPage(c, s, uid, request.getRemoteAddr(), request.getHeader("User-Agent")));
+    }
+
+    @GetMapping(value = "/claim/ticket", produces = "text/html;charset=UTF-8")
+    public String claimTicket(@RequestParam(required = false) String token, HttpServletRequest request) {
+        return page(landingService.ticketPage(token, request.getRemoteAddr(), request.getHeader("User-Agent")));
     }
 
     /**
@@ -82,9 +81,11 @@ public class QrcodeLandingController {
      */
     @PostMapping(value = "/claim/do", produces = "text/html;charset=UTF-8")
     public String doClaim(@RequestParam(required = false) String c, @RequestParam(required = false) String s,
-                          @RequestParam(required = false) String uid, HttpServletRequest request) {
+                          @RequestParam(required = false) String uid,
+                          @RequestParam(required = false) String token, HttpServletRequest request) {
         try {
-            return page(landingService.doClaim(c, s, uid, request.getRemoteAddr(), request.getHeader("User-Agent")));
+            return page(landingService.doClaim(c, s, uid, token, request.getRemoteAddr(),
+                request.getHeader("User-Agent")));
         } catch (QrcodeLandingService.RedpackSendException e) {
             landingService.recordSendFail(c, uid, e.getMessage());
             return page(LandingModel.of("error", "红包发放失败，请稍后再试", null, List.of(),
@@ -92,26 +93,6 @@ public class QrcodeLandingController {
         } catch (Exception e) {
             return page(LandingModel.of("error", "系统繁忙，请稍后再试", null, List.of(), LandingModel.Brand.fallback()));
         }
-    }
-
-    /**
-     * OAuth 跳转页（meta refresh + JS 双保险，企微内置浏览器自动跳转）
-     */
-    private String redirectPage(String url) {
-        StringBuilder html = new StringBuilder();
-        html.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">")
-            .append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
-            .append("<meta http-equiv=\"refresh\" content=\"0;url=").append(escape(url)).append("\">")
-            .append("<title>\u8df3\u8f6c\u4f01\u4e1a\u5fae\u4fe1\u6388\u6743</title></head>")
-            .append("<body style=\"font-family:sans-serif;text-align:center;padding-top:80px\">")
-            .append("<p style=\"color:#666\">\u6b63\u5728\u8df3\u8f6c\u4f01\u4e1a\u5fae\u4fe1\u6388\u6743\u2026</p>")
-            .append("<script>location.replace(").append(toJsString(url)).append(");</script></body></html>");
-        return html.toString();
-    }
-
-    private String toJsString(String text) {
-        String escaped = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("</", "<\\/");
-        return "\"" + escaped + "\"";
     }
 
     /**

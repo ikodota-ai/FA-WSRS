@@ -15,6 +15,7 @@ import org.dromara.fawrs.qrcode.mapper.QrcodeScanLogMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeWeworkBindMapper;
 import org.dromara.fawrs.qrcode.service.QrcodeSignService;
+import org.dromara.fawrs.qrcode.service.QrcodeLandingService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.jdbc.SqlConfig;
@@ -36,7 +38,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -79,6 +83,10 @@ class QrcodeClaimIntegrationTest {
     private QrcodeWeworkBindMapper weworkBindMapper;
     @Autowired
     private QrcodeSignService signService;
+    @Autowired
+    private QrcodeLandingService landingService;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     // ---------- 基础工具 ----------
 
@@ -209,7 +217,13 @@ class QrcodeClaimIntegrationTest {
         assertTrue(landing.contains("所属商家：测试商家A1"), landing);
         assertTrue(landing.contains("销售门店：测试门店A1"), landing);
         assertTrue(landing.contains("销售登记时间："), landing);
-        assertTrue(landing.contains("防伪唯一码：" + BARCODE1 + "0001"), landing);
+        assertTrue(landing.contains("系统溯源码：" + BARCODE1 + "0001"), landing);
+        assertTrue(landing.contains("货号：KX001"), landing);
+        assertTrue(landing.contains("品名：测试运动鞋"), landing);
+        assertTrue(landing.contains("颜色：黑色"), landing);
+        assertTrue(landing.contains("尺码：40码"), landing);
+        assertTrue(landing.contains("厂家商品条码：" + BARCODE1), landing);
+        assertTrue(landing.contains("吊牌价：199.00 元"), landing);
         assertTrue(landing.contains("本码首次查询"), landing);
         assertTrue(landing.contains("/fawrs/qrcode/wework/mock-add"), landing);
 
@@ -259,6 +273,27 @@ class QrcodeClaimIntegrationTest {
     }
 
     @Test
+    @DisplayName("关闭领奖：已上报码也只展示溯源，不出现加微或领取动作")
+    void claimDisabledShowsTraceOnly() throws Exception {
+        seedActivity();
+        jdbcTemplate.update("update qrcode_activity set claim_enabled = '0', reward_rule = null where id = ?",
+            ACTIVITY_ID);
+        seedCode("SY0001", QrcodeUniqueCode.STATUS_REPORTED);
+
+        String html = htmlGet("/fawrs/qrcode/r?c=SY0001&s=" + signOf("SY0001"));
+
+        assertTrue(html.contains("本码首次查询"));
+        assertFalse(html.contains("/mock-add"));
+        assertFalse(html.contains("添加企业微信领取现金奖励"));
+        assertFalse(html.contains("立即领取"));
+        assertThrows(IllegalArgumentException.class,
+            () -> landingService.mockBind("SY0001", signOf("SY0001")));
+        assertEquals(0, jdbcTemplate.queryForObject("select count(*) from qrcode_add_intent", Integer.class));
+        assertEquals(0, jdbcTemplate.queryForObject("select count(*) from qrcode_wework_bind", Integer.class));
+        assertEquals(0, jdbcTemplate.queryForObject("select count(*) from qrcode_payment_order", Integer.class));
+    }
+
+    @Test
     @DisplayName("落地页防伪与状态：篡改 sign/不存在码→谨防假冒+异常留痕；未上报→暂不能领取")
     void landingGuard() throws Exception {
         seedActivity();
@@ -279,6 +314,93 @@ class QrcodeClaimIntegrationTest {
             assertEquals("anonymous", logs.get(0).getScannerType());
             assertEquals(QrcodeScanLog.RESULT_NORMAL, logs.get(1).getResult());
         });
+    }
+
+    @Test
+    @DisplayName("发放中落地页不引导重复加微或重复领取")
+    void processingOrderShowsPendingState() throws Exception {
+        seedActivity();
+        String uniqueValue = BARCODE1 + "0001";
+        seedCode(uniqueValue, QrcodeUniqueCode.STATUS_UNREPORTED);
+        reportCode(uniqueValue);
+        jdbcTemplate.update("insert into qrcode_payment_order (tenant_id, code_id, unique_value, activity_id, bind_id, "
+            + "user_hash, mch_billno, amount_fen, channel, status, query_count, create_time, update_time) "
+            + "values ('100001', ?, ?, ?, 0, repeat('a', 64), ?, 100, 'mock', 'UNKNOWN', 1, now(), now())",
+            codeOf(uniqueValue).getId(), uniqueValue, ACTIVITY_ID,
+            "1600000001202612060000009001");
+
+        String landing = htmlGet("/fawrs/qrcode/r?c=" + uniqueValue
+            + "&s=" + signOf(uniqueValue));
+
+        assertTrue(landing.contains("发放处理中"), landing);
+        assertFalse(landing.contains("添加企业微信领取"), landing);
+        assertFalse(landing.contains("立即领取"), landing);
+
+        bind(uniqueValue, "wmockprocessing");
+        String claimPage = htmlGet("/fawrs/qrcode/claim?c=" + uniqueValue + "&s="
+            + signOf(uniqueValue) + "&uid=wmockprocessing");
+        assertTrue(claimPage.contains("发放处理中"), claimPage);
+        assertFalse(claimPage.contains("立即领取"), claimPage);
+    }
+
+    @Test
+    @DisplayName("历史上报：退货清空当前归属后仍展示最近一次门店与时间")
+    void returnedCodeKeepsHistoricalStoreTrace() throws Exception {
+        seedActivity();
+        String uniqueValue = BARCODE1 + "0001";
+        seedCode(uniqueValue, QrcodeUniqueCode.STATUS_UNREPORTED);
+        reportCode(uniqueValue);
+        jdbcTemplate.update("update sale_order set status = 'voided' where order_no = "
+            + "(select report_order_no from qrcode_unique_code where unique_value = ?)", uniqueValue);
+        jdbcTemplate.update("update qrcode_unique_code set status = '0', report_order_no = null, "
+            + "report_time = null where unique_value = ?", uniqueValue);
+
+        String landing = htmlGet("/fawrs/qrcode/r?c=" + uniqueValue + "&s=" + signOf(uniqueValue));
+
+        assertTrue(landing.contains("历史上报门店：测试门店A1"), landing);
+        assertTrue(landing.contains("历史上报时间："), landing);
+    }
+
+    @Test
+    @DisplayName("发码快照：商品后续改名仍按批次快照展示")
+    void batchProductSnapshotIsPreferred() throws Exception {
+        seedActivity();
+        String uniqueValue = BARCODE1 + "0001";
+        seedCode(uniqueValue, QrcodeUniqueCode.STATUS_UNREPORTED);
+        jdbcTemplate.update("insert into qrcode_batch_item (id, tenant_id, batch_id, activity_id, product_id, sku_id, "
+            + "barcode_snapshot, product_snapshot, quantity, seq_len, seq_start, seq_end, create_time) "
+            + "values (910001, '100001', 900001, ?, 900001, 900001, ?, ?, 1, 4, 1, 1, now())",
+            ACTIVITY_ID, BARCODE1,
+            "{\"brand\":\"快照品牌\",\"productCode\":\"SNAP001\",\"productName\":\"快照品名\","
+                + "\"colorName\":\"快照颜色\",\"sizeName\":\"快照尺码\",\"barcode\":\"" + BARCODE1
+                + "\",\"retailPrice\":299.00}");
+        jdbcTemplate.update("update qrcode_unique_code set batch_item_id = 910001 where unique_value = ?",
+            uniqueValue);
+
+        String landing = htmlGet("/fawrs/qrcode/r?c=" + uniqueValue + "&s=" + signOf(uniqueValue));
+
+        assertTrue(landing.contains("品牌：快照品牌"), landing);
+        assertTrue(landing.contains("货号：SNAP001"), landing);
+        assertTrue(landing.contains("品名：快照品名"), landing);
+        assertTrue(landing.contains("颜色：快照颜色"), landing);
+        assertTrue(landing.contains("尺码：快照尺码"), landing);
+        assertTrue(landing.contains("吊牌价：299.00 元"), landing);
+    }
+
+    @Test
+    @DisplayName("商品文本中的 HTML 在顾客页只按转义文本展示")
+    void productTextIsEscaped() throws Exception {
+        seedActivity();
+        String uniqueValue = BARCODE1 + "0001";
+        seedCode(uniqueValue, QrcodeUniqueCode.STATUS_UNREPORTED);
+        jdbcTemplate.update("update product set name = ? where id = 900001",
+            "<script>alert('xss')</script>");
+
+        String landing = htmlGet("/fawrs/qrcode/r?c=" + uniqueValue
+            + "&s=" + signOf(uniqueValue));
+
+        assertFalse(landing.contains("<script>alert('xss')</script>"), landing);
+        assertTrue(landing.contains("&lt;script&gt;alert(&#39;xss&#39;)&lt;/script&gt;"), landing);
     }
 
     @Test

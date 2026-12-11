@@ -17,3 +17,15 @@ export function saveWeworkConfig(data: any): AxiosPromise {
     data
   });
 }
+
+export function uploadWeworkPayCert(file: File, password: string): AxiosPromise {
+  const data = new FormData();
+  data.append('file', file);
+  data.append('password', password);
+  return request({
+    url: '/fawrs/wework-config/pay-cert',
+    method: 'post',
+    data,
+    headers: { 'Content-Type': 'multipart/form-data' }
+  });
+}

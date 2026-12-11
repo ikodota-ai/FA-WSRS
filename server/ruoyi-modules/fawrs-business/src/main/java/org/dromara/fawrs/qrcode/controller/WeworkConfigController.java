@@ -4,12 +4,18 @@ import cn.dev33.satoken.annotation.SaCheckPermission;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.domain.R;
 import org.dromara.common.satoken.utils.LoginHelper;
+import org.dromara.fawrs.qrcode.dto.WeworkConfigBody;
 import org.dromara.fawrs.qrcode.service.TenantWeworkConfigService;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Map;
 
@@ -37,17 +43,14 @@ public class WeworkConfigController {
      */
     @PutMapping
     public R<Void> save(@RequestBody WeworkConfigBody body) {
-        configService.save(LoginHelper.getTenantId(), body.provider(), body.corpId(), body.corpSecret(),
-            body.mchId(), body.apiV3Key(), body.contactConfigId(), body.contactQrUrl(), body.remark(),
-            body.agentId(), body.callbackToken(), body.callbackAesKey());
+        configService.save(LoginHelper.getTenantId(), body);
         return R.ok();
     }
 
-    /**
-     * 保存入参（secret 传空=保持不变）
-     */
-    public record WeworkConfigBody(String provider, String corpId, String corpSecret, String mchId,
-                                   String apiV3Key, String contactConfigId, String contactQrUrl, String remark,
-                                   String agentId, String callbackToken, String callbackAesKey) {
+    @PostMapping(value = "/pay-cert", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public R<Void> uploadPayCert(@RequestPart("file") MultipartFile file,
+                                 @RequestParam("password") String password) {
+        configService.uploadPayCert(LoginHelper.getTenantId(), file, password);
+        return R.ok();
     }
 }

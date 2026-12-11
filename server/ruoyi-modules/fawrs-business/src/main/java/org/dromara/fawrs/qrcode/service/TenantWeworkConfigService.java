@@ -9,13 +9,19 @@ import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.tenant.helper.TenantHelper;
 import org.dromara.fawrs.integration.IntegrationProperties;
 import org.dromara.fawrs.qrcode.domain.TenantWeworkConfig;
+import org.dromara.fawrs.qrcode.dto.WeworkConfigBody;
 import org.dromara.fawrs.qrcode.mapper.TenantWeworkConfigMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -48,23 +54,38 @@ public class TenantWeworkConfigService {
         view.put("mchId", config == null ? null : config.getMchId());
         view.put("contactConfigId", config == null ? null : config.getContactConfigId());
         view.put("contactQrUrl", config == null ? null : config.getContactQrUrl());
+        view.put("contactUserids", config == null ? null : config.getContactUserids());
         view.put("remark", config == null ? null : config.getRemark());
         view.put("agentId", config == null ? null : config.getAgentId());
+        view.put("payAgentId", config == null ? null : config.getPayAgentId());
         view.put("callbackToken", config == null ? null : config.getCallbackToken());
         view.put("hasCorpSecret", config != null && StringUtils.isNotBlank(config.getCorpSecretEnc()));
         view.put("hasApiV3Key", config != null && StringUtils.isNotBlank(config.getApiV3KeyEnc()));
+        view.put("hasApiV2Key", config != null && StringUtils.isNotBlank(config.getApiV2KeyEnc()));
+        view.put("hasPaySecret", config != null && StringUtils.isNotBlank(config.getPaySecretEnc()));
+        view.put("hasPayCert", config != null && config.getPayCertEnc() != null && config.getPayCertEnc().length > 0);
+        view.put("hasPayCertPassword", config != null && StringUtils.isNotBlank(config.getPayCertPasswordEnc()));
         view.put("hasCallbackAesKey", config != null && StringUtils.isNotBlank(config.getCallbackAesKeyEnc()));
         view.put("ready", ready(config));
         view.put("msgReady", msgReady(config));
+        view.put("contactReady", contactReady(config));
+        view.put("redpackReady", redpackReady(config));
+        view.put("missingRedpackFields", missingRedpackFields(config));
         return view;
+    }
+
+    public void save(String tenantId, String provider, String corpId, String corpSecret, String mchId,
+                     String apiV3Key, String contactConfigId, String contactQrUrl, String remark,
+                     String agentId, String callbackToken, String callbackAesKey) {
+        save(tenantId, new WeworkConfigBody(provider, corpId, corpSecret, mchId, apiV3Key,
+            contactConfigId, contactQrUrl, remark, agentId, callbackToken, callbackAesKey));
     }
 
     /**
      * 保存（upsert）：corpSecret/apiV3Key 传空表示保持不变；provider=wework 校验必填（已有密钥视同已填）
      */
-    public void save(String tenantId, String provider, String corpId, String corpSecret, String mchId,
-                     String apiV3Key, String contactConfigId, String contactQrUrl, String remark,
-                     String agentId, String callbackToken, String callbackAesKey) {
+    public void save(String tenantId, WeworkConfigBody body) {
+        String provider = body.provider();
         if (!TenantWeworkConfig.PROVIDER_MOCK.equals(provider) && !TenantWeworkConfig.PROVIDER_WEWORK.equals(provider)) {
             throw new ServiceException("不支持的发放通道：" + provider + "（可选 mock/wework）");
         }
@@ -76,32 +97,46 @@ public class TenantWeworkConfigService {
             config.setCreateTime(LocalDateTime.now());
         }
         if (TenantWeworkConfig.PROVIDER_WEWORK.equals(provider)) {
-            boolean secretOk = StringUtils.isNotBlank(corpSecret) || StringUtils.isNotBlank(config.getCorpSecretEnc());
-            boolean keyOk = StringUtils.isNotBlank(apiV3Key) || StringUtils.isNotBlank(config.getApiV3KeyEnc());
-            if (StringUtils.isBlank(corpId) || !secretOk || StringUtils.isBlank(mchId) || !keyOk) {
-                throw new ServiceException("企业微信通道必须填写 corpid、应用 secret、企业支付商户号与 APIv3 密钥");
+            boolean secretOk = StringUtils.isNotBlank(body.corpSecret()) || StringUtils.isNotBlank(config.getCorpSecretEnc());
+            if (StringUtils.isBlank(body.corpId()) || !secretOk || StringUtils.isBlank(body.mchId())) {
+                throw new ServiceException("企业微信通道必须填写 corpid、应用 secret 与企业支付商户号");
             }
         }
         config.setProvider(provider);
-        config.setCorpId(StringUtils.trimToNull(corpId));
-        config.setMchId(StringUtils.trimToNull(mchId));
-        config.setContactConfigId(StringUtils.trimToNull(contactConfigId));
-        config.setContactQrUrl(StringUtils.trimToNull(contactQrUrl));
-        config.setAgentId(StringUtils.trimToNull(agentId));
-        config.setCallbackToken(StringUtils.trimToNull(callbackToken));
-        config.setRemark(remark);
-        if (StringUtils.isNotBlank(callbackAesKey)) {
-            String trimmedAesKey = callbackAesKey.trim();
+        config.setCorpId(StringUtils.trimToNull(body.corpId()));
+        config.setMchId(StringUtils.trimToNull(body.mchId()));
+        config.setContactConfigId(StringUtils.trimToNull(body.contactConfigId()));
+        config.setContactQrUrl(StringUtils.trimToNull(body.contactQrUrl()));
+        config.setAgentId(StringUtils.trimToNull(body.agentId()));
+        config.setCallbackToken(StringUtils.trimToNull(body.callbackToken()));
+        config.setRemark(body.remark());
+        if (body.contactUserids() != null) {
+            config.setContactUserids(StringUtils.trimToNull(body.contactUserids()));
+        }
+        if (body.payAgentId() != null) {
+            config.setPayAgentId(StringUtils.trimToNull(body.payAgentId()));
+        }
+        if (StringUtils.isNotBlank(body.callbackAesKey())) {
+            String trimmedAesKey = body.callbackAesKey().trim();
             if (trimmedAesKey.length() != 43) {
                 throw new ServiceException("回调 EncodingAESKey 必须为 43 位字符（企微管理后台回调配置页生成）");
             }
             config.setCallbackAesKeyEnc(encrypt(trimmedAesKey));
         }
-        if (StringUtils.isNotBlank(corpSecret)) {
-            config.setCorpSecretEnc(encrypt(corpSecret.trim()));
+        if (StringUtils.isNotBlank(body.corpSecret())) {
+            config.setCorpSecretEnc(encrypt(body.corpSecret().trim()));
         }
-        if (StringUtils.isNotBlank(apiV3Key)) {
-            config.setApiV3KeyEnc(encrypt(apiV3Key.trim()));
+        if (StringUtils.isNotBlank(body.apiV3Key())) {
+            config.setApiV3KeyEnc(encrypt(body.apiV3Key().trim()));
+        }
+        if (StringUtils.isNotBlank(body.paySecret())) {
+            config.setPaySecretEnc(encrypt(body.paySecret().trim()));
+        }
+        if (StringUtils.isNotBlank(body.apiV2Key())) {
+            config.setApiV2KeyEnc(encrypt(body.apiV2Key().trim()));
+        }
+        if (StringUtils.isNotBlank(body.payCertPassword())) {
+            config.setPayCertPasswordEnc(encrypt(body.payCertPassword().trim()));
         }
         config.setUpdateTime(LocalDateTime.now());
         if (insert) {
@@ -111,6 +146,33 @@ public class TenantWeworkConfigService {
         }
     }
 
+    public void uploadPayCert(String tenantId, MultipartFile file, String password) {
+        if (file == null || file.isEmpty()) {
+            throw new ServiceException("请选择 PKCS12 证书文件");
+        }
+        if (StringUtils.isBlank(password)) {
+            throw new ServiceException("请输入证书密码");
+        }
+        try {
+            KeyStore keyStore = KeyStore.getInstance("PKCS12");
+            keyStore.load(new ByteArrayInputStream(file.getBytes()), password.toCharArray());
+        } catch (Exception ignored) {
+            throw new ServiceException("PKCS12 证书无法加载，请确认证书格式和密码");
+        }
+        TenantWeworkConfig config = getByTenant(tenantId);
+        if (config == null) {
+            throw new ServiceException("请先保存企业微信基础配置，再上传支付证书");
+        }
+        try {
+            config.setPayCertEnc(encryptBytes(file.getBytes()));
+        } catch (Exception e) {
+            throw new ServiceException("证书读取失败，请重新上传");
+        }
+        config.setPayCertPasswordEnc(encrypt(password));
+        config.setUpdateTime(LocalDateTime.now());
+        configMapper.updateById(config);
+    }
+
     /**
      * 通道是否就绪（wework 且四要素齐全）
      */
@@ -118,6 +180,54 @@ public class TenantWeworkConfigService {
         return config != null && TenantWeworkConfig.PROVIDER_WEWORK.equals(config.getProvider())
             && StringUtils.isNotBlank(config.getCorpId()) && StringUtils.isNotBlank(config.getCorpSecretEnc())
             && StringUtils.isNotBlank(config.getMchId()) && StringUtils.isNotBlank(config.getApiV3KeyEnc());
+    }
+
+    public boolean contactReady(TenantWeworkConfig config) {
+        return msgReady(config) && StringUtils.isNotBlank(config.getContactUserids());
+    }
+
+    public boolean redpackReady(TenantWeworkConfig config) {
+        return config != null && TenantWeworkConfig.PROVIDER_WEWORK.equals(config.getProvider())
+            && StringUtils.isNotBlank(config.getCorpId())
+            && StringUtils.isNotBlank(config.getCorpSecretEnc())
+            && StringUtils.isNotBlank(config.getPayAgentId())
+            && StringUtils.isNotBlank(config.getPaySecretEnc())
+            && StringUtils.isNotBlank(config.getMchId())
+            && StringUtils.isNotBlank(config.getApiV2KeyEnc())
+            && config.getPayCertEnc() != null && config.getPayCertEnc().length > 0
+            && StringUtils.isNotBlank(config.getPayCertPasswordEnc());
+    }
+
+    public List<String> missingRedpackFields(TenantWeworkConfig config) {
+        List<String> missing = new ArrayList<>();
+        if (config == null || !TenantWeworkConfig.PROVIDER_WEWORK.equals(config.getProvider())) {
+            missing.add("provider");
+        }
+        if (config == null || StringUtils.isBlank(config.getCorpId())) {
+            missing.add("corpId");
+        }
+        if (config == null || StringUtils.isBlank(config.getCorpSecretEnc())) {
+            missing.add("corpSecret");
+        }
+        if (config == null || StringUtils.isBlank(config.getPayAgentId())) {
+            missing.add("payAgentId");
+        }
+        if (config == null || StringUtils.isBlank(config.getPaySecretEnc())) {
+            missing.add("paySecret");
+        }
+        if (config == null || StringUtils.isBlank(config.getMchId())) {
+            missing.add("mchId");
+        }
+        if (config == null || StringUtils.isBlank(config.getApiV2KeyEnc())) {
+            missing.add("apiV2Key");
+        }
+        if (config == null || config.getPayCertEnc() == null || config.getPayCertEnc().length == 0) {
+            missing.add("payCert");
+        }
+        if (config == null || StringUtils.isBlank(config.getPayCertPasswordEnc())) {
+            missing.add("payCertPassword");
+        }
+        return missing;
     }
 
     /**
@@ -132,6 +242,30 @@ public class TenantWeworkConfigService {
      */
     public String apiV3KeyOf(TenantWeworkConfig config) {
         return decrypt(config.getApiV3KeyEnc());
+    }
+
+    public String paySecretOf(TenantWeworkConfig config) {
+        return decrypt(config.getPaySecretEnc());
+    }
+
+    public String apiV2KeyOf(TenantWeworkConfig config) {
+        return decrypt(config.getApiV2KeyEnc());
+    }
+
+    public String payCertPasswordOf(TenantWeworkConfig config) {
+        return decrypt(config.getPayCertPasswordEnc());
+    }
+
+    public byte[] payCertOf(TenantWeworkConfig config) {
+        return decryptBytes(config.getPayCertEnc());
+    }
+
+    public String encryptOpenid(String openid) {
+        return encrypt(openid);
+    }
+
+    public String decryptOpenid(String openidEnc) {
+        return decrypt(openidEnc);
     }
 
     /**
@@ -155,8 +289,16 @@ public class TenantWeworkConfigService {
         return Base64.getEncoder().encodeToString(aes().encrypt(plain.getBytes(StandardCharsets.UTF_8)));
     }
 
+    private byte[] encryptBytes(byte[] plain) {
+        return aes().encrypt(plain);
+    }
+
     private String decrypt(String enc) {
         return new String(aes().decrypt(Base64.getDecoder().decode(enc)), StandardCharsets.UTF_8);
+    }
+
+    private byte[] decryptBytes(byte[] enc) {
+        return aes().decrypt(enc);
     }
 
     private AES aes() {

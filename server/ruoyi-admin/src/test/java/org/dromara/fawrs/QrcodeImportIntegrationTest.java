@@ -4,10 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.dromara.common.excel.utils.ExcelUtil;
 import org.dromara.common.tenant.helper.TenantHelper;
-import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
-import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
 import org.dromara.fawrs.qrcode.service.QrcodeImportRow;
 import org.dromara.fawrs.qrcode.service.QrcodeSignService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -15,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
@@ -25,7 +25,6 @@ import org.springframework.test.web.servlet.MvcResult;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.ZipInputStream;
@@ -66,9 +65,14 @@ class QrcodeImportIntegrationTest {
     @Autowired
     private ObjectMapper objectMapper;
     @Autowired
-    private QrcodeUniqueCodeMapper uniqueCodeMapper;
+    private JdbcTemplate jdbcTemplate;
     @Autowired
     private QrcodeSignService signService;
+
+    @BeforeEach
+    void resetGlobalSequence() {
+        jdbcTemplate.update("update qrcode_trace_sequence set current_value = 0 where id = 1");
+    }
 
     // ---------- 基础工具 ----------
 
@@ -161,12 +165,23 @@ class QrcodeImportIntegrationTest {
         return names;
     }
 
+    private void assertZipDownload(MvcResult result, String message) {
+        byte[] body = result.getResponse().getContentAsByteArray();
+        boolean zipPayload = body.length > 4 && body[0] == 'P' && body[1] == 'K';
+        String preview = new String(body, 0, Math.min(body.length, 300), StandardCharsets.UTF_8);
+        assertTrue(zipPayload, message + "，实际响应：" + preview);
+    }
+
     // ---------- 测试矩阵 ----------
 
     @Test
     @DisplayName("活动 CRUD 与状态机：规则/时间窗校验；草稿⇄启用⇄停用→结束；启用中不可删")
     void activityCrud() throws Exception {
         String csa = login(TENANT_A, "csa", "123456");
+
+        JsonNode ruleConfig = call(csa, "GET", "/fawrs/qrcode/activity/rule-config", null);
+        assertEquals(200, ruleConfig.get("code").asInt(), "读取活动规则配置失败：" + ruleConfig);
+        assertEquals(100, ruleConfig.at("/data/minRedpackFen").asInt(), "最低红包金额应取后端配置");
 
         JsonNode badRule = call(csa, "POST", "/fawrs/qrcode/activity",
             "{\"name\":\"x\",\"rewardRule\":\"not-json\"}");
@@ -189,7 +204,7 @@ class QrcodeImportIntegrationTest {
 
         JsonNode edited = call(csa, "PUT", "/fawrs/qrcode/activity/" + id,
             "{\"name\":\"改名活动\",\"claimStartTime\":\"2026-01-01 00:00:00\",\"claimEndTime\":\"2026-12-31 23:59:59\","
-                + "\"rewardRule\":\"{\\\"type\\\":\\\"random\\\",\\\"minFen\\\":50,\\\"maxFen\\\":200}\",\"perUserLimit\":2}");
+                + "\"rewardRule\":\"{\\\"type\\\":\\\"random\\\",\\\"minFen\\\":100,\\\"maxFen\\\":200}\",\"perUserLimit\":2}");
         assertEquals(200, edited.get("code").asInt(), "编辑失败：" + edited);
         JsonNode detail = call(csa, "GET", "/fawrs/qrcode/activity/" + id, null);
         assertEquals("改名活动", detail.at("/data/name").asText());
@@ -237,8 +252,8 @@ class QrcodeImportIntegrationTest {
 
         List<String> names = zipEntryNames(csa, batchId);
         assertEquals(5, names.size(), "QR zip 5 个码：" + names);
-        assertTrue(names.contains(BARCODE1 + "0001.png") && names.contains(BARCODE1 + "0003.png"), names.toString());
-        assertTrue(names.contains(BARCODE2 + "0001.png") && names.contains(BARCODE2 + "0002.png"), names.toString());
+        assertTrue(names.contains("SY0001.png") && names.contains("SY0003.png"), names.toString());
+        assertTrue(names.contains("SY0004.png") && names.contains("SY0005.png"), names.toString());
 
         MvcResult export = mockMvc.perform(get("/fawrs/qrcode/batch/" + batchId + "/export")
                 .header("clientid", ADMIN_CLIENT_ID)
@@ -246,45 +261,45 @@ class QrcodeImportIntegrationTest {
             .andExpect(status().isOk()).andReturn();
         assertTrue(export.getResponse().getContentAsByteArray().length > 500, "导出 Excel 非空");
 
+        MvcResult postZip = mockMvc.perform(post("/fawrs/qrcode/batch/" + batchId + "/qrcode.zip")
+                .header("clientid", ADMIN_CLIENT_ID)
+                .header("Authorization", "Bearer " + csa))
+            .andExpect(status().isOk()).andReturn();
+        assertZipDownload(postZip, "旧前端 POST 下载 QR zip 应兼容");
+
+        MvcResult postExport = mockMvc.perform(post("/fawrs/qrcode/batch/" + batchId + "/export")
+                .header("clientid", ADMIN_CLIENT_ID)
+                .header("Authorization", "Bearer " + csa))
+            .andExpect(status().isOk()).andReturn();
+        assertZipDownload(postExport, "旧前端 POST 下载码值 Excel 应兼容");
+
         JsonNode batchPage = call(csa, "GET", "/fawrs/qrcode/batch/page?activityId=" + activityId + "&pageNum=1&pageSize=10", null);
         assertEquals(1, batchPage.at("/total").asInt(), "批次分页 1 行");
     }
 
     @Test
-    @DisplayName("序号续排与超位扩位：二次导入 max+1 续排；9999 后扩位 10000")
+    @DisplayName("全局溯源序号续排与超位扩位：二次导入续排；9999 后扩位 10000")
     void seqContinueAndExpand() throws Exception {
         String csa = login(TENANT_A, "csa", "123456");
         long activityId = createEnabledActivity(csa, "续排测试");
 
         JsonNode first = importExcel(csa, activityId, buildExcel(List.of(row(BARCODE1, 2, 4, "B1"))));
         long b1 = first.at("/data/0/id").asLong();
-        assertTrue(zipEntryNames(csa, b1).contains(BARCODE1 + "0002.png"));
+        assertTrue(zipEntryNames(csa, b1).contains("SY0002.png"));
 
         JsonNode second = importExcel(csa, activityId, buildExcel(List.of(row(BARCODE1, 2, 4, "B2"))));
         long b2 = second.at("/data/0/id").asLong();
         List<String> b2Names = zipEntryNames(csa, b2);
-        assertTrue(b2Names.contains(BARCODE1 + "0003.png") && b2Names.contains(BARCODE1 + "0004.png"),
-            "二次导入 max+1 续排：" + b2Names);
+        assertTrue(b2Names.contains("SY0003.png") && b2Names.contains("SY0004.png"),
+            "二次导入全局序号续排：" + b2Names);
 
-        TenantHelper.dynamic(TENANT_A, () -> {
-            QrcodeUniqueCode manual = new QrcodeUniqueCode();
-            manual.setTenantId(TENANT_A);
-            manual.setUniqueValue(BARCODE1 + "9999");
-            manual.setBarcode(BARCODE1);
-            manual.setSeqNum(9999L);
-            manual.setSeqLen(4);
-            manual.setActivityId(activityId);
-            manual.setBatchId(b2);
-            manual.setStatus(QrcodeUniqueCode.STATUS_UNREPORTED);
-            manual.setCreateTime(LocalDateTime.now());
-            uniqueCodeMapper.insert(manual);
-        });
+        jdbcTemplate.update("update qrcode_trace_sequence set current_value = 9998 where id = 1");
 
         JsonNode third = importExcel(csa, activityId, buildExcel(List.of(row(BARCODE1, 2, 4, "B3"))));
         long b3 = third.at("/data/0/id").asLong();
         List<String> b3Names = zipEntryNames(csa, b3);
-        assertTrue(b3Names.contains(BARCODE1 + "10000.png"), "9999 后扩位 10000：" + b3Names);
-        assertTrue(b3Names.contains(BARCODE1 + "10001.png"), "扩位后续排：" + b3Names);
+        assertTrue(b3Names.contains("SY9999.png"), "生成 SY9999：" + b3Names);
+        assertTrue(b3Names.contains("SY10000.png"), "9999 后扩位 10000：" + b3Names);
     }
 
     @Test

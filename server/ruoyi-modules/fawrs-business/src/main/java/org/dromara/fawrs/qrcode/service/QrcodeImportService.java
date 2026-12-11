@@ -1,6 +1,5 @@
 package org.dromara.fawrs.qrcode.service;
 
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.core.exception.ServiceException;
@@ -8,25 +7,20 @@ import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.satoken.utils.LoginHelper;
 import org.dromara.fawrs.qrcode.domain.QrcodeActivity;
 import org.dromara.fawrs.qrcode.domain.QrcodeBatch;
-import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
+import org.dromara.fawrs.qrcode.dto.QrcodeGenerateBody;
 import org.dromara.fawrs.qrcode.mapper.QrcodeBatchMapper;
-import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * 活码 Excel 导入生成（PRD 18.5）
- * 列【条码/数量/序号长度/批次号名称】；按批次号名称分组各建批次；
- * 序号 = 该条码当前已生成最大序号 +1 起连续（同事务内内存续排）；超位自动扩位；
- * 行级校验失败记入批次失败明细（不阻断合法行）；唯一值 uk 兜底并发导入冲突
+ * 活码 Excel 导入生成。列【条码/数量/序号长度/批次号名称】；按批次号名称分组各建批次。
+ * 厂家条码只用于匹配当前企业 SKU；合法行统一使用全局溯源发号器。
  */
 @Slf4j
 @Service
@@ -37,8 +31,9 @@ public class QrcodeImportService {
     private static final int MAX_SEQ_LEN = 20;
 
     private final QrcodeActivityService activityService;
+    private final QrcodeSkuService skuService;
+    private final QrcodeGenerateService generateService;
     private final QrcodeBatchMapper batchMapper;
-    private final QrcodeUniqueCodeMapper uniqueCodeMapper;
     private final QrcodeSecretService secretService;
 
     /**
@@ -58,7 +53,7 @@ public class QrcodeImportService {
         secretService.ensureSecret(tenantId);
 
         Map<String, List<RowError>> groupErrors = new LinkedHashMap<>();
-        Map<String, List<QrcodeImportRow>> groupValid = new LinkedHashMap<>();
+        Map<String, List<ValidRow>> groupValid = new LinkedHashMap<>();
         Map<String, Integer> groupTotal = new LinkedHashMap<>();
         int rowNo = 1;
         for (QrcodeImportRow row : rows) {
@@ -66,35 +61,68 @@ public class QrcodeImportService {
             String batchName = row.getBatchName() == null ? "" : row.getBatchName().trim();
             groupTotal.merge(batchName, 1, Integer::sum);
             String error = validateRow(row);
+            Long skuId = null;
+            if (error == null) {
+                try {
+                    skuId = skuService.requireByBarcode(row.getBarcode()).skuId();
+                } catch (ServiceException exception) {
+                    error = exception.getMessage();
+                }
+            }
             if (error != null) {
                 groupErrors.computeIfAbsent(batchName, k -> new ArrayList<>()).add(new RowError(rowNo, error));
             } else {
-                groupValid.computeIfAbsent(batchName, k -> new ArrayList<>()).add(row);
+                groupValid.computeIfAbsent(batchName, k -> new ArrayList<>()).add(new ValidRow(row, skuId));
             }
         }
 
-        Map<String, Long> seqCursor = new HashMap<>();
+        long validQuantity = groupValid.values().stream()
+            .flatMap(List::stream)
+            .mapToLong(validRow -> validRow.row().getQuantity())
+            .sum();
+        if (validQuantity > 200000L) {
+            throw new ServiceException("单次导入生成总数量不能超过 200000");
+        }
+
         List<QrcodeBatch> result = new ArrayList<>();
         for (Map.Entry<String, Integer> group : groupTotal.entrySet()) {
             String batchName = group.getKey();
-            List<QrcodeImportRow> valid = groupValid.getOrDefault(batchName, List.of());
+            List<ValidRow> valid = groupValid.getOrDefault(batchName, List.of());
             List<RowError> errors = groupErrors.getOrDefault(batchName, List.of());
 
-            QrcodeBatch batch = new QrcodeBatch();
-            batch.setTenantId(tenantId);
-            batch.setActivityId(activityId);
-            batch.setBatchName(StringUtils.isBlank(batchName) ? "未命名批次" : batchName);
-            batch.setSourceFile(sourceFile);
-            batch.setTotalRows(group.getValue());
-            batch.setSuccessRows(valid.size());
-            batch.setFailRows(errors.size());
-            batch.setFailDetail(errors.isEmpty() ? null : RowError.toJson(errors));
-            batch.setCreateBy(LoginHelper.getUserId());
-            batch.setCreateTime(LocalDateTime.now());
-            batchMapper.insert(batch);
-
-            for (QrcodeImportRow row : valid) {
-                generateRowCodes(tenantId, activityId, batch.getId(), row, seqCursor);
+            QrcodeBatch batch;
+            if (valid.isEmpty()) {
+                batch = new QrcodeBatch();
+                batch.setTenantId(tenantId);
+                batch.setActivityId(activityId);
+                batch.setBatchName(defaultBatchName(batchName));
+                batch.setSourceFile(sourceFile);
+                batch.setGenerateMode("excel");
+                batch.setTotalRows(group.getValue());
+                batch.setTotalQuantity(0);
+                batch.setSuccessRows(0);
+                batch.setFailRows(errors.size());
+                batch.setFailDetail(errors.isEmpty() ? null : RowError.toJson(errors));
+                batch.setCreateBy(LoginHelper.getUserId());
+                batch.setCreateTime(LocalDateTime.now());
+                batchMapper.insert(batch);
+            } else {
+                QrcodeGenerateBody body = new QrcodeGenerateBody();
+                body.setActivityId(activityId);
+                body.setBatchName(defaultBatchName(batchName));
+                body.setItems(valid.stream().map(validRow -> {
+                    QrcodeGenerateBody.Item item = new QrcodeGenerateBody.Item();
+                    item.setSkuId(validRow.skuId());
+                    item.setQuantity(validRow.row().getQuantity());
+                    item.setSeqLen(validRow.row().getSeqLen());
+                    return item;
+                }).toList());
+                batch = generateService.generate(tenantId, LoginHelper.getUserId(), body, sourceFile);
+                batch.setGenerateMode("excel");
+                batch.setTotalRows(group.getValue());
+                batch.setFailRows(errors.size());
+                batch.setFailDetail(errors.isEmpty() ? null : RowError.toJson(errors));
+                batchMapper.updateById(batch);
             }
             result.add(batch);
         }
@@ -118,40 +146,8 @@ public class QrcodeImportService {
         return null;
     }
 
-    /**
-     * 逐行生成 quantity 个唯一码（序号从 max+1 内存续排；条码间互不影响）
-     */
-    private void generateRowCodes(String tenantId, Long activityId, Long batchId,
-                                  QrcodeImportRow row, Map<String, Long> seqCursor) {
-        String barcode = row.getBarcode().trim();
-        long next = seqCursor.computeIfAbsent(barcode, key -> {
-            Object max = uniqueCodeMapper.selectObjs(new QueryWrapper<QrcodeUniqueCode>()
-                    .select("ifnull(max(seq_num), 0) as m")
-                    .eq("barcode", key))
-                .stream().findFirst().orElse(0L);
-            return ((Number) max).longValue() + 1;
-        });
-        LocalDateTime now = LocalDateTime.now();
-        for (int i = 0; i < row.getQuantity(); i++) {
-            long seq = next++;
-            QrcodeUniqueCode code = new QrcodeUniqueCode();
-            code.setTenantId(tenantId);
-            code.setBarcode(barcode);
-            code.setSeqNum(seq);
-            String formatted = formatSeq(seq, row.getSeqLen());
-            code.setSeqLen(formatted.length());
-            code.setUniqueValue(barcode + formatted);
-            code.setActivityId(activityId);
-            code.setBatchId(batchId);
-            code.setStatus(QrcodeUniqueCode.STATUS_UNREPORTED);
-            code.setCreateTime(now);
-            try {
-                uniqueCodeMapper.insert(code);
-            } catch (DuplicateKeyException e) {
-                throw new ServiceException("唯一值冲突（存在并发导入或重复码值：" + code.getUniqueValue() + "），请重试");
-            }
-        }
-        seqCursor.put(barcode, next);
+    private String defaultBatchName(String batchName) {
+        return StringUtils.isBlank(batchName) ? "未命名批次" : batchName;
     }
 
     /**
@@ -180,5 +176,8 @@ public class QrcodeImportService {
             }
             return sb.append(']').toString();
         }
+    }
+
+    private record ValidRow(QrcodeImportRow row, Long skuId) {
     }
 }

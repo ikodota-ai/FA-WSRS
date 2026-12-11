@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -27,6 +28,8 @@ public class WeworkApiClient {
 
     /** access_token 缓存 key 前缀（按租户隔离；global: 前缀豁免租户 Redis 前缀） */
     public static final String TOKEN_KEY_PREFIX = "global:fawrs:wework:access_token:";
+    public static final String UNSUPPORTED_EXTERNAL_USERID_MESSAGE =
+        "该企微外部联系人暂不支持领取，请使用微信用户身份扫码";
 
     private final TenantWeworkConfigService configService;
     private final IntegrationProperties properties;
@@ -77,6 +80,38 @@ public class WeworkApiClient {
         body.put("text", Map.of("content", content));
         postWithToken(config, "/cgi-bin/externalcontact/send_welcome_msg", body);
         log.info("[企微] 欢迎语已发送 tenant={} welcomeCode={}", config.getTenantId(), welcomeCode);
+    }
+
+    public JSONObject addContactWay(TenantWeworkConfig config, String state, List<String> userIds) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("type", 2);
+        body.put("scene", 2);
+        body.put("is_temp", true);
+        body.put("state", state);
+        body.put("user", userIds);
+        body.put("remark", "溯源码领奖");
+        body.put("skip_verify", true);
+        return postWithToken(config, "/cgi-bin/externalcontact/add_contact_way", body);
+    }
+
+    /**
+     * 企微外部联系人转微信 openid，用于企业红包收款。
+     * wo 开头的外部联系人官方明确不支持转换。
+     */
+    public String convertToOpenid(TenantWeworkConfig config, String externalUserid) {
+        if (StringUtils.isBlank(externalUserid)) {
+            throw new ServiceException("企微外部联系人不能为空");
+        }
+        if (externalUserid.startsWith("wo")) {
+            throw new ServiceException(UNSUPPORTED_EXTERNAL_USERID_MESSAGE);
+        }
+        JSONObject json = postWithToken(config, "/cgi-bin/externalcontact/convert_to_openid",
+            Map.of("external_userid", externalUserid));
+        String openid = json.getStr("openid");
+        if (StringUtils.isBlank(openid)) {
+            throw new ServiceException("企微外部联系人转换 openid 失败");
+        }
+        return openid;
     }
 
     // ---------- 内部 ----------

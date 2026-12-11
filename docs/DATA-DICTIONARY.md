@@ -96,19 +96,24 @@
 | tenant_id | varchar(20) | NO | MUL |  | 租户id |
 | code | varchar(64) | NO |  |  | 货号 |
 | name | varchar(128) | NO |  |  | 款名 |
-| category | varchar(64) | YES |  |  | 品类 |
-| brand | varchar(64) | YES |  |  | 品牌 |
+| category | varchar(64) | YES |  |  | 大类 |
+| subcategory | varchar(64) | NO |  | '' | 小类 |
+| brand | varchar(64) | NO |  | '' | 品牌 |
 | year | varchar(16) | YES |  |  | 年份 |
 | season | varchar(16) | YES |  |  | 季节 |
+| series | varchar(64) | NO |  | '' | 系列 |
+| wave | varchar(64) | NO |  | '' | 波段 |
 | gender | varchar(16) | YES |  |  | 性别 |
 | fabric | varchar(128) | YES |  |  | 面料 |
 | supplier | varchar(128) | YES |  |  | 供应商 |
 | retail_price | decimal(12,2) | NO |  | 0.00 | 吊牌价 |
-| source | varchar(10) | YES |  | manual | 来源(manual手工/ocr/erp) |
+| source | varchar(10) | YES |  | manual | 来源(manual手工/excel/ocr/erp) |
 | status | char(1) | YES |  | 0 | 状态（0正常 1停用） |
 | remark | varchar(500) | YES |  |  | 备注 |
 | create_time | datetime | YES |  |  | 创建时间 |
 | update_time | datetime | YES |  |  | 更新时间 |
+
+唯一键 `uk_product_tenant_brand_code (tenant_id, brand, code)`：同一企业内按品牌+货号识别商品；同货号可属于不同品牌或不同企业。
 
 ### `product_sku` 商品SKU(色码)
 
@@ -432,9 +437,10 @@
 | tenant_id | varchar(20) | NO | MUL |  | 租户id（行属主企业） |
 | name | varchar(100) | NO |  |  | 活动名称 |
 | status | varchar(1) | NO |  | 0 | 状态（0草稿/1启用/2停用/3结束） |
+| claim_enabled | char(1) | NO |  | 1 | V31 是否启用领奖；0 时 reward_rule 为空且公开页仅溯源 |
 | claim_start_time | datetime | YES |  |  | 领奖开始时间 |
 | claim_end_time | datetime | YES |  |  | 领奖结束时间 |
-| reward_rule | varchar(500) | NO |  |  | 红包规则JSON（fixed金额amountFen / random区间minFen~maxFen） |
+| reward_rule | varchar(500) | YES |  |  | 红包规则JSON（fixed金额amountFen / random区间minFen~maxFen）；V31 关闭领奖时为 NULL |
 | per_user_limit | int(11) | NO |  | 1 | 每用户每活动限领次数 |
 | budget_limit_fen | bigint(20) | NO |  | 0 | 预算上限（分，0=不限） |
 | budget_used_fen | bigint(20) | NO |  | 0 | 已发放累计（分，发放时原子累加） |
@@ -454,25 +460,35 @@
 | id | bigint(20) | NO | PRI |  | 主键 |
 | tenant_id | varchar(20) | NO | MUL |  | 租户id（行属主企业） |
 | activity_id | bigint(20) | NO |  |  | 所属活动 |
-| batch_name | varchar(100) | NO |  |  | 批次号名称（Excel 导入列） |
+| batch_name | varchar(100) | NO |  |  | 批次号名称 |
 | source_file | varchar(255) | YES |  |  | 源文件名 |
+| generate_mode | varchar(10) | NO |  | excel | 生成方式（excel/sku） |
+| trace_enabled | char(1) | NO |  | 1 | V31 是否生成溯源码；历史批次为 1 |
+| item_enabled | char(1) | NO |  | 0 | V31 是否生成企业单件码 |
 | total_rows | int(11) | NO |  | 0 | 总行数 |
+| total_quantity | int(11) | NO |  | 0 | 商品件数；双模式不翻倍 |
 | success_rows | int(11) | NO |  | 0 | 成功数 |
 | fail_rows | int(11) | NO |  | 0 | 失败数 |
 | fail_detail | text | YES |  |  | 失败明细JSON（行号+原因） |
 | create_by | bigint(20) | YES |  |  | 创建者（操作人） |
 | create_time | datetime | YES |  |  | 创建时间 |
 
-### `qrcode_unique_code` 活码唯一码
+### `qrcode_unique_code` 商品码（V31 起可同时含溯源码与单件码）
 
 | 字段 | 类型 | 可空 | 键 | 默认 | 说明 |
 |---|---|---|---|---|---|
 | id | bigint(20) | NO | PRI |  | 主键 |
 | tenant_id | varchar(20) | NO | MUL |  | 租户id（行属主企业） |
-| unique_value | varchar(64) | NO | UNI |  | 唯一值=条码+顺序号（全表唯一，防伪锚点） |
-| barcode | varchar(64) | NO |  |  | 商品条码 |
-| seq_num | bigint(20) | NO |  |  | 顺序号（数值，续排取 max+1） |
-| seq_len | int(11) | NO |  |  | 序号定长（超位自动扩位后的实际长度） |
+| unique_value | varchar(64) | YES | UNI |  | 平台溯源码（前缀+全局序号，全平台唯一）；仅单件码时为 NULL |
+| barcode | varchar(64) | NO |  |  | 厂家条码快照，仅用于商品识别/兼容 |
+| item_code | varchar(96) | YES | UNI(tenant_id,item_code) |  | V31 企业单件码 `{barcode}-{序号}`；不参与公开领奖 |
+| item_seq_num | bigint(20) | YES | MUL |  | 企业+条码维度的单件序号 |
+| item_seq_len | int(11) | YES |  |  | 单件序号实际展示长度（超位扩位） |
+| product_id | bigint(20) | YES | MUL |  | 商品 ID（V27 后新码必填） |
+| sku_id | bigint(20) | YES | MUL |  | SKU ID（V27 后新码必填） |
+| batch_item_id | bigint(20) | YES | MUL |  | 批次 SKU 明细 ID |
+| seq_num | bigint(20) | YES |  |  | 溯源全局顺序号；仅单件码时为 NULL |
+| seq_len | int(11) | YES |  |  | 溯源展示序号位数；仅单件码时为 NULL |
 | activity_id | bigint(20) | NO |  |  | 所属活动 |
 | batch_id | bigint(20) | NO |  |  | 所属批次 |
 | status | varchar(1) | NO |  | 0 | 状态（0未上报/1已上报/2已领奖） |
@@ -481,8 +497,68 @@
 | claim_user | varchar(128) | YES |  |  | 领奖人标识（脱敏） |
 | claim_amount | int(11) | YES |  |  | 领奖金额（分） |
 | claim_time | datetime | YES |  |  | 领奖时间 |
+| claim_inflight_no | varchar(32) | YES | MUL |  | 发放锁：当前原商户单号 |
+| claim_bind_id | bigint(20) | YES |  |  | 本次领奖企微绑定 ID |
 | create_time | datetime | YES |  |  | 创建时间 |
 | update_time | datetime | YES |  |  | 更新时间 |
+
+### `qrcode_item_sequence` 企业单件码发号序列（V31）
+
+| 字段 | 类型 | 可空 | 键 | 默认 | 说明 |
+|---|---|---|---|---|---|
+| id | bigint(20) | NO | PRI |  | 主键 |
+| tenant_id | varchar(20) | NO | UNI(tenant_id,barcode) |  | 企业 ID |
+| barcode | varchar(64) | NO | UNI(tenant_id,barcode) |  | 厂家条码 |
+| current_value | bigint(20) | NO |  | 0 | 当前已分配最大单件序号；原子 `LAST_INSERT_ID` 取区间 |
+| update_time | datetime | YES |  |  | 更新时间 |
+
+### `qrcode_trace_sequence` 全局溯源码发号序列
+
+| 字段 | 类型 | 可空 | 键 | 默认 | 说明 |
+|---|---|---|---|---|---|
+| id | tinyint | NO | PRI | 1 | 固定单行 |
+| current_value | bigint(20) | NO |  | 0 | 已分配的最大全局序号 |
+| update_time | datetime | YES |  |  | 更新时间 |
+
+### `qrcode_batch_item` 批次 SKU 发码明细
+
+| 字段 | 类型 | 可空 | 键 | 默认 | 说明 |
+|---|---|---|---|---|---|
+| id | bigint(20) | NO | PRI |  | 主键 |
+| tenant_id | varchar(20) | NO | MUL |  | 企业 ID |
+| batch_id | bigint(20) | NO | MUL |  | 批次 ID |
+| activity_id | bigint(20) | NO |  |  | 活动 ID |
+| product_id | bigint(20) | NO |  |  | 商品 ID |
+| sku_id | bigint(20) | NO | MUL |  | SKU ID |
+| barcode_snapshot | varchar(64) | NO |  |  | 厂家主条码快照 |
+| product_snapshot | json | NO |  |  | 品牌/货号/品名/颜色/尺码/吊牌价等打印快照 |
+| quantity | int(11) | NO |  |  | 生成数量 |
+| seq_len | int(11) | YES |  |  | 溯源序号展示位数；仅单件码为空 |
+| seq_start | bigint(20) | YES |  |  | 溯源全局起始序号；仅单件码为空 |
+| seq_end | bigint(20) | YES |  |  | 溯源全局结束序号；仅单件码为空 |
+| item_seq_len | int(11) | YES |  |  | V31 单件序号展示位数 |
+| item_seq_start | bigint(20) | YES |  |  | V31 企业条码序号起始 |
+| item_seq_end | bigint(20) | YES |  |  | V31 企业条码序号结束 |
+| create_time | datetime | YES |  |  | 创建时间 |
+
+### `qrcode_print_template` 单列标签打印模板
+
+| 字段 | 类型 | 可空 | 键 | 默认 | 说明 |
+|---|---|---|---|---|---|
+| id | bigint(20) | NO | PRI |  | 主键 |
+| tenant_id | varchar(20) | NO | MUL |  | 企业 ID |
+| name | varchar(100) | NO |  |  | 模板名称 |
+| width_mm | decimal(6,2) | NO |  | 40.00 | 标签宽度（15~100mm） |
+| height_mm | decimal(6,2) | NO |  | 30.00 | 标签高度（15~100mm） |
+| margin_mm | decimal(5,2) | NO |  | 2.00 | 页边距 |
+| qr_size_mm | decimal(6,2) | NO |  | 18.00 | 二维码边长 |
+| layout | varchar(20) | NO |  | qr_left | 布局（qr_left/qr_top） |
+| font_size_pt | decimal(4,1) | NO |  | 7.0 | 正文字号 |
+| show_fields | varchar(500) | NO |  |  | JSON 字段数组 |
+| design_json | mediumtext | YES |  |  | V30 可视化布局 JSON：`version/elements[]`，元素含 `id/type/x/y/w/h/fontSizePt/bold/align/showLabel`；空值回退旧版 flex 布局 |
+| footer_text | varchar(200) | YES |  |  | 底部文案 |
+| is_default | char(1) | NO |  | 0 | 是否默认（同企业至多一个） |
+| create_by/create_time/update_by/update_time |  | YES |  |  | 审计字段 |
 
 ### `qrcode_scan_log` 活码扫码记录
 
@@ -520,6 +596,50 @@
 | success_uk | varchar(80) | NO | UNI |  | 应用层防重键（成功=唯一值/失败=F+随机串；同码成功态仅一条） |
 | create_time | datetime | YES |  |  | 创建时间 |
 
+### `qrcode_add_intent` 加微意图（V29）
+
+| 字段 | 类型 | 可空 | 键 | 默认 | 说明 |
+|---|---|---|---|---|---|
+| id | bigint(20) | NO | PRI |  | 主键 |
+| tenant_id | varchar(20) | NO | MUL |  | 企业 ID |
+| code_id | bigint(20) | NO | MUL |  | 溯源码 ID |
+| unique_value | varchar(64) | NO |  |  | 系统溯源码 |
+| state_hash | char(64) | NO | UNI |  | 随机 state 的 SHA-256，回调时校验 |
+| status | varchar(16) | NO | MUL | CREATED | CREATED/ADDED/EXPIRED |
+| config_id | varchar(64) | YES |  |  | 企微「联系我」渠道配置 ID |
+| qr_url | varchar(500) | YES |  |  | 联系我二维码 URL |
+| external_userid | varchar(64) | YES |  |  | 回调获得的企微外部联系人 ID |
+| expire_time | datetime | NO |  |  | state/意图过期时间 |
+| added_time | datetime | YES |  |  | 加微回调时间 |
+| create_time | datetime | YES |  |  | 创建时间 |
+
+### `qrcode_payment_order` 红包发放单（V29）
+
+| 字段 | 类型 | 可空 | 键 | 默认 | 说明 |
+|---|---|---|---|---|---|
+| id | bigint(20) | NO | PRI |  | 发放单 ID |
+| tenant_id | varchar(20) | NO | MUL |  | 企业 ID |
+| code_id | bigint(20) | NO | MUL |  | 溯源码 ID |
+| unique_value | varchar(64) | NO |  |  | 系统溯源码 |
+| activity_id | bigint(20) | NO | MUL |  | 活动 ID |
+| bind_id | bigint(20) | NO |  |  | 企微绑定 ID |
+| user_hash | char(64) | NO | MUL |  | external_userid 稳定哈希，用于限领 |
+| mch_billno | varchar(32) | YES | UNI |  | 原商户单号；发放/查询始终使用此单，不得换单重付 |
+| amount_fen | int(11) | NO |  |  | 发放金额（分） |
+| channel | varchar(20) | NO |  | wework_redpack | 通道（wework_redpack/mock） |
+| status | varchar(16) | NO | MUL |  | PROCESSING/UNKNOWN/SUCCESS/FAILED |
+| channel_order_no | varchar(128) | YES |  |  | 企业微信/微信支付通道单号 |
+| fail_code | varchar(64) | YES |  |  | 明确失败码或 UNKNOWN 原因码 |
+| fail_reason | varchar(500) | YES |  |  | 失败/未知原因 |
+| query_count | int(11) | NO |  | 0 | 已查询次数 |
+| last_query_time | datetime | YES |  |  | 最近查询时间 |
+| next_query_time | datetime | YES | MUL |  | 下次退避查询时间 |
+| request_time | datetime | YES |  |  | 首次发送时间；存在后重试只查询 |
+| success_time | datetime | YES |  |  | 成功时间 |
+| create_time/update_time | datetime | YES |  |  | 创建/更新时间 |
+
+`PROCESSING/UNKNOWN` 均占用活动预算并锁定码；只有明确 `FAILED` 才释放，`SUCCESS` 后码状态变为已领奖。
+
 ### `qrcode_secret` 活码企业密钥
 
 | 字段 | 类型 | 可空 | 键 | 默认 | 说明 |
@@ -550,9 +670,13 @@
 |---|---|---|---|---|---|
 | id | bigint(20) | NO | PRI |  | 主键 |
 | tenant_id | varchar(20) | NO | MUL |  | 租户id（行属主企业） |
+| intent_id | bigint(20) | YES | UNI |  | 关联的加微意图 ID（V29） |
 | code_id | bigint(20) | NO | MUL |  | 唯一码id |
 | unique_value | varchar(64) | NO |  |  | 唯一值（冗余便于排查） |
 | external_userid | varchar(64) | NO | MUL |  | 企微外部联系人id |
+| external_userid_hash | char(64) | YES | MUL |  | external_userid 的 SHA-256，用于限领/查询（V29） |
+| openid_enc | varchar(500) | YES |  |  | convert_to_openid 得到的微信 openid，AES 加密（V29） |
+| openid_error | varchar(200) | YES |  |  | openid 转换失败原因（V29） |
 | create_time | datetime | YES |  |  | 创建时间 |
 
 ### `tenant_wework_config` 租户级微信凭证
@@ -566,9 +690,15 @@
 | corp_secret_enc | varchar(500) | YES |  |  | 企微应用 secret（AES 加密存储） |
 | mch_id | varchar(32) | YES |  |  | 企业支付商户号（企微绑定的微信支付商户号） |
 | api_v3_key_enc | varchar(500) | YES |  |  | 微信支付 APIv3 密钥（AES 加密存储） |
+| api_v2_key_enc | varchar(500) | YES |  |  | 微信支付 APIv2 密钥，企微红包签名使用（AES，V29） |
+| pay_cert_enc | mediumblob | YES |  |  | 商户 PKCS12 证书，整体 AES 加密入库（V29） |
+| pay_cert_password_enc | varchar(500) | YES |  |  | 商户 PKCS12 证书密码（AES，V29） |
 | contact_config_id | varchar(64) | YES |  |  | 企微「联系我」活码 config_id |
 | contact_qr_url | varchar(255) | YES |  |  | 「联系我」二维码图片URL（落地页展示） |
+| contact_userids | varchar(500) | YES |  |  | 临时「联系我」接待成员 userid，逗号分隔（V29） |
 | agent_id | varchar(32) | YES |  |  | 企微自建应用 agentid（OAuth 网页授权必需，M11-11.8 V19） |
+| pay_agent_id | varchar(64) | YES |  |  | 企微支付应用 agentid，参与红包签名/配置校验（V29） |
+| pay_secret_enc | varchar(500) | YES |  |  | 企微支付应用 secret，用于 `workwx_sign`（AES，V29） |
 | callback_token | varchar(64) | YES |  |  | 企微回调 Token（URL 验证/事件验签，M11-11.8 V19） |
 | callback_aes_key_enc | varchar(500) | YES |  |  | 企微回调 EncodingAESKey（AES 加密存储，43 位，M11-11.8 V19） |
 | remark | varchar(500) | YES |  |  | 备注 |

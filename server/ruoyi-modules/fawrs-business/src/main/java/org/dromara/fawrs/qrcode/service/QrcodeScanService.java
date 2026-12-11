@@ -75,16 +75,19 @@ public class QrcodeScanService {
         }
         // 未上报：正常（上报前可重复扫码，只记录）
         record(user, code, uniqueValue, raw, QrcodeScanLog.RESULT_NORMAL, null, ip, userAgent);
-        return productSnapshot(code.getBarcode(), code);
+        return productSnapshot(code.getSkuId() != null ? null : code.getBarcode(), code);
     }
 
     /**
      * 商品快照（扫码页即扫即显）；活码命中时带 qrcode 节点
      */
     private Map<String, Object> productSnapshot(String barcode, QrcodeUniqueCode code) {
-        Map<String, Object> hit = productService.findByBarcode(barcode);
+        Map<String, Object> hit = code != null && code.getSkuId() != null
+            ? productService.findBySkuId(code.getSkuId())
+            : productService.findByBarcode(barcode);
         if (hit == null) {
-            throw new ServiceException("条码未建档：" + barcode);
+            throw new ServiceException(code != null && code.getSkuId() != null
+                ? "溯源码关联商品未建档或已停用" : "条码未建档：" + barcode);
         }
         Product product = (Product) hit.get("product");
         ProductSku sku = (ProductSku) hit.get("sku");
@@ -94,10 +97,14 @@ public class QrcodeScanService {
         data.put("productName", product.getName());
         data.put("colorName", sku.getColorName());
         data.put("sizeName", sku.getSizeName());
+        data.put("skuId", sku.getId());
+        data.put("sku", sku);
         data.put("retailPrice", product.getRetailPrice());
         if (code != null) {
             Map<String, Object> qrcode = new HashMap<>();
+            qrcode.put("traceCode", code.getUniqueValue());
             qrcode.put("uniqueValue", code.getUniqueValue());
+            qrcode.put("skuId", code.getSkuId());
             qrcode.put("activityId", code.getActivityId());
             data.put("qrcode", qrcode);
         }

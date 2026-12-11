@@ -1,111 +1,148 @@
-# 企业微信 / 企业支付（活码领奖链路）接口映射表
+# 企业微信与企业红包接口映射（一物一码领奖）
 
-> 博翔零售快速报销售系统（FA-WSRS）· 博翔软件
-> 版本：v1.0（2026-10-08）　适用：M11 一物一码领奖链路（租户级微信凭证，PRD §18.7/§18.9）
-> 本文是 M11-11.7 交付物：加企微回调 ↔ 绑定 ↔ 消息推送 ↔ 红包发放 四接口契约与字段映射。
-> ⚠️ 凭证开发期留空 = Mock 降级（模拟加企微回调/欢迎语/发放成功）；标注「待真实账号确认」的项
-> 以拿到企业微信/微信支付真实账号后的实测为准，届时只改本文档与适配器层常量，业务代码不动。
+> 版本：v2.0（2026-12-06）
+> 适用：企业租户自有企微、商户号和红包资金。真实接口已按官方报文接入，并通过本地 HTTP 桩与签名向量测试；生产上线前仍需用真实凭证完成小额验收。
 
-## 0. 链路与凭证总览
+## 1. 当前闭环
 
-```
-顾客扫活码 → 落地 H5（厂家企微主体域名）→ 添加企业微信（「联系我」活码）
-  → ① 加企微回调感知 → ② 绑定 external_userid ↔ 唯一码
-  → ③ 欢迎语/客户联系消息推领奖链接 → 企微内打开领奖页（企微 OAuth 拿 external_userid）
-  → 四重校验 → ④ 红包发放（企业红包 / 备选商家转账到零钱）
-```
-
-| 层 | 凭证 | 存储 | 用途 |
-|---|---|---|---|
-| 平台级（既有，M7） | 微信支付商户号/公众号/短信/OCR/第三方平台 | `application-*.yml` 环境变量 | SaaS 计费充值、欠费提醒、小程序代发 |
-| **租户级（本文）** | 企微 corpid + 应用 secret + 企业支付商户号 + APIv3 密钥 + 「联系我」config_id | `tenant_wework_config`（AES） | 活码领奖四接口 |
-
-- 管理入口：企业后台「企业业务 → 企微凭证」（perms `fawrs:wework:config`，子账号不可见，PRD §18.10）。
-- 通道选择：`provider=mock`（默认，留空即 Mock）/ `wework`（四要素齐全判定 ready）。
-- 代码位：`fawrs.qrcode.gateway`（RedpackGateway 契约 / Mock / Wework 骨架 / RedpackService 路由）。
-
-## 1. ① 加企微回调（客户联系事件推送）
-
-| 项 | 契约 | 说明 |
-|---|---|---|
-| 接收端点 | `GET/POST /fawrs/qrcode/wework/callback?tenantId=X`（**已实现 M11-11.8**，已加 security.excludes） | GET=URL 有效性验证（验签+echostr 解密原样返回）；POST=事件推送（解密→add_external_contact→欢迎语，异常答 success 防重推）；按 ?tenantId 路由租户 |
-| 回调配置位 | 企微管理后台 → 客户联系 → 客户 →「联系我」→ 回调配置（URL/Token/EncodingAESKey） | **已落地 V19**：`tenant_wework_config` 补 `callback_token`/`callback_aes_key_enc`/`agent_id`，配置入口=租户后台「企微凭证」页 |
-| 解密 | AES-256-CBC（EncodingAESKey + corpid 校验），企微回调 SDK 标准 | **已实现**：复用 M7 `WXBizMsgCrypt`（企微密文尾 receiveid=corpid） |
-| 关键事件 | `change_type=add_external_contact`（添加外部联系人） | `external_userid`、`state`（「联系我」渠道参数）、`welcome_code` |
-| Mock 现状 | `GET /fawrs/qrcode/wework/mock-add` 生成 `wmock`+随机 uid 绑定 `qrcode_wework_bind` | 真实接入后由回调替代，Mock 端点保留作演练 |
-
-## 2. ② 绑定（external_userid ↔ 唯一码）
-
-| 方案 | 契约 | 状态 |
-|---|---|---|
-| A（首选） | 「联系我」活码 **state 参数**带唯一码（或批次渠道码），①回调事件原样带回 state → 直接绑定 | 待真实账号确认 state 长度上限（企微文档 128 字节内） |
-| B（兜底） | 回调取 `welcome_code` → 调「发送新客户欢迎语」前记录 external_userid ↔ 最近落地页码（时序关联） | 弱关联，仅作兜底 |
-| C | unionid 关联（同主体微信开放平台绑定后，落地页微信 OAuth openid→unionid ↔ 企微 external_userid→unionid） | 需同主体开放平台绑定，待真实账号确认 |
-
-- 落库：`qrcode_wework_bind`（tenant_id/code_id/unique_value/external_userid）；无 uk（同码可多联系人添加），领奖绑定前置校验+限领兜底防重。
-
-> **落地说明（M11-11.8）**：实际采用 **OAuth 自动绑定**（不依赖 state/unionid）——领奖页无 uid 且 msgReady 时 302 企微网页授权（snsapi_privateinfo+agentid，state=c.s），回跳 getuserinfo 取 external_userid 即自动绑定码（扫过码+企微内打开即成立，幂等）。「联系我」二维码固定无法带码，回调欢迎语只发引导文案（请用企微扫一扫再扫商品二维码进入领奖）。方案 A/B/C 保留作后续增强参考。
-
-## 3. ③ 消息推送（欢迎语 / 客户联系消息）
-
-| 项 | 契约 | 说明 |
-|---|---|---|
-| 欢迎语（首选） | `POST /cgi-bin/externalcontact/send_welcome_msg?access_token=` `{welcome_code, text:{content}, attachments:[{msgtype:"link", link:{title, url}}]}` | url=领奖页 `/fawrs/qrcode/claim?c=&s=&uid=`（uid=external_userid） |
-| 客户联系消息（补充） | `POST /cgi-bin/externalcontact/add_msg_task`（企业群发单聊消息） | 欢迎语未配置时补推，频控待真实账号确认 |
-| access_token | `GET /cgi-bin/gettoken?corpid=&corpsecret=` → 7200s，集中缓存（单租户单 token，过期前 5min 刷新；42001 强制重取一次） | 契约常量，WeworkRedpackGateway 骨架注释同源 |
-| 领奖页 OAuth | 企微内打开 → `oauth2Authorize`（agentid）→ `getuserinfo` → `external_userid` | Mock 以 `uid` 参数模拟，真实接入换成 OAuth 回跳 |
-
-## 4. ④ 红包发放（企业微信企业红包 / 备选商家转账到零钱）
-
-### 首选：企业微信企业红包（external_userid 直达零钱）
-
-| 项 | 契约 | 说明 |
-|---|---|---|
-| 路径 | `POST https://qyapi.weixin.qq.com/cgi-bin/sendworkredpack?access_token=` | |
-| 商户单号 | `mch_billno` = `QR{activityId}{codeId}{yyyymmdd}`（幂等键，重发同号=幂等成功） | claim_log.channel_order_no 落此值 |
-| 金额 | `total_amount`（分，≥100） | 活动 reward_rule 计算值 |
-| 收款人 | `external_userid`（原文，非脱敏） | doClaim 传 uid 原文 |
-| 商户号 | `mch_id`（企业支付商户号）+ `wxxspay_appid`（企微支付应用 id，**待真实账号确认来源**） | tenant_wework_config |
-| 签名 | 微信支付商户签名（APIv3 密钥/证书，按企微红包接口要求，**待真实账号确认算法版本**） | 契约常量 |
-| 文案 | `act_name`（活动名 ≤32 字节）/`wishing`（祝福语）/ `scene_id`（场景） | 合规文案见 PRD §18.11 |
-| 关键错误码 | 0=成功；42001=token 失效（重取重试一次）；301002=商户号余额不足（FAIL+告警）；**重复 mch_billno=幂等成功** | 重试仅对网络超时/5xx；业务失败不重试 |
-
-### 备选：微信支付商家转账到零钱（v3）
-
-| 项 | 契约 | 说明 |
-|---|---|---|
-| 路径 | `POST https://api.mch.weixin.qq.com/v3/transfer/batches` | 需 unionid/openid 关联（方案 C 配套） |
-| 场景 | 企微红包不可用时降级通道 | channel=wx_transfer |
-
-- 防重（既有，M11-11.5/11.6 已落地）：码状态机原子翻转（`UPDATE ... WHERE status='1'`）+ claim_log 成功唯一约束（success_uk=唯一值）+ 每用户限领计数，三重兜底；并发由 DB 唯一约束兜底拒绝。
-- 对账：claim_log（channel/channel_order_no/amount_fen）↔ 企微商户平台账单日终对账；发放失败独立留痕（recordSendFail）进补偿重试队列（**补偿任务待真实通道接入后实现**）。
-
-## 5. 待真实账号确认清单
-
-| # | 事项 | 影响 |
-|---|---|---|
-| 1 | 企业微信「客户联系」权限 + secret 归属应用（客户联系 secret 还是自建应用 secret） | ①③接口 token 来源。**11.8 已按自建应用 secret 实现**（agentid 入配置），真实账号验证待部署 |
-| 2 | 回调 Token/EncodingAESKey 及 IP 白名单 | ①回调可用性。**配置列已补 V19**，IP 白名单待部署后按服务器出口 IP 登记 |
-| 3 | 「联系我」state 参数长度/字符集上限 | ②绑定方案 A 可行性。**11.8 已绕开**——OAuth 自动绑定不依赖 state |
-| 4 | 企业支付商户号与企微主体一致性、红包功能开通（企业付款到零钱/企业红包资质） | ④通道可用性 |
-| 5 | 红包签名算法版本（APIv3 密钥 vs 商户证书）与 `wxxspay_appid` 来源 | ④报文组装 |
-| 6 | 同主体是否绑微信开放平台（unionid 打通） | ②方案 C / 备选通道 |
-| 7 | 落地/领奖 H5 域名（企微可信域名 + 网页授权域名） | `fawrs.integration.qrcode.claim-base-url` 生产值 |
-
-## 6. 三步演练（切换验证，留证）
-
-```bash
-# 1) 凭证留空（provider=mock）→ 通道核查 tenant-wework 应 OK（mock 降级）
-curl -s "http://127.0.0.1:8081/fawrs/platform/integration/check?tenantId=100001" \
-  -H "clientid: e5cd7e4891bf95d1d19206ce24a7b32e" -H "Authorization: Bearer <平台token>"
-
-# 2) 配置 wework 四要素（假凭证）→ ready=true，发放走「契约先行降级 Mock」告警日志；核查应 OK 并注明契约先行
-
-# 3) 真凭证到位 → 实现 WeworkRedpackGateway 真实调用后：核查 OK（gettoken 真实可达）+ 小额实发一单验收
+```text
+店员提交销售上报
+  → 溯源码 status=1（已上报）
+顾客扫码进入企业 H5，创建临时加微意图
+  → 企微「联系我」回调携带 state/external_userid/welcome_code
+  → 系统绑定码、企微外部联系人与领奖资格
+  → 欢迎语发送签名领奖票据链接
+  → 顾客确认领取
+  → external_userid 转微信 openid（AES 加密缓存）
+  → 冻结活动预算、创建支付单、锁定溯源码
+  → 企业微信红包发送接口
+  → 原商户单号查询推进 PROCESSING/UNKNOWN/SUCCESS/FAILED
+  → 成功后溯源码 status=2（已领奖）并写领取记录
 ```
 
-### 演练留档（2026-10-08，本机 8081 dev 实测）
+扫码本身不改状态；只有提交销售上报才把码从 `0` 改为 `1`。只有明确红包成功才改为 `2`。
 
-- **第一步 留空**：`tenant-wework[100001] | provider=mock | OK | mock 通道（活码领奖全程模拟发放，留空即降级）` ✓
-- **第二步 假 wework 四要素**：`tenant-wework[100001] | provider=wework | OK | wework 凭证齐全（契约先行：…当前降级 Mock 并告警）` ✓；领奖链路实测：上报 6900000000010003 → Mock 加企微 → 领取成功，`claim_log channel=mock / orderNo=MOCK202610081036077376 / 100 分`；服务端 WARN 日志：`[活码领奖] 企微通道未就绪降级 Mock tenant=100001 err=企业微信红包通道契约先行，待真实凭证接入（11.7）` ✓
-- **第三步 真链路**：待真实凭证（本表 §5 清单第 1/4/5 项），到位后按上文脚本验收并回填留档。
+## 2. 平台与租户配置边界
+
+| 层级 | 配置 | 用途 |
+|---|---|---|
+| 平台 | 平台微信支付、公众号、短信、OCR、OSS、第三方平台等 | SaaS 运营、计费、平台通知和小程序代开发；不得替租户发红包 |
+| 租户 | `corpid`、客户联系应用 secret/agentid、回调 Token/AESKey、接待成员 | 加微、回调、欢迎语和 openid 转换 |
+| 租户 | 支付应用 `payAgentId`、支付应用 secret、`mchId`、APIv2 密钥、PKCS12 商户证书及密码 | 企业红包签名和双向 TLS |
+
+敏感字段使用 `fawrs.integration.qrcode.secret-key` 对应密钥 AES 加密后入库。证书只存加密字节，不写磁盘、不进仓库。
+
+`provider=mock` 仅用于显式演示和测试。`provider=wework` 时材料不全直接报错，**不会静默降级为 Mock**。APIv3 密钥字段仍保留用于其他微信支付能力，但本企业红包接口使用 APIv2 签名，不使用 APIv3。
+
+## 3. 加微、绑定与领奖票据
+
+| 能力 | 接口/入口 | 当前实现 |
+|---|---|---|
+| 临时联系我二维码 | `POST /cgi-bin/externalcontact/add_contact_way` | 每个码创建独立意图，`state` 为随机值，数据库只存 SHA-256 哈希 |
+| 企微回调 | `GET/POST /fawrs/qrcode/wework/callback?tenantId={tenantId}` | 验签、AES 解密；处理 `add_external_contact`，按 state 绑定 |
+| 欢迎语 | `POST /cgi-bin/externalcontact/send_welcome_msg` | 发送 `/fawrs/qrcode/claim/ticket?token=...`，一次性 welcome_code 不重复使用 |
+| 领奖页 | `GET /fawrs/qrcode/claim/ticket` | 票据包含租户、codeId、bindId、签名和过期时间 |
+| 执行领取 | `POST /fawrs/qrcode/claim/do` | 只接受服务端票据中的 bindId/codeId，不信任请求传入的用户身份 |
+| 旧 `c/s/uid` 入口 | `/fawrs/qrcode/claim`、`/claim/do` | `provider=wework` 时禁止使用，必须走欢迎语票据；Mock 模式保留演示兼容 |
+
+绑定表为 `qrcode_wework_bind`，保存 `external_userid`、稳定哈希、`openid_enc` 和最近一次 `openid_error`。`external_userid_hash` 用于同一企业内跨码复用 openid 缓存；openid 不明文落库。
+
+## 4. external_userid 转 openid
+
+```http
+POST https://qyapi.weixin.qq.com/cgi-bin/externalcontact/convert_to_openid?access_token=...
+Content-Type: application/json
+
+{"external_userid":"wm..."}
+```
+
+- 使用客户联系/自建应用的 `corpSecret` 获取 access_token，不是支付应用 secret。
+- 返回 `openid` 后立即 AES 加密写入当前绑定，并供同租户相同 `external_userid_hash` 的后续绑定复用。
+- 转换在创建支付单和冻结预算之前执行。网络失败不落支付单、不扣预算，顾客可重试。
+- `wo` 开头的企微外部联系人官方明确不支持转换，直接提示“暂不支持领取，请使用微信用户身份扫码”，不调用红包接口。
+
+## 5. 企业红包接口
+
+### 5.1 发送
+
+```http
+POST https://api.mch.weixin.qq.com/mmpaymkttransfers/sendworkwxredpack
+Content-Type: text/xml; charset=UTF-8
+```
+
+生产地址必须使用商户 PKCS12 证书建立双向 TLS；本地 HTTP 桩不加载证书。
+
+| XML 字段 | 取值 |
+|---|---|
+| `mch_billno` | `mchId + yyyyMMdd + 10位发放单ID`，同一单永不更换 |
+| `mch_id` | 租户微信支付商户号 |
+| `wxappid` | 企业微信 `corpid` |
+| `agentid` | 租户支付应用 agentid |
+| `re_openid` | 转换得到的微信 openid，不是 external_userid |
+| `total_amount` | 红包金额，单位分 |
+| `act_name` | 活动名，按 UTF-8 字节截断 |
+| `wishing` | 合规祝福语 |
+| `remark` | 商品溯源扫码领奖备注 |
+| `scene_id` | 固定 `PRODUCT_1` |
+| `nonce_str` | 32 位以内随机串 |
+| `workwx_sign` | 按下文企业微信签名规则生成 |
+| `sign` | 按微信支付 APIv2 规则生成，**包含 `workwx_sign`** |
+
+### 5.2 查询
+
+```http
+POST https://api.mch.weixin.qq.com/mmpaymkttransfers/queryworkwxredpack
+```
+
+查询报文字段为 `mch_billno`、`mch_id`、`appid`、`nonce_str`、`sign`。注意查询使用 `appid=corpid`，发送使用 `wxappid=corpid`。
+
+`status=SENT/RECEIVED` 可判成功；`SENDING/PROCESSING` 保持处理中；`FAILED/REFUND*` 判失败；其他或缺失状态保持未知，继续按原单号查询。
+
+### 5.3 签名规则
+
+`workwx_sign` 只使用以下 7 个字段，按参数名 ASCII 升序排列：
+
+```text
+act_name, mch_billno, mch_id, nonce_str, re_openid, total_amount, wxappid
+```
+
+拼接为 `k1=v1&k2=v2...&secret={支付应用secret}`，MD5 后转大写。`agentid`、`wishing`、`remark`、`scene_id` **不参与** `workwx_sign`。
+
+普通 `sign` 的规则：
+
+1. 剔除 `sign`、空值和 null；
+2. 其余非空字段全部参与，**包括 `workwx_sign`**；
+3. 按参数名 ASCII 升序拼接 `k=v`；
+4. 追加 `&key={APIv2密钥}`；
+5. MD5 后转大写，UTF-8 编码。
+
+签名测试向量已固定在 `WeworkRedpackGatewayTest`，其中包含官方 7 字段示例。密钥不得写入日志、测试报文或仓库。
+
+## 6. 发放单、防重与错误分类
+
+`qrcode_payment_order` 状态：
+
+| 状态 | 含义 | 后续动作 |
+|---|---|---|
+| `PROCESSING` | 本地已建单，可能尚未请求，也可能结果未知 | 有 `request_time` 后只查询原单号 |
+| `UNKNOWN` | 超时、5xx、空响应、XML 异常、`SYSTEMERROR`、`PROCESSING/SENDING` 等 | 按退避策略继续查询，不换单号、不重新付款 |
+| `SUCCESS` | 发送或查询明确成功 | 码改为已领奖，写成功领取记录，停止查询 |
+| `FAILED` | 余额、签名、参数、openid 等明确业务失败，或查询明确失败 | 释放码锁和本地占用额度；不得用原单号重付 |
+
+创建支付单时在同一本地事务内校验活动时间/范围/限领、冻结预算、写入发放单并以条件更新锁定溯源码。远程 HTTP 调用不在数据库事务内。`mch_billno` 是全局幂等键；任何超时都不得生成新单号。
+
+`NOTENOUGH` 保留明确错误码，后台应提示运营充值。日志只记录租户、发放单 ID、商户单号、错误码和脱敏原因，不记录 openid、密钥、证书或完整敏感报文。
+
+## 7. 上线前真实凭证验收
+
+1. 确认企微客户联系权限、回调 URL/Token/AESKey、可信域名和服务器出口 IP 白名单。
+2. 确认支付应用 secret/agentid 与 `workwx_sign` 对应；历史“企业支付”系统应用按官方兼容说明处理。
+3. 确认商户号已开通企业红包、余额和限额满足业务；PKCS12 证书及密码正确。
+4. 使用 `wm` 开头且可转换的外部联系人做一笔最低 1 元（或后台配置的更高下限）的小额真实发放；再验证查询、重复点击、超时原单查询和后台对账。
+5. `wo` 外部联系人、openid 与 appid 不匹配、余额不足分别验证错误提示和预算/码状态。
+
+本地自动化只使用测试证书、假商户资料和 HTTP 桩，不会发起真实付款。
+
+## 8. 已纠正的旧映射
+
+旧文档中的 `qyapi.weixin.qq.com/cgi-bin/sendworkredpack`、直接给 `external_userid` 付款、`wxxspay_appid`、“APIv3 还是 APIv2 待确认”以及“契约先行并自动降级 Mock”均已失效。当前以本文的 `sendworkwxredpack`、`queryworkwxredpack`、`re_openid`、支付应用 secret + APIv2 签名和显式通道路由为准。

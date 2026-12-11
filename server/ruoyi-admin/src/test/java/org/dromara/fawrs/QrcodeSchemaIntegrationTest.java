@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.jdbc.SqlConfig;
@@ -55,6 +56,69 @@ class QrcodeSchemaIntegrationTest {
     private QrcodeSecretMapper secretMapper;
     @Autowired
     private QrcodeSecretService secretService;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Test
+    @DisplayName("V27：SKU 发码、全局序列、批次明细和打印模板结构存在")
+    void v27TraceSkuAndPrintSchemaExists() {
+        Integer skuColumns = jdbcTemplate.queryForObject(
+            "select count(*) from information_schema.columns "
+                + "where table_schema = database() and table_name = 'qrcode_unique_code' "
+                + "and column_name in ('product_id','sku_id','batch_item_id')", Integer.class);
+        assertEquals(3, skuColumns, "溯源码必须关联商品、SKU 和批次明细");
+
+        Integer tables = jdbcTemplate.queryForObject(
+            "select count(*) from information_schema.tables "
+                + "where table_schema = database() and table_name in "
+                + "('qrcode_trace_sequence','qrcode_batch_item','qrcode_print_template')", Integer.class);
+        assertEquals(3, tables, "全局发号、批次 SKU 明细和打印模板表必须存在");
+
+        Integer globalUniqueIndex = jdbcTemplate.queryForObject(
+            "select count(*) from information_schema.statistics "
+                + "where table_schema = database() and table_name = 'qrcode_unique_code' "
+                + "and index_name = 'uk_quc_value' and non_unique = 0", Integer.class);
+        assertEquals(1, globalUniqueIndex, "溯源码全平台唯一索引必须保留");
+    }
+
+    @Test
+    @DisplayName("V31：企业单件码、可选领奖和批次码类型结构存在")
+    void v31ItemCodeSchemaExists() {
+        Integer itemColumns = jdbcTemplate.queryForObject(
+            "select count(*) from information_schema.columns "
+                + "where table_schema = database() and table_name = 'qrcode_unique_code' "
+                + "and column_name in ('item_code','item_seq_num','item_seq_len')", Integer.class);
+        assertEquals(3, itemColumns, "码表必须保存企业单件码和独立序号");
+
+        Integer batchColumns = jdbcTemplate.queryForObject(
+            "select count(*) from information_schema.columns "
+                + "where table_schema = database() and table_name = 'qrcode_batch' "
+                + "and column_name in ('trace_enabled','item_enabled')", Integer.class);
+        assertEquals(2, batchColumns, "批次必须记录溯源码和单件码开关");
+
+        Integer claimEnabled = jdbcTemplate.queryForObject(
+            "select count(*) from information_schema.columns "
+                + "where table_schema = database() and table_name = 'qrcode_activity' "
+                + "and column_name = 'claim_enabled'", Integer.class);
+        assertEquals(1, claimEnabled, "活动必须支持关闭领奖");
+
+        String uniqueValueNullable = jdbcTemplate.queryForObject(
+            "select is_nullable from information_schema.columns "
+                + "where table_schema = database() and table_name = 'qrcode_unique_code' "
+                + "and column_name = 'unique_value'", String.class);
+        assertEquals("YES", uniqueValueNullable, "仅单件码记录的溯源码必须允许为空");
+
+        Integer tenantItemUnique = jdbcTemplate.queryForObject(
+            "select count(distinct index_name) from information_schema.statistics "
+                + "where table_schema = database() and table_name = 'qrcode_unique_code' "
+                + "and index_name = 'uk_quc_tenant_item' and non_unique = 0", Integer.class);
+        assertEquals(1, tenantItemUnique, "单件码必须在企业内唯一");
+
+        Integer sequenceTable = jdbcTemplate.queryForObject(
+            "select count(*) from information_schema.tables "
+                + "where table_schema = database() and table_name = 'qrcode_item_sequence'", Integer.class);
+        assertEquals(1, sequenceTable, "企业+条码发号表必须存在");
+    }
 
     private QrcodeUniqueCode newCode(String tenantId, String uniqueValue, long seqNum) {
         QrcodeUniqueCode code = new QrcodeUniqueCode();

@@ -17,15 +17,24 @@
           <el-col :span="1.5">
             <el-button type="primary" plain icon="Plus" @click="handleAdd">新建商品</el-button>
           </el-col>
+          <el-col :span="1.5">
+            <el-button plain icon="Download" @click="handleDownloadTemplate">下载模板</el-button>
+          </el-col>
+          <el-col :span="1.5">
+            <el-button type="success" plain icon="Upload" @click="handleImport">新增导入</el-button>
+          </el-col>
         </el-row>
       </template>
       <el-table v-loading="loading" :data="productList">
         <el-table-column label="货号" prop="code" width="120" />
         <el-table-column label="款名" prop="name" :show-overflow-tooltip="true" />
-        <el-table-column label="品类" prop="category" width="100" />
+        <el-table-column label="大类" prop="category" width="100" />
+        <el-table-column label="小类" prop="subcategory" width="100" />
         <el-table-column label="品牌" prop="brand" width="110" />
         <el-table-column label="年份" prop="year" width="80" align="center" />
         <el-table-column label="季节" prop="season" width="80" align="center" />
+        <el-table-column label="系列" prop="series" width="110" />
+        <el-table-column label="波段" prop="wave" width="110" />
         <el-table-column label="零售价" prop="retailPrice" width="100" align="right" />
         <el-table-column label="状态" prop="status" width="90" align="center">
           <template #default="scope">
@@ -38,9 +47,7 @@
         <el-table-column label="操作" width="180" align="center" fixed="right">
           <template #default="scope">
             <el-button link type="primary" icon="Edit" @click="handleUpdate(scope.row)">编辑</el-button>
-            <el-button v-if="scope.row.status === '0'" link type="danger" icon="CircleClose" @click="handleStatus(scope.row, '1')">
-              停用
-            </el-button>
+            <el-button v-if="scope.row.status === '0'" link type="danger" icon="CircleClose" @click="handleStatus(scope.row, '1')"> 停用 </el-button>
             <el-button v-else link type="success" icon="CircleCheck" @click="handleStatus(scope.row, '0')">启用</el-button>
           </template>
         </el-table-column>
@@ -59,7 +66,7 @@
         <el-row :gutter="12">
           <el-col :span="12">
             <el-form-item label="货号" prop="code">
-              <el-input v-model="form.code" :disabled="!!form.id" maxlength="32" placeholder="租户内唯一" />
+              <el-input v-model="form.code" :disabled="!!form.id" maxlength="64" placeholder="同一品牌内唯一" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -73,8 +80,13 @@
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="品类" prop="category">
+            <el-form-item label="大类" prop="category">
               <el-input v-model="form.category" maxlength="64" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="小类" prop="subcategory">
+              <el-input v-model="form.subcategory" maxlength="64" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -89,7 +101,7 @@
           </el-col>
           <el-col :span="8">
             <el-form-item label="年份" prop="year">
-              <el-input v-model="form.year" maxlength="8" />
+              <el-input v-model="form.year" maxlength="16" />
             </el-form-item>
           </el-col>
           <el-col :span="8">
@@ -100,6 +112,16 @@
           <el-col :span="8">
             <el-form-item label="性别" prop="gender">
               <el-input v-model="form.gender" maxlength="16" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="系列" prop="series">
+              <el-input v-model="form.series" maxlength="64" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="波段" prop="wave">
+              <el-input v-model="form.wave" maxlength="64" />
             </el-form-item>
           </el-col>
           <el-col :span="24">
@@ -139,20 +161,60 @@
         <el-button type="primary" :loading="submitting" @click="submitForm">确定</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="importDialog.visible" title="Excel 新增导入" width="760px" append-to-body>
+      <el-alert type="info" :closable="false" class="mb-3">
+        <p>仅导入全新商品；已有商品请通过后台编辑维护，不会追加 SKU 或条码。</p>
+        <p>必填：品牌、货号、品名、颜色、尺码、条码。条码列请按文本填写，系统不会解析或生成条码。</p>
+        <p>同一 SKU 可填写多条码；同组校验失败则整组不导入，其他合法 SKU 不受影响。</p>
+      </el-alert>
+      <el-upload
+        ref="uploadRef"
+        :auto-upload="false"
+        :limit="1"
+        accept=".xlsx,.xls"
+        :disabled="importDialog.uploading"
+        :on-change="onFileChange"
+        :on-exceed="onFileExceed"
+      >
+        <el-button type="primary" icon="FolderOpened">选择文件</el-button>
+        <template #tip>
+          <div class="el-upload__tip">仅支持 xlsx/xls，请先使用系统提供的 14 列模板。</div>
+        </template>
+      </el-upload>
+      <template v-if="importDialog.result">
+        <el-alert
+          class="mt-4"
+          :type="importDialog.result.failure > 0 ? 'warning' : 'success'"
+          :closable="false"
+          :title="`共 ${importDialog.result.total} 行：成功 ${importDialog.result.success}，失败 ${importDialog.result.failure}，跳过 ${importDialog.result.skipped}`"
+        />
+        <el-table v-if="importDialog.result.errors.length" :data="importDialog.result.errors" max-height="300" class="mt-3">
+          <el-table-column label="Excel 行号" prop="rowNumber" width="110" align="center" />
+          <el-table-column label="条码" prop="barcode" width="170" :show-overflow-tooltip="true" />
+          <el-table-column label="失败原因" prop="message" min-width="280" :show-overflow-tooltip="true" />
+        </el-table>
+      </template>
+      <template #footer>
+        <el-button @click="importDialog.visible = false">关闭</el-button>
+        <el-button type="primary" :loading="importDialog.uploading" :disabled="!importDialog.file" @click="submitImport">开始导入</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup name="FawrsProduct" lang="ts">
 import { onMounted, reactive, ref } from 'vue';
-import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus';
-import { changeProductStatus, getProductDetail, listProduct, saveProduct } from '@/api/fawrs/product';
-import { ProductForm, ProductQuery, ProductSkuForm, ProductVO, SkuBarcodeForm } from '@/api/fawrs/types';
+import { ElMessage, ElMessageBox, FormInstance, FormRules, UploadFile, UploadInstance, UploadRawFile, genFileId } from 'element-plus';
+import { changeProductStatus, downloadProductImportTemplate, getProductDetail, importProducts, listProduct, saveProduct } from '@/api/fawrs/product';
+import { ProductForm, ProductImportResult, ProductQuery, ProductSkuForm, ProductVO, SkuBarcodeForm } from '@/api/fawrs/types';
 
 const loading = ref(false);
 const submitting = ref(false);
 const productList = ref<ProductVO[]>([]);
 const total = ref(0);
 const formRef = ref<FormInstance>();
+const uploadRef = ref<UploadInstance>();
 
 const queryParams = reactive<ProductQuery>({
   pageNum: 1,
@@ -162,6 +224,12 @@ const queryParams = reactive<ProductQuery>({
 
 const dialog = reactive({ visible: false, title: '' });
 const form = ref<ProductForm>(emptyForm());
+const importDialog = reactive({
+  visible: false,
+  uploading: false,
+  file: null as File | null,
+  result: null as ProductImportResult | null
+});
 
 const rules: FormRules = {
   code: [{ required: true, message: '货号不能为空', trigger: 'blur' }],
@@ -177,9 +245,12 @@ function emptyForm(): ProductForm {
     code: '',
     name: '',
     category: '',
+    subcategory: '',
     brand: '',
     year: '',
     season: '',
+    series: '',
+    wave: '',
     gender: '',
     fabric: '',
     supplier: '',
@@ -235,9 +306,12 @@ async function handleUpdate(row: ProductVO) {
     code: detail.product.code,
     name: detail.product.name,
     category: detail.product.category,
+    subcategory: detail.product.subcategory,
     brand: detail.product.brand,
     year: detail.product.year,
     season: detail.product.season,
+    series: detail.product.series,
+    wave: detail.product.wave,
     gender: detail.product.gender,
     fabric: detail.product.fabric,
     supplier: detail.product.supplier,
@@ -257,6 +331,49 @@ async function handleUpdate(row: ProductVO) {
   }
   dialog.title = '编辑商品';
   dialog.visible = true;
+}
+
+async function handleDownloadTemplate() {
+  const response = await downloadProductImportTemplate();
+  const url = URL.createObjectURL(new Blob([response.data]));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = '商品新增导入模板.xlsx';
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function handleImport() {
+  importDialog.file = null;
+  importDialog.result = null;
+  uploadRef.value?.clearFiles();
+  importDialog.visible = true;
+}
+
+function onFileChange(uploadFile: UploadFile) {
+  importDialog.file = uploadFile.raw as File;
+  importDialog.result = null;
+}
+
+function onFileExceed(files: File[]) {
+  uploadRef.value?.clearFiles();
+  const file = files[0] as UploadRawFile;
+  file.uid = genFileId();
+  uploadRef.value?.handleStart(file);
+}
+
+async function submitImport() {
+  if (!importDialog.file) return;
+  importDialog.uploading = true;
+  try {
+    const response = await importProducts(importDialog.file);
+    importDialog.result = response.data;
+    ElMessage.success('导入完成');
+    getList();
+  } finally {
+    importDialog.uploading = false;
+  }
 }
 
 function addSku() {

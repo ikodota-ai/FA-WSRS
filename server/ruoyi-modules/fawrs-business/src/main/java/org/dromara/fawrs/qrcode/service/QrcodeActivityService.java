@@ -2,6 +2,7 @@ package org.dromara.fawrs.qrcode.service;
 
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.exception.ServiceException;
@@ -9,6 +10,7 @@ import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.mybatis.core.page.TableDataInfo;
 import org.dromara.common.satoken.utils.LoginHelper;
+import org.dromara.fawrs.integration.IntegrationProperties;
 import org.dromara.fawrs.qrcode.domain.QrcodeActivity;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.mapper.QrcodeActivityMapper;
@@ -28,6 +30,7 @@ public class QrcodeActivityService {
 
     private final QrcodeActivityMapper activityMapper;
     private final QrcodeUniqueCodeMapper uniqueCodeMapper;
+    private final IntegrationProperties integrationProperties;
 
     public TableDataInfo<QrcodeActivity> page(String keyword, String status, PageQuery pageQuery) {
         Page<QrcodeActivity> page = activityMapper.selectPage(pageQuery.build(), new LambdaQueryWrapper<QrcodeActivity>()
@@ -41,9 +44,17 @@ public class QrcodeActivityService {
         return requireActivity(id);
     }
 
+    public int minRedpackFen() {
+        return integrationProperties.getQrcode().getMinRedpackFen();
+    }
+
     public Long create(QrcodeActivity activity) {
-        validateRewardRule(activity.getRewardRule());
-        validateTimeWindow(activity, false);
+        boolean claimEnabled = resolveClaimEnabled(activity.getClaimEnabled(), true);
+        activity.setClaimEnabled(claimEnabled ? "1" : "0");
+        validateClaimConfig(activity, false);
+        if (!claimEnabled) {
+            activity.setRewardRule(null);
+        }
         activity.setId(null);
         activity.setTenantId(LoginHelper.getTenantId());
         activity.setStatus(QrcodeActivity.STATUS_DRAFT);
@@ -65,14 +76,17 @@ public class QrcodeActivityService {
         if (QrcodeActivity.STATUS_FINISHED.equals(activity.getStatus())) {
             throw new ServiceException("活动已结束，不可编辑");
         }
-        validateRewardRule(body.getRewardRule());
-        validateTimeWindow(body, false);
+        boolean claimEnabled = resolveClaimEnabled(body.getClaimEnabled(),
+            QrcodeActivity.claimEnabled(activity));
+        body.setClaimEnabled(claimEnabled ? "1" : "0");
+        validateClaimConfig(body, false);
         QrcodeActivity update = new QrcodeActivity();
         update.setId(activity.getId());
         update.setName(body.getName());
+        update.setClaimEnabled(body.getClaimEnabled());
         update.setClaimStartTime(body.getClaimStartTime());
         update.setClaimEndTime(body.getClaimEndTime());
-        update.setRewardRule(body.getRewardRule());
+        update.setRewardRule(claimEnabled ? body.getRewardRule() : null);
         update.setPerUserLimit(body.getPerUserLimit());
         update.setBudgetLimitFen(body.getBudgetLimitFen());
         update.setMerchantScope(body.getMerchantScope());
@@ -81,6 +95,11 @@ public class QrcodeActivityService {
         update.setUpdateBy(LoginHelper.getUserId());
         update.setUpdateTime(LocalDateTime.now());
         activityMapper.updateById(update);
+        if (!claimEnabled) {
+            activityMapper.update(null, new LambdaUpdateWrapper<QrcodeActivity>()
+                .eq(QrcodeActivity::getId, activity.getId())
+                .set(QrcodeActivity::getRewardRule, null));
+        }
     }
 
     /**
@@ -102,8 +121,7 @@ public class QrcodeActivityService {
             throw new ServiceException("不支持的状态流转：" + current + " → " + target);
         }
         if (QrcodeActivity.STATUS_ENABLED.equals(target)) {
-            validateRewardRule(activity.getRewardRule());
-            validateTimeWindow(activity, true);
+            validateClaimConfig(activity, true);
         }
         QrcodeActivity update = new QrcodeActivity();
         update.setId(activity.getId());
@@ -142,6 +160,7 @@ public class QrcodeActivityService {
      */
     @SuppressWarnings("unchecked")
     public void validateRewardRule(String rewardRule) {
+        int minimum = integrationProperties.getQrcode().getMinRedpackFen();
         Map<String, Object> rule;
         try {
             rule = JSONUtil.parseObj(rewardRule);
@@ -151,14 +170,14 @@ public class QrcodeActivityService {
         String type = (String) rule.get("type");
         if ("fixed".equals(type)) {
             long amount = ((Number) rule.getOrDefault("amountFen", 0)).longValue();
-            if (amount <= 0) {
-                throw new ServiceException("固定红包金额必须大于 0（分）");
+            if (amount < minimum) {
+                throw new ServiceException("固定红包金额不能低于 " + minimum + " 分");
             }
         } else if ("random".equals(type)) {
             long min = ((Number) rule.getOrDefault("minFen", 0)).longValue();
             long max = ((Number) rule.getOrDefault("maxFen", 0)).longValue();
-            if (min <= 0 || max < min) {
-                throw new ServiceException("随机红包区间不合法（0 < minFen ≤ maxFen）");
+            if (min < minimum || max < min) {
+                throw new ServiceException("随机红包区间不合法（minFen ≥ " + minimum + " 且 maxFen ≥ minFen）");
             }
         } else {
             throw new ServiceException("红包规则 type 仅支持 fixed/random");
@@ -174,5 +193,23 @@ public class QrcodeActivityService {
         if (forEnable && (start == null || end == null)) {
             throw new ServiceException("启用前请设置领奖开始/结束时间");
         }
+    }
+
+    private boolean resolveClaimEnabled(String requested, boolean defaultValue) {
+        if (requested == null) {
+            return defaultValue;
+        }
+        if (!"0".equals(requested) && !"1".equals(requested)) {
+            throw new ServiceException("领奖开关不合法");
+        }
+        return "1".equals(requested);
+    }
+
+    private void validateClaimConfig(QrcodeActivity activity, boolean forEnable) {
+        if (!QrcodeActivity.claimEnabled(activity)) {
+            return;
+        }
+        validateRewardRule(activity.getRewardRule());
+        validateTimeWindow(activity, forEnable);
     }
 }

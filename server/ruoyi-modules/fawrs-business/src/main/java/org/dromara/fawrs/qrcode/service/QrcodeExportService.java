@@ -10,6 +10,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.exception.ServiceException;
+import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.excel.utils.ExcelUtil;
 import org.dromara.fawrs.qrcode.domain.QrcodeBatch;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
@@ -46,12 +47,17 @@ public class QrcodeExportService {
         if (codes.isEmpty()) {
             throw new ServiceException("批次无唯一码");
         }
+        List<QrcodeUniqueCode> traceCodes = codes.stream()
+            .filter(code -> StringUtils.isNotBlank(code.getUniqueValue())).toList();
+        if (traceCodes.isEmpty()) {
+            throw new ServiceException("该批次未生成溯源码，不能下载溯源二维码");
+        }
         String filename = URLEncoder.encode("活码QR-" + batch.getBatchName() + ".zip", StandardCharsets.UTF_8);
         response.setContentType("application/zip");
         response.setHeader("Content-Disposition", "attachment; filename*=UTF-8''" + filename);
         QRCodeWriter writer = new QRCodeWriter();
         try (ZipOutputStream zip = new ZipOutputStream(response.getOutputStream())) {
-            for (QrcodeUniqueCode code : codes) {
+            for (QrcodeUniqueCode code : traceCodes) {
                 String content = signService.qrContent(code.getTenantId(), code.getUniqueValue(), code.getActivityId());
                 BitMatrix matrix = writer.encode(content, BarcodeFormat.QR_CODE, QR_SIZE, QR_SIZE);
                 ByteArrayOutputStream png = new ByteArrayOutputStream();
@@ -72,8 +78,10 @@ public class QrcodeExportService {
         List<QrcodeCodeExportRow> rows = codesOf(batchId).stream().map(code -> {
             QrcodeCodeExportRow row = new QrcodeCodeExportRow();
             row.setUniqueValue(code.getUniqueValue());
+            row.setItemCode(code.getItemCode());
             row.setBarcode(code.getBarcode());
             row.setSeqNum(code.getSeqNum());
+            row.setItemSeqNum(code.getItemSeqNum());
             row.setBatchName(batch.getBatchName());
             return row;
         }).toList();
@@ -92,7 +100,8 @@ public class QrcodeExportService {
         return uniqueCodeMapper.selectList(new LambdaQueryWrapper<QrcodeUniqueCode>()
             .eq(QrcodeUniqueCode::getBatchId, batchId)
             .orderByAsc(QrcodeUniqueCode::getBarcode)
-            .orderByAsc(QrcodeUniqueCode::getSeqNum));
+            .orderByAsc(QrcodeUniqueCode::getSeqNum)
+            .orderByAsc(QrcodeUniqueCode::getItemSeqNum));
     }
 
     /**
@@ -100,12 +109,16 @@ public class QrcodeExportService {
      */
     @Data
     public static class QrcodeCodeExportRow {
-        @ExcelProperty("唯一值")
+        @ExcelProperty("溯源码")
         private String uniqueValue;
-        @ExcelProperty("条码")
+        @ExcelProperty("单件码")
+        private String itemCode;
+        @ExcelProperty("商品条码")
         private String barcode;
-        @ExcelProperty("顺序号")
+        @ExcelProperty("溯源序号")
         private Long seqNum;
+        @ExcelProperty("单件序号")
+        private Long itemSeqNum;
         @ExcelProperty("批次号名称")
         private String batchName;
     }

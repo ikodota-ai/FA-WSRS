@@ -29,8 +29,10 @@ public class SaleSubmitBody {
 
     @Data
     public static class ItemInput {
-        @NotBlank(message = "条码不能为空")
+        /** 厂家条码；无码补报时与 skuId 至少一个非空 */
         private String barcode;
+        /** 溯源码命中的 SKU；新客户端优先使用该字段定位商品 */
+        private Long skuId;
         private Integer qty;
 
         /** OCR 草稿字段（条码未建档时兜底建档用；人工核对后随单提交） */
@@ -42,7 +44,9 @@ public class SaleSubmitBody {
         /** OCR 原图存储路径（备查） */
         private String ocrImage;
 
-        /** 活码唯一值列表（一物一码；数量须=qty，提交后整单翻「已上报」） */
+        /** 溯源码列表（一物一码；数量须=qty） */
+        private java.util.List<String> traceCodes;
+        /** 旧版活码唯一值字段，作为 traceCodes 的兼容别名 */
         private java.util.List<String> uniqueValues;
 
         public boolean hasDraft() {

@@ -4,8 +4,10 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.dromara.common.tenant.helper.TenantHelper;
+import org.dromara.fawrs.qrcode.domain.QrcodeActivity;
 import org.dromara.fawrs.qrcode.domain.QrcodeScanLog;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
+import org.dromara.fawrs.qrcode.mapper.QrcodeActivityMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeScanLogMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
 import org.dromara.fawrs.qrcode.service.QrcodeSignService;
@@ -19,6 +21,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.jdbc.SqlConfig;
@@ -72,6 +75,10 @@ class QrcodeReportIntegrationTest {
     private SaleOrderQrcodeMapper orderQrcodeMapper;
     @Autowired
     private QrcodeSignService signService;
+    @Autowired
+    private QrcodeActivityMapper activityMapper;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     // ---------- 基础工具 ----------
 
@@ -109,11 +116,18 @@ class QrcodeReportIntegrationTest {
 
     /** 造码（指定企业/条码/唯一值/状态） */
     private void seedCode(String tenantId, String uniqueValue, String barcode, String status) {
+        seedSkuCode(tenantId, uniqueValue, barcode, null, null, status);
+    }
+
+    private void seedSkuCode(String tenantId, String uniqueValue, String barcode, Long productId, Long skuId,
+                             String status) {
         TenantHelper.dynamic(tenantId, () -> {
             QrcodeUniqueCode code = new QrcodeUniqueCode();
             code.setTenantId(tenantId);
             code.setUniqueValue(uniqueValue);
             code.setBarcode(barcode);
+            code.setProductId(productId);
+            code.setSkuId(skuId);
             code.setSeqNum(1L);
             code.setSeqLen(4);
             code.setActivityId(ACTIVITY_ID);
@@ -312,6 +326,70 @@ class QrcodeReportIntegrationTest {
         assertEquals(QrcodeUniqueCode.STATUS_UNREPORTED, codeOf(TENANT_A, BARCODE1 + "0001").getStatus(),
             "校验失败整单回滚，码保持未上报");
         assertEquals(QrcodeUniqueCode.STATUS_UNREPORTED, codeOf(TENANT_A, BARCODE2 + "0001").getStatus());
+    }
+
+    @Test
+    @DisplayName("新溯源码：SY 码定位 SKU，提交使用 skuId+traceCodes，不依赖条码拼接")
+    void traceCodeResolvesSkuAndReportsByTraceCode() throws Exception {
+        seedSkuCode(TENANT_A, "SY0001", BARCODE1, 900001L, 900001L, QrcodeUniqueCode.STATUS_UNREPORTED);
+        String token = loginStore("S001");
+
+        JsonNode scan = scan(token, qrOf(TENANT_A, "SY0001"));
+        assertEquals(200, scan.get("code").asInt(), "溯源码扫码：" + scan);
+        assertEquals(900001L, scan.at("/data/sku/id").asLong());
+        assertEquals(900001L, scan.at("/data/skuId").asLong());
+        assertEquals("SY0001", scan.at("/data/qrcode/traceCode").asText());
+        assertEquals("SY0001", scan.at("/data/qrcode/uniqueValue").asText());
+
+        JsonNode submit = postJson(token, "/store-api/sale/submit",
+            "{\"requestId\":\"qr-trace-001\",\"items\":[{\"skuId\":900001,\"barcode\":\"" + BARCODE1
+                + "\",\"qty\":1,\"traceCodes\":[\"SY0001\"],\"uniqueValues\":[\"SY0001\"]}]}");
+        assertEquals(200, submit.get("code").asInt(), "溯源码提交：" + submit);
+        assertEquals(QrcodeUniqueCode.STATUS_REPORTED, codeOf(TENANT_A, "SY0001").getStatus());
+    }
+
+    @Test
+    @DisplayName("新溯源码：提交 SKU 与码绑定 SKU 不一致时整单拒绝且不生成销售单")
+    void rejectTraceCodeFromAnotherSku() throws Exception {
+        seedSkuCode(TENANT_A, "SY0002", BARCODE1, 900001L, 900001L, QrcodeUniqueCode.STATUS_UNREPORTED);
+        String token = loginStore("S001");
+
+        JsonNode submit = postJson(token, "/store-api/sale/submit",
+            "{\"requestId\":\"qr-trace-002\",\"items\":[{\"skuId\":900002,\"barcode\":\"" + BARCODE1
+                + "\",\"qty\":1,\"traceCodes\":[\"SY0002\"]}]}");
+        assertNotEquals(200, submit.get("code").asInt(), "跨 SKU 上报应拒绝：" + submit);
+        assertTrue(submit.get("msg").asText().contains("不匹配"), submit.toString());
+        assertEquals(QrcodeUniqueCode.STATUS_UNREPORTED, codeOf(TENANT_A, "SY0002").getStatus());
+        assertEquals(0, jdbcTemplate.queryForObject(
+            "select count(*) from sale_order where request_id = 'qr-trace-002'", Integer.class));
+    }
+
+    @Test
+    @DisplayName("活动限制商家范围时，范围外门店不能上报")
+    void rejectMerchantOutsideActivityScope() throws Exception {
+        TenantHelper.dynamic(TENANT_A, () -> {
+            QrcodeActivity activity = new QrcodeActivity();
+            activity.setId(ACTIVITY_ID);
+            activity.setTenantId(TENANT_A);
+            activity.setName("限定商家活动");
+            activity.setStatus(QrcodeActivity.STATUS_ENABLED);
+            activity.setRewardRule("{\"type\":\"fixed\",\"amountFen\":100}");
+            activity.setPerUserLimit(1);
+            activity.setBudgetLimitFen(0L);
+            activity.setBudgetUsedFen(0L);
+            activity.setMerchantScope("999999");
+            activity.setCreateTime(LocalDateTime.now());
+            activityMapper.insert(activity);
+        });
+        seedSkuCode(TENANT_A, "SY0003", BARCODE1, 900001L, 900001L, QrcodeUniqueCode.STATUS_UNREPORTED);
+        String token = loginStore("S001");
+
+        JsonNode submit = postJson(token, "/store-api/sale/submit",
+            "{\"requestId\":\"qr-trace-003\",\"items\":[{\"skuId\":900001,\"qty\":1,"
+                + "\"traceCodes\":[\"SY0003\"]}]}");
+        assertNotEquals(200, submit.get("code").asInt(), "范围外商家应拒绝：" + submit);
+        assertTrue(submit.get("msg").asText().contains("不在该活动"), submit.toString());
+        assertEquals(QrcodeUniqueCode.STATUS_UNREPORTED, codeOf(TENANT_A, "SY0003").getStatus());
     }
 
     @Test
