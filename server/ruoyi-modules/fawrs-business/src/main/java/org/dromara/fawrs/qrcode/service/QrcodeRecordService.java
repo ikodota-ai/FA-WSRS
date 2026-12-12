@@ -558,6 +558,8 @@ public class QrcodeRecordService {
             view.setExternalUseridMasked(maskExternal(log.getExternalUserid()));
             view.setAmountFen(log.getAmountFen());
             view.setAmountYuan(log.getAmountFen() == null ? null : BigDecimal.valueOf(log.getAmountFen(), 2));
+            view.setPrizeId(log.getPrizeId());
+            view.setPrizeName(log.getPrizeName());
             view.setChannel(log.getChannel());
             view.setChannelOrderNo(log.getChannelOrderNo());
             view.setStatus(log.getStatus());
@@ -616,6 +618,8 @@ public class QrcodeRecordService {
             view.setAmountFen(payment.getAmountFen());
             view.setAmountYuan(payment.getAmountFen() == null ? null
                 : BigDecimal.valueOf(payment.getAmountFen(), 2));
+            view.setPrizeId(payment.getPrizeId());
+            view.setPrizeName(payment.getPrizeName());
             view.setChannel(payment.getChannel());
             view.setStatus(payment.getStatus());
             view.setStatusText(paymentStatusText(payment.getStatus()));
@@ -867,6 +871,7 @@ public class QrcodeRecordService {
         row.setActivityName(view.getActivityName());
         row.setExternalUserid(view.getExternalUseridMasked());
         row.setAmount(formatFen(view.getAmountFen()));
+        row.setPrizeName(view.getPrizeName());
         row.setChannel(channelText(view.getChannel()));
         row.setStatus(view.getStatusText());
         row.setChannelOrderNo(view.getChannelOrderNo());
@@ -884,6 +889,7 @@ public class QrcodeRecordService {
         row.setStoreName(view.getStoreName());
         row.setExternalUserid(view.getExternalUseridMasked());
         row.setAmount(formatFen(view.getAmountFen()));
+        row.setPrizeName(view.getPrizeName());
         row.setChannel(channelText(view.getChannel()));
         row.setStatus(view.getStatusText());
         row.setMchBillNo(view.getMchBillNo());

@@ -14,6 +14,8 @@ import org.dromara.common.satoken.utils.LoginHelper;
 import org.dromara.common.tenant.helper.TenantHelper;
 import org.dromara.fawrs.masterdata.domain.Product;
 import org.dromara.fawrs.masterdata.domain.ProductSku;
+import org.dromara.fawrs.masterdata.domain.SkuBarcode;
+import org.dromara.fawrs.masterdata.mapper.SkuBarcodeMapper;
 import org.dromara.fawrs.masterdata.service.ProductService;
 import org.dromara.fawrs.qrcode.domain.QrcodeBatch;
 import org.dromara.fawrs.qrcode.domain.QrcodeBatchItem;
@@ -32,6 +34,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,6 +68,7 @@ public class QrcodePrintService {
     private final QrcodeBatchItemMapper batchItemMapper;
     private final QrcodeUniqueCodeMapper uniqueCodeMapper;
     private final ProductService productService;
+    private final SkuBarcodeMapper skuBarcodeMapper;
     private final QrcodeSignService signService;
 
     public List<QrcodePrintTemplate> listTemplates() {
@@ -140,17 +144,55 @@ public class QrcodePrintService {
         validateTemplateForBatch(template, batch);
         validateSequenceRange(seqStart, seqEnd);
 
+        List<QrcodeBatchItem> batchItemList = batchItemMapper.selectList(new LambdaQueryWrapper<QrcodeBatchItem>()
+            .eq(QrcodeBatchItem::getBatchId, batchId));
+        Map<Long, QrcodeBatchItem> batchItems = new LinkedHashMap<>();
+        for (QrcodeBatchItem item : batchItemList) {
+            batchItems.put(item.getId(), item);
+        }
+
+        List<String> skuBarcodes = List.of();
+        List<Long> skuBatchItemIds = List.of();
+        if (skuId != null) {
+            skuBarcodes = skuBarcodeMapper.selectList(new LambdaQueryWrapper<SkuBarcode>()
+                    .eq(SkuBarcode::getSkuId, skuId))
+                .stream()
+                .map(SkuBarcode::getBarcode)
+                .filter(StringUtils::isNotBlank)
+                .map(String::trim)
+                .distinct()
+                .toList();
+            skuBatchItemIds = batchItemList.stream()
+                .filter(item -> skuId.equals(item.getSkuId()))
+                .map(QrcodeBatchItem::getId)
+                .toList();
+        }
+
         boolean itemOnly = !traceEnabled(batch) && itemEnabled(batch);
-        List<QrcodeUniqueCode> codes = uniqueCodeMapper.selectList(new LambdaQueryWrapper<QrcodeUniqueCode>()
-            .eq(QrcodeUniqueCode::getBatchId, batchId)
-            .eq(skuId != null, QrcodeUniqueCode::getSkuId, skuId)
+        LambdaQueryWrapper<QrcodeUniqueCode> codeQuery = new LambdaQueryWrapper<QrcodeUniqueCode>()
+            .eq(QrcodeUniqueCode::getBatchId, batchId);
+        if (skuId != null) {
+            List<String> filterBarcodes = skuBarcodes;
+            List<Long> filterItemIds = skuBatchItemIds;
+            codeQuery.and(wrapper -> {
+                wrapper.eq(QrcodeUniqueCode::getSkuId, skuId);
+                if (!filterBarcodes.isEmpty()) {
+                    wrapper.or().in(QrcodeUniqueCode::getBarcode, filterBarcodes);
+                }
+                if (!filterItemIds.isEmpty()) {
+                    wrapper.or().in(QrcodeUniqueCode::getBatchItemId, filterItemIds);
+                }
+            });
+        }
+        codeQuery
             .ge(seqStart != null && itemOnly, QrcodeUniqueCode::getItemSeqNum, seqStart)
             .le(seqEnd != null && itemOnly, QrcodeUniqueCode::getItemSeqNum, seqEnd)
             .ge(seqStart != null && !itemOnly, QrcodeUniqueCode::getSeqNum, seqStart)
             .le(seqEnd != null && !itemOnly, QrcodeUniqueCode::getSeqNum, seqEnd)
             .orderByAsc(itemOnly, QrcodeUniqueCode::getBarcode)
             .orderByAsc(itemOnly, QrcodeUniqueCode::getItemSeqNum)
-            .orderByAsc(!itemOnly, QrcodeUniqueCode::getSeqNum));
+            .orderByAsc(!itemOnly, QrcodeUniqueCode::getSeqNum);
+        List<QrcodeUniqueCode> codes = uniqueCodeMapper.selectList(codeQuery);
         if (codes.isEmpty()) {
             throw new ServiceException("打印范围内没有可打印的码");
         }
@@ -158,16 +200,12 @@ public class QrcodePrintService {
             throw new ServiceException("单次最多打印 2000 枚，请缩小序号范围");
         }
 
-        Map<Long, QrcodeBatchItem> batchItems = new LinkedHashMap<>();
-        for (QrcodeBatchItem item : batchItemMapper.selectList(new LambdaQueryWrapper<QrcodeBatchItem>()
-            .eq(QrcodeBatchItem::getBatchId, batchId))) {
-            batchItems.put(item.getId(), item);
-        }
         List<LabelData> labels = new ArrayList<>();
         List<String> missingSnapshotCodes = new ArrayList<>();
+        Map<String, Map<String, String>> productLookupCache = new HashMap<>();
         for (QrcodeUniqueCode code : codes) {
-            QrcodeBatchItem item = code.getBatchItemId() == null ? null : batchItems.get(code.getBatchItemId());
-            Map<String, String> fields = snapshotFields(code, item);
+            QrcodeBatchItem item = resolveBatchItem(code, batchItems, batchItemList);
+            Map<String, String> fields = snapshotFields(code, item, productLookupCache);
             if (fields == null) {
                 missingSnapshotCodes.add(code.getUniqueValue());
                 continue;
@@ -196,7 +234,37 @@ public class QrcodePrintService {
         }
     }
 
-    private Map<String, String> snapshotFields(QrcodeUniqueCode code, QrcodeBatchItem item) {
+    private QrcodeBatchItem resolveBatchItem(QrcodeUniqueCode code, Map<Long, QrcodeBatchItem> batchItems,
+                                             List<QrcodeBatchItem> batchItemList) {
+        QrcodeBatchItem direct = code.getBatchItemId() == null ? null : batchItems.get(code.getBatchItemId());
+        if (direct != null && StringUtils.isNotBlank(direct.getProductSnapshot())) {
+            return direct;
+        }
+        if (StringUtils.isNotBlank(code.getBarcode())) {
+            QrcodeBatchItem barcodeMatch = batchItemList.stream()
+                .filter(item -> code.getBarcode().equals(item.getBarcodeSnapshot()))
+                .filter(item -> StringUtils.isNotBlank(item.getProductSnapshot()))
+                .findFirst()
+                .orElse(null);
+            if (barcodeMatch != null) {
+                return barcodeMatch;
+            }
+        }
+        if (code.getSkuId() != null) {
+            QrcodeBatchItem skuMatch = batchItemList.stream()
+                .filter(item -> code.getSkuId().equals(item.getSkuId()))
+                .filter(item -> StringUtils.isNotBlank(item.getProductSnapshot()))
+                .findFirst()
+                .orElse(null);
+            if (skuMatch != null) {
+                return skuMatch;
+            }
+        }
+        return direct;
+    }
+
+    private Map<String, String> snapshotFields(QrcodeUniqueCode code, QrcodeBatchItem item,
+                                               Map<String, Map<String, String>> productLookupCache) {
         Map<String, String> fields = new LinkedHashMap<>();
         if (item != null && StringUtils.isNotBlank(item.getProductSnapshot())) {
             try {
@@ -206,18 +274,22 @@ public class QrcodePrintService {
                 fields.clear();
             }
         }
-        if (fields.isEmpty() && code.getSkuId() != null) {
-            Map<String, Object> hit = productService.findBySkuId(code.getSkuId());
-            if (hit != null) {
-                Product product = (Product) hit.get("product");
-                ProductSku sku = (ProductSku) hit.get("sku");
-                fields.put("brand", product.getBrand());
-                fields.put("productCode", product.getCode());
-                fields.put("productName", product.getName());
-                fields.put("colorName", sku.getColorName());
-                fields.put("sizeName", sku.getSizeName());
-                fields.put("retailPrice", product.getRetailPrice() == null ? "" : product.getRetailPrice().toPlainString());
-                fields.put("barcode", String.valueOf(hit.get("barcode")));
+        if (fields.isEmpty()) {
+            Map<String, String> currentProduct = null;
+            if (code.getSkuId() != null) {
+                currentProduct = productFieldsBySku(code.getSkuId(), productLookupCache);
+            }
+            if (currentProduct == null && item != null && item.getSkuId() != null) {
+                currentProduct = productFieldsBySku(item.getSkuId(), productLookupCache);
+            }
+            if (currentProduct == null && StringUtils.isNotBlank(code.getBarcode())) {
+                currentProduct = productFieldsByBarcode(code.getBarcode(), productLookupCache);
+            }
+            if (currentProduct == null && item != null && StringUtils.isNotBlank(item.getBarcodeSnapshot())) {
+                currentProduct = productFieldsByBarcode(item.getBarcodeSnapshot(), productLookupCache);
+            }
+            if (currentProduct != null) {
+                fields.putAll(currentProduct);
             }
         }
         if (fields.isEmpty()) {
@@ -228,6 +300,52 @@ public class QrcodePrintService {
         if (StringUtils.isBlank(fields.get("barcode"))) {
             fields.put("barcode", code.getBarcode());
         }
+        if (StringUtils.isBlank(fields.get("barcode")) && item != null) {
+            fields.put("barcode", item.getBarcodeSnapshot());
+        }
+        return fields;
+    }
+
+    private Map<String, String> productFieldsBySku(Long skuId,
+                                                    Map<String, Map<String, String>> cache) {
+        String cacheKey = "sku:" + skuId;
+        if (cache.containsKey(cacheKey)) {
+            return cache.get(cacheKey);
+        }
+        Map<String, String> fields = productFields(productService.findBySkuId(skuId));
+        cache.put(cacheKey, fields);
+        return fields;
+    }
+
+    private Map<String, String> productFieldsByBarcode(String barcode,
+                                                        Map<String, Map<String, String>> cache) {
+        String normalizedBarcode = barcode.trim();
+        String cacheKey = "barcode:" + normalizedBarcode;
+        if (cache.containsKey(cacheKey)) {
+            return cache.get(cacheKey);
+        }
+        Map<String, String> fields = productFields(productService.findByBarcode(normalizedBarcode));
+        cache.put(cacheKey, fields);
+        return fields;
+    }
+
+    private Map<String, String> productFields(Map<String, Object> hit) {
+        if (hit == null) {
+            return null;
+        }
+        Product product = (Product) hit.get("product");
+        ProductSku sku = (ProductSku) hit.get("sku");
+        if (product == null || sku == null) {
+            return null;
+        }
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("brand", product.getBrand());
+        fields.put("productCode", product.getCode());
+        fields.put("productName", product.getName());
+        fields.put("colorName", sku.getColorName());
+        fields.put("sizeName", sku.getSizeName());
+        fields.put("retailPrice", product.getRetailPrice() == null ? "" : product.getRetailPrice().toPlainString());
+        fields.put("barcode", hit.get("barcode") == null ? null : String.valueOf(hit.get("barcode")));
         return fields;
     }
 

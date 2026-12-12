@@ -440,7 +440,7 @@
 | claim_enabled | char(1) | NO |  | 1 | V31 是否启用领奖；0 时 reward_rule 为空且公开页仅溯源 |
 | claim_start_time | datetime | YES |  |  | 领奖开始时间 |
 | claim_end_time | datetime | YES |  |  | 领奖结束时间 |
-| reward_rule | varchar(500) | YES |  |  | 红包规则JSON（fixed金额amountFen / random区间minFen~maxFen）；V31 关闭领奖时为 NULL |
+| reward_rule | varchar(500) | YES |  |  | 红包规则JSON；V32 为 `{"type":"pool","quantityMode":"auto/manual"}`；V31 关闭领奖时为 NULL |
 | per_user_limit | int(11) | NO |  | 1 | 每用户每活动限领次数 |
 | budget_limit_fen | bigint(20) | NO |  | 0 | 预算上限（分，0=不限） |
 | budget_used_fen | bigint(20) | NO |  | 0 | 已发放累计（分，发放时原子累加） |
@@ -578,6 +578,25 @@
 | user_agent | varchar(500) | YES |  |  | UA |
 | create_time | datetime | YES |  |  | 创建时间 |
 
+### `qrcode_prize` 活动奖项与库存（V32）
+
+| 字段 | 类型 | 可空 | 键 | 默认 | 说明 |
+|---|---|---|---|---|---|
+| id | bigint(20) | NO | PRI |  | 奖项 ID |
+| tenant_id | varchar(20) | NO | MUL |  | 企业 ID |
+| activity_id | bigint(20) | NO | MUL |  | 活动 ID |
+| name | varchar(64) | NO |  |  | 奖项名称 |
+| amount_type | varchar(10) | NO |  |  | fixed 固定金额 / random 随机区间 |
+| amount_fen | int(11) | YES |  |  | 固定金额（分） |
+| min_fen/max_fen | int(11) | YES |  |  | 随机金额上下限（分） |
+| probability_bp | int(11) | NO |  | 0 | 概率（万分比）；普通奖项合计≤10000，保底为0并承接剩余概率 |
+| total_qty | int(11) | NO |  | 0 | 总份数；auto 模式保底份数由码量自动重算 |
+| occupied_qty | int(11) | NO |  | 0 | 已预占份数；成功/处理中/未知占用，明确失败释放 |
+| is_fallback | char(1) | NO |  | 0 | 是否保底奖；每活动恰好一个 |
+| status | char(1) | NO |  | 0 | 0正常/1停用；保底奖不可停用 |
+| sort_no | int(11) | NO |  | 0 | 抽奖区间顺序 |
+| create_time/update_time | datetime | YES |  |  | 创建/更新时间 |
+
 ### `qrcode_claim_log` 活码领取记录
 
 | 字段 | 类型 | 可空 | 键 | 默认 | 说明 |
@@ -589,6 +608,8 @@
 | activity_id | bigint(20) | NO |  |  | 所属活动 |
 | external_userid | varchar(128) | YES |  |  | 企微 external_userid（脱敏） |
 | amount_fen | int(11) | YES |  |  | 金额（分，V17 起可空：失败留痕无金额） |
+| prize_id | bigint(20) | YES |  |  | 奖项 ID 快照（V32） |
+| prize_name | varchar(64) | YES |  |  | 奖项名称快照（V32） |
 | channel | varchar(20) | YES |  |  | 发放通道（wework_redpack/wx_transfer/mock，V17 起可空） |
 | channel_order_no | varchar(128) | YES |  |  | 通道单号 |
 | status | varchar(1) | NO |  |  | 状态（0成功/1失败） |
@@ -626,6 +647,8 @@
 | user_hash | char(64) | NO | MUL |  | external_userid 稳定哈希，用于限领 |
 | mch_billno | varchar(32) | YES | UNI |  | 原商户单号；发放/查询始终使用此单，不得换单重付 |
 | amount_fen | int(11) | NO |  |  | 发放金额（分） |
+| prize_id | bigint(20) | YES | MUL |  | 奖项 ID 快照（V32） |
+| prize_name | varchar(64) | YES |  |  | 奖项名称快照（V32） |
 | channel | varchar(20) | NO |  | wework_redpack | 通道（wework_redpack/mock） |
 | status | varchar(16) | NO | MUL |  | PROCESSING/UNKNOWN/SUCCESS/FAILED |
 | channel_order_no | varchar(128) | YES |  |  | 企业微信/微信支付通道单号 |

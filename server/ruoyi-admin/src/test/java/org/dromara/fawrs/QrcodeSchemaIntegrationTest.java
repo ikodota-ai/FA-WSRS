@@ -135,6 +135,27 @@ class QrcodeSchemaIntegrationTest {
     }
 
     @Test
+    @DisplayName("V32：奖项库存表和订单/记录奖项快照字段存在")
+    void v32PrizePoolSchemaExists() {
+        Integer tableCount = jdbcTemplate.queryForObject(
+            "select count(*) from information_schema.tables "
+                + "where table_schema = database() and table_name = 'qrcode_prize'", Integer.class);
+        assertEquals(1, tableCount, "奖项库存表必须存在");
+
+        Integer orderColumns = jdbcTemplate.queryForObject(
+            "select count(*) from information_schema.columns "
+                + "where table_schema = database() and table_name = 'qrcode_payment_order' "
+                + "and column_name in ('prize_id','prize_name')", Integer.class);
+        assertEquals(2, orderColumns, "支付单必须保存奖项快照");
+
+        Integer logColumns = jdbcTemplate.queryForObject(
+            "select count(*) from information_schema.columns "
+                + "where table_schema = database() and table_name = 'qrcode_claim_log' "
+                + "and column_name in ('prize_id','prize_name')", Integer.class);
+        assertEquals(2, logColumns, "领取记录必须保存奖项快照");
+    }
+
+    @Test
     @DisplayName("租户隔离：活动/唯一码按租户上下文过滤，互不可见")
     void tenantIsolation() {
         Long activityId = TenantHelper.dynamic(TENANT_A, () -> {

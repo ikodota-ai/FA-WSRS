@@ -26,6 +26,9 @@ public class QrcodePaymentExportRow {
     @ExcelProperty("金额（元）")
     private String amount;
 
+    @ExcelProperty("奖项")
+    private String prizeName;
+
     @ExcelProperty("通道")
     private String channel;
 

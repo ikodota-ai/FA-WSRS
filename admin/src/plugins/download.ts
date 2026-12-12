@@ -1,6 +1,6 @@
 import axios from 'axios';
 import FileSaver from 'file-saver';
-import errorCode from '@/utils/errorCode';
+import { resolveErrorMessage } from '@/utils/errorCode';
 import { blobValidate } from '@/utils/ruoyi';
 import { LoadingInstance } from 'element-plus/es/components/loading/src/loading';
 import { globalHeaders } from '@/utils/request';
@@ -59,7 +59,7 @@ export default {
   async printErrMsg(data: any) {
     const resText = await data.text();
     const rspObj = JSON.parse(resText);
-    const errMsg = errorCode[rspObj.code] || rspObj.msg || errorCode['default'];
+    const errMsg = resolveErrorMessage(rspObj.code, rspObj.msg);
     ElMessage.error(errMsg);
   }
 };

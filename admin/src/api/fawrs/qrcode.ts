@@ -1,6 +1,29 @@
 import request from '@/utils/request';
 import { AxiosPromise } from 'axios';
 
+export type QrcodePrizeAmountType = 'fixed' | 'random';
+export type QrcodePrizeQuantityMode = 'auto' | 'manual';
+
+export interface QrcodePrize {
+  id?: number;
+  activityId?: number;
+  name: string;
+  amountType: QrcodePrizeAmountType;
+  amountFen?: number | null;
+  minFen?: number | null;
+  maxFen?: number | null;
+  probabilityBp: number;
+  totalQty: number;
+  occupiedQty?: number;
+  remainingQty?: number;
+  successQty?: number;
+  pendingQty?: number;
+  failedQty?: number;
+  isFallback: '0' | '1';
+  status: '0' | '1';
+  sortNo?: number;
+}
+
 // 活码活动分页
 export function pageQrcodeActivity(query: { pageNum: number; pageSize: number; keyword?: string; status?: string }) {
   return request({

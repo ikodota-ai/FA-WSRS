@@ -1,9 +1,7 @@
 <template>
   <div>
     <el-alert type="warning" :closable="false" show-icon class="mb-2">
-      <template #title>
-        “结果待确认”表示微信尚未给出明确结果，请先同步原商户单号；系统不会换单或重复付款。只有明确失败才会释放预算和码锁。
-      </template>
+      <template #title> “结果待确认”表示微信尚未给出明确结果，请先同步原商户单号；系统不会换单或重复付款。只有明确失败才会释放预算和码锁。 </template>
     </el-alert>
 
     <el-form :inline="true" class="record-filters">
@@ -31,11 +29,24 @@
         </el-select>
       </el-form-item>
       <el-form-item label="创建时间">
-        <el-date-picker v-model="dateRange" type="datetimerange" range-separator="至" start-placeholder="开始时间"
-          end-placeholder="结束时间" value-format="YYYY-MM-DD HH:mm:ss" style="width: 330px" />
+        <el-date-picker
+          v-model="dateRange"
+          type="datetimerange"
+          range-separator="至"
+          start-placeholder="开始时间"
+          end-placeholder="结束时间"
+          value-format="YYYY-MM-DD HH:mm:ss"
+          style="width: 330px"
+        />
       </el-form-item>
       <el-form-item label="关键字">
-        <el-input v-model="queryParams.keyword" placeholder="溯源码 / 商户单号 / 通道单号 / 联系人" clearable style="width: 250px" @keyup.enter="handleQuery" />
+        <el-input
+          v-model="queryParams.keyword"
+          placeholder="溯源码 / 商户单号 / 通道单号 / 联系人"
+          clearable
+          style="width: 250px"
+          @keyup.enter="handleQuery"
+        />
       </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="Search" @click="handleQuery">搜索</el-button>
@@ -50,6 +61,9 @@
       <el-table-column label="活动" prop="activityName" min-width="130" show-overflow-tooltip />
       <el-table-column label="金额（元）" width="100" align="right">
         <template #default="scope">{{ fenToYuan(scope.row.amountFen) }}</template>
+      </el-table-column>
+      <el-table-column label="奖项" prop="prizeName" min-width="120" show-overflow-tooltip>
+        <template #default="scope">{{ scope.row.prizeName || '-' }}</template>
       </el-table-column>
       <el-table-column label="状态" width="116" align="center">
         <template #default="scope">
@@ -84,14 +98,20 @@
       </el-table-column>
       <el-table-column label="操作" width="112" align="center" fixed="right">
         <template #default="scope">
-          <el-button v-if="!isTerminal(scope.row.status)" v-hasPermi="['fawrs:qrcode:edit']" link type="primary"
-            :loading="syncingId === scope.row.id" @click="handleSync(scope.row)">同步结果</el-button>
+          <el-button
+            v-if="!isTerminal(scope.row.status)"
+            v-hasPermi="['fawrs:qrcode:edit']"
+            link
+            type="primary"
+            :loading="syncingId === scope.row.id"
+            @click="handleSync(scope.row)"
+            >同步结果</el-button
+          >
           <span v-else class="record-subtext">{{ scope.row.successTime || '已完结' }}</span>
         </template>
       </el-table-column>
     </el-table>
-    <pagination v-show="total > 0" v-model:page="queryParams.pageNum" v-model:limit="queryParams.pageSize"
-      :total="total" @pagination="getList" />
+    <pagination v-show="total > 0" v-model:page="queryParams.pageNum" v-model:limit="queryParams.pageSize" :total="total" @pagination="getList" />
   </div>
 </template>
 
@@ -128,8 +148,7 @@ const queryParams = reactive<{
   keyword?: string;
 }>({ pageNum: 1, pageSize: 10 });
 
-const filteredStores = computed(() => props.storeOptions.filter((store) =>
-  !queryParams.merchantId || store.merchantId === queryParams.merchantId));
+const filteredStores = computed(() => props.storeOptions.filter((store) => !queryParams.merchantId || store.merchantId === queryParams.merchantId));
 
 function buildFilters(): QrcodePaymentRecordQuery {
   return {

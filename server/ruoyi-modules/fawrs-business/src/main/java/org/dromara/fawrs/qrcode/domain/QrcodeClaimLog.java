@@ -38,6 +38,8 @@ public class QrcodeClaimLog {
     private String externalUserid;
     /** 金额（分） */
     private Integer amountFen;
+    private Long prizeId;
+    private String prizeName;
     /** 发放通道（wework_redpack/wx_transfer/mock） */
     private String channel;
     /** 通道单号 */

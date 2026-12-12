@@ -17,6 +17,7 @@ import org.dromara.fawrs.qrcode.domain.QrcodeActivity;
 import org.dromara.fawrs.qrcode.domain.QrcodeClaimTicket;
 import org.dromara.fawrs.qrcode.domain.QrcodeClaimLog;
 import org.dromara.fawrs.qrcode.domain.QrcodePaymentOrder;
+import org.dromara.fawrs.qrcode.domain.QrcodePrize;
 import org.dromara.fawrs.qrcode.domain.QrcodeScanLog;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.domain.QrcodeWeworkBind;
@@ -35,7 +36,6 @@ import org.dromara.fawrs.wechatopen.mapper.TenantBrandMapper;
 
 import org.springframework.stereotype.Service;
 import java.math.RoundingMode;
-import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -53,8 +53,6 @@ import java.util.List;
 public class QrcodeLandingService {
 
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-    private static final SecureRandom RANDOM = new SecureRandom();
-
     private final QrcodeUniqueCodeMapper uniqueCodeMapper;
     private final QrcodeScanLogMapper scanLogMapper;
     private final QrcodeClaimLogMapper claimLogMapper;
@@ -72,6 +70,7 @@ public class QrcodeLandingService {
     private final QrcodeClaimOrderService claimOrderService;
     private final QrcodeSkuService skuService;
     private final SaleOrderQrcodeMapper orderQrcodeMapper;
+    private final QrcodePrizeService prizeService;
 
     // ---------- 落地页 ----------
 
@@ -380,17 +379,22 @@ public class QrcodeLandingService {
         return row;
     }
 
-    private int drawAmount(QrcodeActivity activity) {
-        JSONObject rule = JSONUtil.parseObj(activity.getRewardRule());
-        if ("random".equals(rule.getStr("type"))) {
-            int min = ((Number) rule.getOrDefault("minFen", 1)).intValue();
-            int max = ((Number) rule.getOrDefault("maxFen", min)).intValue();
-            return min + RANDOM.nextInt(Math.max(1, max - min + 1));
-        }
-        return ((Number) rule.getOrDefault("amountFen", 0)).intValue();
-    }
-
     private String amountPreview(QrcodeActivity activity) {
+        if (QrcodePrizeService.isPool(activity.getRewardRule())) {
+            List<QrcodePrize> prizes = prizeService.listEnabled(activity.getId()).stream()
+                .filter(prize -> prize.getTotalQty() != null
+                    && prize.getTotalQty() > (prize.getOccupiedQty() == null ? 0 : prize.getOccupiedQty()))
+                .toList();
+            if (prizes.isEmpty()) {
+                return "现金红包";
+            }
+            int minimum = prizes.stream().mapToInt(this::minimumAmount).min().orElse(0);
+            int maximum = prizes.stream().mapToInt(this::maximumAmount).max().orElse(minimum);
+            if (minimum == maximum) {
+                return fenToYuan(minimum) + " 元";
+            }
+            return fenToYuan(minimum) + "~" + fenToYuan(maximum) + " 元";
+        }
         JSONObject rule = JSONUtil.parseObj(activity.getRewardRule());
         if ("random".equals(rule.getStr("type"))) {
             return fenToYuan(((Number) rule.getOrDefault("minFen", 0)).intValue())
@@ -401,6 +405,18 @@ public class QrcodeLandingService {
 
     private String fenToYuan(int fen) {
         return String.format("%.2f", fen / 100.0);
+    }
+
+    private int minimumAmount(QrcodePrize prize) {
+        return QrcodePrize.AMOUNT_RANDOM.equals(prize.getAmountType())
+            ? Math.max(0, prize.getMinFen() == null ? 0 : prize.getMinFen())
+            : Math.max(0, prize.getAmountFen() == null ? 0 : prize.getAmountFen());
+    }
+
+    private int maximumAmount(QrcodePrize prize) {
+        return QrcodePrize.AMOUNT_RANDOM.equals(prize.getAmountType())
+            ? Math.max(minimumAmount(prize), prize.getMaxFen() == null ? 0 : prize.getMaxFen())
+            : minimumAmount(prize);
     }
 
     private List<String> traceLines(QrcodeUniqueCode code, QrcodeActivity activity, long visits) {

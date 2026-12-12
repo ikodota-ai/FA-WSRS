@@ -45,6 +45,7 @@ public class QrcodeGenerateService {
     private final QrcodeBatchMapper batchMapper;
     private final QrcodeBatchItemMapper batchItemMapper;
     private final QrcodeUniqueCodeMapper uniqueCodeMapper;
+    private final QrcodePrizeService prizeService;
 
     @Transactional(rollbackFor = Exception.class)
     public QrcodeBatch generate(String tenantId, Long operatorId, QrcodeGenerateBody body, String sourceFile) {
@@ -280,6 +281,7 @@ public class QrcodeGenerateService {
                 traceCursor = traceEnd + 1;
             }
         }
+        prizeService.recalculateAutoFallback(activity);
     }
 
     private String productSnapshotJson(QrcodeSkuService.SkuSnapshot snapshot) {

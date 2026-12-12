@@ -334,8 +334,8 @@ async function handleUpdate(row: ProductVO) {
 }
 
 async function handleDownloadTemplate() {
-  const response = await downloadProductImportTemplate();
-  const url = URL.createObjectURL(new Blob([response.data]));
+  const blob = await downloadProductImportTemplate();
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
   link.download = '商品新增导入模板.xlsx';

@@ -25,7 +25,7 @@ yum install -y redis && systemctl enable --now redis
 # 2.3 RDS：建库 + 导入
 mysql -h rm-xxx.mysql.rds.aliyuncs.com -ufawrs -p --default-character-set=utf8mb4
   CREATE DATABASE fawrs DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
-# 推荐：OEM 种子一把导入（框架+全部 V1-V31 迁移+裁剪后干净基线，无演示账号/演示租户）
+# 推荐：OEM 种子一把导入（框架+全部 V1-V32 迁移+裁剪后干净基线，无演示账号/演示租户）
 mysql -h rm-xxx -ufawrs -p --default-character-set=utf8mb4 fawrs < server/script/sql/fawrs/fawrs-oem-seed.sql
 # 种子含 admin/admin123（框架默认），上线后第一件事改密；平台公司名在「企业管理/部门管理」改为自有公司
 
@@ -108,11 +108,11 @@ nginx -t && systemctl reload nginx
 
 1. 备份（backup.sh 手动跑一次）
 2. 按版本顺序执行增量 SQL（server/script/sql/fawrs/V*.sql，幂等性自行核对）
-   - 若 V26 尚未执行，先执行 `V26__fawrs_product_excel_import.sql`；随后按顺序核对并执行 `V27__fawrs_trace_sku_print.sql`、`V28__fawrs_qrcode_record_index.sql`、`V29__fawrs_wework_redpack_order.sql`、`V30__fawrs_label_designer.sql`、`V31__fawrs_item_code_production.sql`。可先运行 `deploy/qrcode-v26-v30-preflight.sql` 与 `deploy/qrcode-v31-preflight.sql` 核对已有对象及商品重复键。
+   - 若 V26 尚未执行，先执行 `V26__fawrs_product_excel_import.sql`；随后按顺序核对并执行 `V27__fawrs_trace_sku_print.sql`、`V28__fawrs_qrcode_record_index.sql`、`V29__fawrs_wework_redpack_order.sql`、`V30__fawrs_label_designer.sql`、`V31__fawrs_item_code_production.sql`、`V32__qrcode_prize_pool.sql`。可先运行对应预检 SQL 核对已有对象及商品重复键。
    - V27 新增全局发号序列、批次 SKU 明细和打印模板；V28 补记录索引；V29 新增加微意图、红包发放单及企微支付字段，并给码和绑定表加发放锁/openid 等列。执行后重新登录。
-   - V27–V31 含 `ALTER TABLE`，低峰执行并评估锁表时间；每条迁移成功后记录版本，不要重复执行已成功的 `ADD COLUMN/ADD KEY`。V30 只新增 `qrcode_print_template.design_json`；V31 新增活动领奖开关、批次双开关、单件码字段/序列表并放宽溯源字段可空约束。执行前用预检 SQL 核对，已存在的列/索引不要重复添加。中途失败先停止发布并按具体错误处理。
-3. **V31 必须先执行数据库迁移，再替换新 jar**，随后 `systemctl restart fawrs-server`；最后替换 Admin dist 并强制刷新。新 jar 会读写 `claim_enabled/item_code/item_seq_*`，不要跳过 V31。详细验收与回退步骤见 `deploy/V31-ITEM-CODE-UPGRADE.md`。
-4. 回滚：换回原 jar 和前端包；保留 V27–V31 新表/新列，旧版本代码可忽略。存在发放单和资金记录时不得直接删除 V29 表；只有确认无资金数据并完成备份后才考虑回退数据库。
+   - V27–V32 含 `ALTER TABLE`，低峰执行并评估锁表时间；每条迁移成功后记录版本，不要重复执行已成功的 `ADD COLUMN/ADD KEY`。V32 新增奖项表、支付单/领取记录奖项快照，并把旧 fixed/random 活动迁移为单保底奖项。执行前用预检 SQL 核对，已存在的列/索引不要重复添加。中途失败先停止发布并按具体错误处理。
+3. **V32 必须先执行数据库迁移，再替换新 jar**，随后 `systemctl restart fawrs-server`；最后替换 Admin dist 并强制刷新。新 jar 会读写 `qrcode_prize/prize_id/prize_name`，不要跳过 V32。详细验收与回退步骤见 `deploy/V32-PRIZE-POOL-UPGRADE.md`。
+4. 回滚：换回原 jar 和前端包；保留 V27–V32 新表/新列，旧版本代码可忽略。存在发放单和资金记录时不得直接删除 V29/V32 表；只有确认无资金数据并完成备份后才考虑回退数据库。
 
 ### 7.1 存量 RDS 升级命令示例
 
@@ -129,6 +129,8 @@ mysql --default-character-set=utf8mb4 -h<RDS_HOST> -u<USER> -p <DB_NAME> \
   < server/script/sql/fawrs/V30__fawrs_label_designer.sql
 mysql --default-character-set=utf8mb4 -h<RDS_HOST> -u<USER> -p <DB_NAME> \
   < server/script/sql/fawrs/V31__fawrs_item_code_production.sql
+mysql --default-character-set=utf8mb4 -h<RDS_HOST> -u<USER> -p <DB_NAME> \
+  < server/script/sql/fawrs/V32__qrcode_prize_pool.sql
 ```
 
 生产使用 RDS 自动备份/快照时可不再部署 `backup.sh`，但发布前必须确认备份可用并记录当前 jar、Admin/H5/小程序版本。不要用 OEM 空库种子覆盖生产库。

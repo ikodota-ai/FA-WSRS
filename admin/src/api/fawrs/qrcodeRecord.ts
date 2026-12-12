@@ -91,6 +91,8 @@ export interface QrcodeClaimRecord {
   externalUseridMasked?: string;
   amountFen: number;
   amountYuan?: number;
+  prizeId?: number;
+  prizeName?: string;
   channel: string;
   channelOrderNo?: string;
   status: string;
@@ -111,6 +113,8 @@ export interface QrcodePaymentRecord {
   externalUseridMasked?: string;
   amountFen: number;
   amountYuan?: number;
+  prizeId?: number;
+  prizeName?: string;
   channel: string;
   status: 'PROCESSING' | 'UNKNOWN' | 'SUCCESS' | 'FAILED' | string;
   statusText?: string;

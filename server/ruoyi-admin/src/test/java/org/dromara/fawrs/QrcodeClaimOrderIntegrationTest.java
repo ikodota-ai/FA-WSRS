@@ -7,6 +7,7 @@ import org.dromara.common.tenant.helper.TenantHelper;
 import org.dromara.fawrs.qrcode.domain.QrcodeActivity;
 import org.dromara.fawrs.qrcode.domain.QrcodeClaimTicket;
 import org.dromara.fawrs.qrcode.domain.QrcodePaymentOrder;
+import org.dromara.fawrs.qrcode.domain.QrcodePrize;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.domain.QrcodeWeworkBind;
 import org.dromara.fawrs.qrcode.domain.TenantWeworkConfig;
@@ -16,6 +17,7 @@ import org.dromara.fawrs.qrcode.gateway.RedpackService;
 import org.dromara.fawrs.qrcode.gateway.RedpackStatus;
 import org.dromara.fawrs.qrcode.mapper.QrcodeActivityMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodePaymentOrderMapper;
+import org.dromara.fawrs.qrcode.mapper.QrcodePrizeMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeWeworkBindMapper;
 import org.dromara.fawrs.qrcode.mapper.TenantWeworkConfigMapper;
@@ -24,6 +26,7 @@ import org.dromara.fawrs.qrcode.service.QrcodeActivityService;
 import org.dromara.fawrs.qrcode.service.QrcodeClaimTicketService;
 import org.dromara.fawrs.qrcode.service.QrcodeClaimOrderService;
 import org.dromara.fawrs.qrcode.service.QrcodePaymentService;
+import org.dromara.fawrs.qrcode.service.QrcodePrizeService;
 import org.dromara.fawrs.qrcode.service.QrcodeReportService;
 import org.dromara.fawrs.qrcode.service.QrcodeSignService;
 import org.dromara.fawrs.qrcode.service.TenantWeworkConfigService;
@@ -87,6 +90,10 @@ class QrcodeClaimOrderIntegrationTest {
     private QrcodeWeworkBindMapper bindMapper;
     @Autowired
     private QrcodePaymentOrderMapper paymentOrderMapper;
+    @Autowired
+    private QrcodePrizeMapper prizeMapper;
+    @Autowired
+    private QrcodePrizeService prizeService;
     @Autowired
     private TenantWeworkConfigMapper configMapper;
     @Autowired
@@ -364,6 +371,193 @@ class QrcodeClaimOrderIntegrationTest {
     }
 
     @Test
+    void poolDrawMovesToFallbackAfterNormalStockExhaustedAndStopsWhenFallbackEmpty() {
+        seedActivity(0L, 10, null);
+        usePoolRule("manual");
+        QrcodePrize normal = seedPrize("199元大奖", 19900, 10000, 1, false);
+        QrcodePrize fallback = seedPrize("保底奖", 100, 0, 1, true);
+
+        CodeFixture first = seedReportedCode("SYPRIZE0001", UID + "-1");
+        QrcodePaymentOrder firstOrder = createOrder(first);
+        assertEquals(19900, firstOrder.getAmountFen());
+        assertEquals(normal.getId(), firstOrder.getPrizeId());
+
+        CodeFixture second = seedReportedCode("SYPRIZE0002", UID + "-2");
+        QrcodePaymentOrder secondOrder = createOrder(second);
+        assertEquals(100, secondOrder.getAmountFen());
+        assertEquals(fallback.getId(), secondOrder.getPrizeId());
+
+        CodeFixture third = seedReportedCode("SYPRIZE0003", UID + "-3");
+        ServiceException error = assertThrows(ServiceException.class, () -> createOrder(third));
+        assertTrue(error.getMessage().contains("发完"), error.getMessage());
+        assertEquals(1, prize(normal.getId()).getOccupiedQty());
+        assertEquals(1, prize(fallback.getId()).getOccupiedQty());
+    }
+
+    @Test
+    void failedPaymentReleasesPrizeStockAndBudgetForRetry() {
+        seedActivity(100000L, 10, null);
+        usePoolRule("manual");
+        QrcodePrize normal = seedPrize("1元奖", 100, 10000, 1, false);
+        seedPrize("保底奖", 100, 0, 5, true);
+
+        CodeFixture first = seedReportedCode("SYPRIZE0011", UID + "-11");
+        QrcodePaymentOrder firstOrder = createOrder(first);
+        assertEquals(normal.getId(), firstOrder.getPrizeId());
+        assertEquals(1, prize(normal.getId()).getOccupiedQty());
+        assertEquals(100, activity().getBudgetUsedFen());
+
+        orderService.markFailed(firstOrder.getId(), "TEST_FAIL", "测试明确失败");
+        assertEquals(0, prize(normal.getId()).getOccupiedQty());
+        assertEquals(0L, activity().getBudgetUsedFen());
+
+        CodeFixture second = seedReportedCode("SYPRIZE0012", UID + "-12");
+        QrcodePaymentOrder secondOrder = createOrder(second);
+        assertEquals(normal.getId(), secondOrder.getPrizeId());
+        assertEquals(1, prize(normal.getId()).getOccupiedQty());
+    }
+
+    @Test
+    void insufficientBudgetForNormalPrizeFallsBackAndReleasesNormalStock() {
+        seedActivity(150L, 10, null);
+        usePoolRule("manual");
+        QrcodePrize normal = seedPrize("199元大奖", 19900, 10000, 1, false);
+        QrcodePrize fallback = seedPrize("保底奖", 100, 0, 2, true);
+
+        CodeFixture fixture = seedReportedCode("SYPRIZE0013", UID + "-13");
+        QrcodePaymentOrder order = createOrder(fixture);
+
+        assertEquals(fallback.getId(), order.getPrizeId());
+        assertEquals("保底奖", order.getPrizeName());
+        assertEquals(100, order.getAmountFen());
+        assertEquals(0, prize(normal.getId()).getOccupiedQty());
+        assertEquals(1, prize(fallback.getId()).getOccupiedQty());
+        assertEquals(100L, activity().getBudgetUsedFen());
+    }
+
+    @Test
+    void autoFallbackQuantityTracksGeneratedCodeTotal() {
+        seedActivity(0L, 10, null);
+        usePoolRule("auto");
+        QrcodePrize normal = seedPrize("普通奖", 100, 10000, 1, false);
+        QrcodePrize fallback = seedPrize("保底奖", 100, 0, 0, true);
+        seedReportedCode("SYPRIZE0021", UID + "-21");
+        seedReportedCode("SYPRIZE0022", UID + "-22");
+
+        TenantHelper.dynamic(TENANT_A, () -> prizeService.recalculateAutoFallback(ACTIVITY_ID));
+
+        assertEquals(1, prize(fallback.getId()).getTotalQty());
+        seedReportedCode("SYPRIZE0023", UID + "-23");
+        TenantHelper.dynamic(TENANT_A, () -> prizeService.recalculateAutoFallback(ACTIVITY_ID));
+        assertEquals(2, prize(fallback.getId()).getTotalQty());
+        assertEquals(1, prize(normal.getId()).getTotalQty());
+    }
+
+    @Test
+    void prizeCodeCountsExcludeItemOnlyCodes() {
+        seedActivity(0L, 10, null);
+        usePoolRule("auto");
+        seedPrize("普通奖", 100, 10000, 1, false);
+        QrcodePrize fallback = seedPrize("保底奖", 100, 0, 0, true);
+        seedReportedCode("SYPRIZEITEM0001", UID + "-item");
+
+        TenantHelper.dynamic(TENANT_A, () -> {
+            QrcodeUniqueCode itemOnly = new QrcodeUniqueCode();
+            itemOnly.setTenantId(TENANT_A);
+            itemOnly.setItemCode("ITEM-ONLY-0001");
+            itemOnly.setBarcode("690000000001");
+            itemOnly.setItemSeqNum(1L);
+            itemOnly.setItemSeqLen(4);
+            itemOnly.setActivityId(ACTIVITY_ID);
+            itemOnly.setBatchId(900001L);
+            itemOnly.setStatus(QrcodeUniqueCode.STATUS_REPORTED);
+            itemOnly.setCreateTime(LocalDateTime.now());
+            itemOnly.setUpdateTime(LocalDateTime.now());
+            codeMapper.insert(itemOnly);
+            prizeService.recalculateAutoFallback(ACTIVITY_ID);
+        });
+
+        QrcodeActivity detail = TenantHelper.dynamic(TENANT_A, () -> activityService.detail(ACTIVITY_ID));
+        assertEquals(1L, detail.getCodeTotal(), "仅统计有溯源 URL 的码");
+        assertEquals(1L, detail.getReportedTotal(), "单件码状态不计入溯源码上报量");
+        assertEquals(0, prize(fallback.getId()).getTotalQty());
+    }
+
+    @Test
+    void activityCreatePersistsPrizePoolAndDetailReturnsInventory() {
+        QrcodeActivity body = new QrcodeActivity();
+        body.setName("奖池配置保存测试");
+        body.setClaimEnabled("1");
+        body.setClaimStartTime(LocalDateTime.now().minusDays(1));
+        body.setClaimEndTime(LocalDateTime.now().plusDays(1));
+        body.setRewardRule("{\"type\":\"pool\",\"quantityMode\":\"auto\"}");
+        body.setPerUserLimit(1);
+        body.setBudgetLimitFen(0L);
+
+        QrcodePrize normalInput = new QrcodePrize();
+        normalInput.setName("199元大奖");
+        normalInput.setAmountType(QrcodePrize.AMOUNT_FIXED);
+        normalInput.setAmountFen(19900);
+        normalInput.setProbabilityBp(1000);
+        normalInput.setTotalQty(2);
+        normalInput.setIsFallback(QrcodePrize.FALLBACK_NO);
+        normalInput.setStatus(QrcodePrize.STATUS_ENABLED);
+
+        QrcodePrize fallbackInput = new QrcodePrize();
+        fallbackInput.setName("保底奖");
+        fallbackInput.setAmountType(QrcodePrize.AMOUNT_FIXED);
+        fallbackInput.setAmountFen(100);
+        fallbackInput.setProbabilityBp(0);
+        fallbackInput.setTotalQty(0);
+        fallbackInput.setIsFallback(QrcodePrize.FALLBACK_YES);
+        fallbackInput.setStatus(QrcodePrize.STATUS_ENABLED);
+        body.setPrizes(List.of(normalInput, fallbackInput));
+
+        Long activityId = TenantHelper.dynamic(TENANT_A, () -> activityService.create(body));
+        QrcodeActivity detail = TenantHelper.dynamic(TENANT_A, () -> activityService.detail(activityId));
+
+        assertEquals(2, detail.getPrizes().size());
+        assertEquals(0L, detail.getCodeTotal());
+        assertNotNull(detail.getPrizes().get(0).getId());
+        assertEquals(0, detail.getPrizes().get(0).getOccupiedQty());
+        assertEquals(1000, detail.getPrizes().get(0).getProbabilityBp());
+        assertEquals(QrcodePrize.FALLBACK_YES, detail.getPrizes().get(1).getIsFallback());
+    }
+
+    @Test
+    void disablingClaimPreservesPrizeConfigurationForReenable() {
+        seedActivity(0L, 10, null);
+        usePoolRule("manual");
+        QrcodePrize normal = seedPrize("普通奖", 100, 10000, 1, false);
+        QrcodePrize fallback = seedPrize("保底奖", 100, 0, 5, true);
+
+        QrcodeActivity disableBody = new QrcodeActivity();
+        disableBody.setName("关闭领奖保留奖项");
+        disableBody.setClaimEnabled("0");
+        TenantHelper.dynamic(TENANT_A, () -> activityService.edit(ACTIVITY_ID, disableBody));
+
+        QrcodeActivity disabled = TenantHelper.dynamic(TENANT_A, () -> activityService.detail(ACTIVITY_ID));
+        assertNull(disabled.getRewardRule());
+        assertEquals(2, disabled.getPrizes().size(), "关闭领奖后仍应返回已配置奖项");
+
+        QrcodeActivity enableBody = new QrcodeActivity();
+        enableBody.setName("关闭领奖保留奖项");
+        enableBody.setClaimEnabled("1");
+        enableBody.setClaimStartTime(LocalDateTime.now().minusDays(1));
+        enableBody.setClaimEndTime(LocalDateTime.now().plusDays(1));
+        enableBody.setRewardRule("{\"type\":\"pool\",\"quantityMode\":\"auto\"}");
+        enableBody.setPerUserLimit(1);
+        enableBody.setBudgetLimitFen(0L);
+        enableBody.setPrizes(disabled.getPrizes());
+        TenantHelper.dynamic(TENANT_A, () -> activityService.edit(ACTIVITY_ID, enableBody));
+
+        QrcodeActivity enabled = TenantHelper.dynamic(TENANT_A, () -> activityService.detail(ACTIVITY_ID));
+        assertEquals(2, enabled.getPrizes().size(), "重新开启不应重复创建奖项");
+        assertTrue(enabled.getPrizes().stream().anyMatch(item -> normal.getId().equals(item.getId())));
+        assertTrue(enabled.getPrizes().stream().anyMatch(item -> fallback.getId().equals(item.getId())));
+    }
+
+    @Test
     void weworkOpenidConversionIsEncryptedCachedAndReused() {
         seedActivity(0L, 2, null);
         CodeFixture first = seedReportedCode("SYORDER0016", UID);
@@ -447,6 +641,45 @@ class QrcodeClaimOrderIntegrationTest {
             activity.setCreateTime(LocalDateTime.now());
             activityMapper.insert(activity);
         });
+    }
+
+    private void usePoolRule(String quantityMode) {
+        TenantHelper.dynamic(TENANT_A, () -> {
+            QrcodeActivity activity = activityMapper.selectById(ACTIVITY_ID);
+            activity.setRewardRule("{\"type\":\"pool\",\"quantityMode\":\"" + quantityMode + "\"}");
+            activityMapper.updateById(activity);
+        });
+    }
+
+    private QrcodePrize seedPrize(String name, int amountFen, int probabilityBp, int totalQty,
+                                 boolean fallback) {
+        return TenantHelper.dynamic(TENANT_A, () -> {
+            QrcodePrize prize = new QrcodePrize();
+            prize.setTenantId(TENANT_A);
+            prize.setActivityId(ACTIVITY_ID);
+            prize.setName(name);
+            prize.setAmountType("fixed");
+            prize.setAmountFen(amountFen);
+            prize.setProbabilityBp(probabilityBp);
+            prize.setTotalQty(totalQty);
+            prize.setOccupiedQty(0);
+            prize.setIsFallback(fallback ? "1" : "0");
+            prize.setStatus("0");
+            prize.setSortNo(fallback ? 99 : 1);
+            prize.setCreateTime(LocalDateTime.now());
+            prize.setUpdateTime(LocalDateTime.now());
+            prizeMapper.insert(prize);
+            return prize;
+        });
+    }
+
+    private QrcodePaymentOrder createOrder(CodeFixture fixture) {
+        QrcodeClaimTicket ticket = ticketService.issue(fixture.bindId(), fixture.codeId());
+        return TenantHelper.dynamic(TENANT_A, () -> orderService.createOrder(ticket));
+    }
+
+    private QrcodePrize prize(Long prizeId) {
+        return TenantHelper.dynamic(TENANT_A, () -> prizeMapper.selectById(prizeId));
     }
 
     private CodeFixture seedReportedCode(String uniqueValue, String uid) {

@@ -36,8 +36,8 @@ export function changeProductStatus(id: number, status: string) {
   });
 }
 
-export function downloadProductImportTemplate(): AxiosPromise<Blob> {
-  return request({
+export function downloadProductImportTemplate(): Promise<Blob> {
+  return request<Blob, Blob>({
     url: '/fawrs/product/import/template',
     method: 'get',
     responseType: 'blob'

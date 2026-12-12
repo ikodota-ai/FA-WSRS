@@ -16,6 +16,7 @@ import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.mapper.QrcodeActivityMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -30,6 +31,7 @@ public class QrcodeActivityService {
 
     private final QrcodeActivityMapper activityMapper;
     private final QrcodeUniqueCodeMapper uniqueCodeMapper;
+    private final QrcodePrizeService prizeService;
     private final IntegrationProperties integrationProperties;
 
     public TableDataInfo<QrcodeActivity> page(String keyword, String status, PageQuery pageQuery) {
@@ -41,13 +43,16 @@ public class QrcodeActivityService {
     }
 
     public QrcodeActivity detail(Long id) {
-        return requireActivity(id);
+        QrcodeActivity activity = requireActivity(id);
+        prizeService.enrich(activity);
+        return activity;
     }
 
     public int minRedpackFen() {
         return integrationProperties.getQrcode().getMinRedpackFen();
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public Long create(QrcodeActivity activity) {
         boolean claimEnabled = resolveClaimEnabled(activity.getClaimEnabled(), true);
         activity.setClaimEnabled(claimEnabled ? "1" : "0");
@@ -68,9 +73,13 @@ public class QrcodeActivityService {
         activity.setCreateBy(LoginHelper.getUserId());
         activity.setCreateTime(LocalDateTime.now());
         activityMapper.insert(activity);
+        if (claimEnabled && QrcodePrizeService.isPool(activity.getRewardRule())) {
+            prizeService.savePrizes(activity, activity.getPrizes(), true);
+        }
         return activity.getId();
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void edit(Long id, QrcodeActivity body) {
         QrcodeActivity activity = requireActivity(id);
         if (QrcodeActivity.STATUS_FINISHED.equals(activity.getStatus())) {
@@ -80,6 +89,8 @@ public class QrcodeActivityService {
             QrcodeActivity.claimEnabled(activity));
         body.setClaimEnabled(claimEnabled ? "1" : "0");
         validateClaimConfig(body, false);
+        body.setId(activity.getId());
+        body.setTenantId(activity.getTenantId());
         QrcodeActivity update = new QrcodeActivity();
         update.setId(activity.getId());
         update.setName(body.getName());
@@ -99,12 +110,15 @@ public class QrcodeActivityService {
             activityMapper.update(null, new LambdaUpdateWrapper<QrcodeActivity>()
                 .eq(QrcodeActivity::getId, activity.getId())
                 .set(QrcodeActivity::getRewardRule, null));
+        } else if (QrcodePrizeService.isPool(body.getRewardRule()) && body.getPrizes() != null) {
+            prizeService.savePrizes(body, body.getPrizes(), true);
         }
     }
 
     /**
      * 状态流转：0→1（启用校验）/1⇄2/1,2→3（终态）
      */
+    @Transactional(rollbackFor = Exception.class)
     public void changeStatus(Long id, String target) {
         QrcodeActivity activity = requireActivity(id);
         String current = activity.getStatus();
@@ -134,6 +148,7 @@ public class QrcodeActivityService {
     /**
      * 删除（仅草稿且无已生成码）
      */
+    @Transactional(rollbackFor = Exception.class)
     public void delete(Long id) {
         QrcodeActivity activity = requireActivity(id);
         if (!QrcodeActivity.STATUS_DRAFT.equals(activity.getStatus())) {
@@ -144,6 +159,7 @@ public class QrcodeActivityService {
         if (codes != null && codes > 0) {
             throw new ServiceException("活动已生成唯一码，不可删除");
         }
+        prizeService.deleteByActivity(id);
         activityMapper.deleteById(id);
     }
 
@@ -168,7 +184,9 @@ public class QrcodeActivityService {
             throw new ServiceException("红包规则不是合法 JSON");
         }
         String type = (String) rule.get("type");
-        if ("fixed".equals(type)) {
+        if (QrcodePrizeService.RULE_TYPE_POOL.equals(type)) {
+            prizeService.validateRule(rewardRule);
+        } else if ("fixed".equals(type)) {
             long amount = ((Number) rule.getOrDefault("amountFen", 0)).longValue();
             if (amount < minimum) {
                 throw new ServiceException("固定红包金额不能低于 " + minimum + " 分");
@@ -180,7 +198,7 @@ public class QrcodeActivityService {
                 throw new ServiceException("随机红包区间不合法（minFen ≥ " + minimum + " 且 maxFen ≥ minFen）");
             }
         } else {
-            throw new ServiceException("红包规则 type 仅支持 fixed/random");
+            throw new ServiceException("红包规则 type 仅支持 fixed/random/pool");
         }
     }
 
@@ -211,5 +229,8 @@ public class QrcodeActivityService {
         }
         validateRewardRule(activity.getRewardRule());
         validateTimeWindow(activity, forEnable);
+        if (forEnable && QrcodePrizeService.isPool(activity.getRewardRule())) {
+            prizeService.validateForEnable(activity);
+        }
     }
 }

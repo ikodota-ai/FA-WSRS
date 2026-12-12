@@ -1,12 +1,14 @@
 package org.dromara.fawrs.qrcode.domain;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 活码活动（领奖时间窗 + 红包规则 + 预算 + 商家范围 + 溯源开关）
@@ -36,7 +38,7 @@ public class QrcodeActivity {
     private LocalDateTime claimStartTime;
     /** 领奖结束时间 */
     private LocalDateTime claimEndTime;
-    /** 红包规则JSON（type=fixed金额amountFen / type=random区间minFen~maxFen） */
+    /** 红包规则JSON（V32：type=pool、quantityMode=auto/manual；旧 fixed/random 仅作兼容） */
     private String rewardRule;
     /** 每用户每活动限领次数 */
     private Integer perUserLimit;
@@ -55,6 +57,13 @@ public class QrcodeActivity {
     private LocalDateTime updateTime;
     @TableLogic
     private String delFlag;
+
+    @TableField(exist = false)
+    private List<QrcodePrize> prizes;
+    @TableField(exist = false)
+    private Long codeTotal;
+    @TableField(exist = false)
+    private Long reportedTotal;
 
     public static boolean claimEnabled(QrcodeActivity activity) {
         return activity == null || !"0".equals(activity.getClaimEnabled());

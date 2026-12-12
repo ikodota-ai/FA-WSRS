@@ -94,6 +94,93 @@ class QrcodePrintIntegrationTest {
     }
 
     @Test
+    void legacyCodeWithoutBatchItemLinkUsesSameBatchSnapshot() throws Exception {
+        long generatedBatchId = batchId();
+        jdbcTemplate.update("update qrcode_unique_code set product_id = null, sku_id = null, batch_item_id = null "
+            + "where batch_id = ?", generatedBatchId);
+        jdbcTemplate.update("update sku_barcode set barcode = 'CHANGED-BARCODE' where id = 900001");
+        long templateId = createTemplate(40, 30, 2, 18, "qr_left",
+            List.of("productCode", "productName", "colorName", "sizeName", "traceCode"), true);
+
+        MvcResult result = mockMvc.perform(get("/fawrs/qrcode/batch/" + generatedBatchId + "/print.html")
+                .header("clientid", CLIENT_ID)
+                .header("Authorization", "Bearer " + adminToken())
+                .param("templateId", String.valueOf(templateId)))
+            .andExpect(status().isOk())
+            .andReturn();
+        String html = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        assertEquals(2, countOccurrences(html, "class=\"label\""), html);
+        assertTrue(html.contains("测试运动鞋"), html);
+        assertTrue(html.contains("黑色"), html);
+        assertTrue(html.contains("40码"), html);
+        assertTrue(html.contains("SY0001"), html);
+        assertTrue(html.contains("SY0002"), html);
+    }
+
+    @Test
+    void legacyCodeWithoutAnyBatchItemUsesCurrentProductByBarcodeForHtmlAndZip() throws Exception {
+        long generatedBatchId = batchId();
+        jdbcTemplate.update("delete from qrcode_batch_item where batch_id = ?", generatedBatchId);
+        jdbcTemplate.update("update qrcode_unique_code set product_id = null, sku_id = null, batch_item_id = null "
+            + "where batch_id = ?", generatedBatchId);
+        long templateId = createTemplate(40, 30, 2, 18, "qr_left",
+            List.of("productCode", "productName", "colorName", "sizeName", "traceCode"), true);
+
+        MvcResult htmlResult = mockMvc.perform(get("/fawrs/qrcode/batch/" + generatedBatchId + "/print.html")
+                .header("clientid", CLIENT_ID)
+                .header("Authorization", "Bearer " + adminToken())
+                .param("templateId", String.valueOf(templateId)))
+            .andExpect(status().isOk())
+            .andReturn();
+        String html = htmlResult.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertEquals(2, countOccurrences(html, "class=\"label\""), html);
+        assertTrue(html.contains("测试运动鞋"), html);
+        assertTrue(html.contains("SY0001"), html);
+
+        MvcResult zipResult = mockMvc.perform(get("/fawrs/qrcode/batch/" + generatedBatchId + "/label-images.zip")
+                .header("clientid", CLIENT_ID)
+                .header("Authorization", "Bearer " + adminToken())
+                .param("templateId", String.valueOf(templateId)))
+            .andExpect(status().isOk())
+            .andReturn();
+        byte[] zip = zipResult.getResponse().getContentAsByteArray();
+        assertTrue(zip.length > 1000, "标签 ZIP 不应为空");
+        assertArrayEquals(new byte[]{'P', 'K'}, java.util.Arrays.copyOf(zip, 2));
+    }
+
+    @Test
+    void skuSelectionMatchesLegacyCodesByBarcodeWhenSkuIdIsNull() throws Exception {
+        long generatedBatchId = batchId();
+        jdbcTemplate.update("delete from qrcode_batch_item where batch_id = ?", generatedBatchId);
+        jdbcTemplate.update("update qrcode_unique_code set product_id = null, sku_id = null, batch_item_id = null "
+            + "where batch_id = ?", generatedBatchId);
+
+        MvcResult result = mockMvc.perform(get("/fawrs/qrcode/batch/" + generatedBatchId + "/print.html")
+                .header("clientid", CLIENT_ID)
+                .header("Authorization", "Bearer " + adminToken())
+                .param("skuId", "900001"))
+            .andExpect(status().isOk())
+            .andReturn();
+        String html = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        assertEquals(2, countOccurrences(html, "class=\"label\""), html);
+        assertTrue(html.contains("SY0001"), html);
+        assertTrue(html.contains("SY0002"), html);
+    }
+
+    @Test
+    void printHtmlRequiresLoginEvenThoughPathEndsWithHtml() throws Exception {
+        long generatedBatchId = batchId();
+
+        MvcResult result = mockMvc.perform(get("/fawrs/qrcode/batch/" + generatedBatchId + "/print.html"))
+            .andReturn();
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        assertTrue(body.contains("\"code\":401"), "未登录打印必须返回 401：" + body);
+    }
+
+    @Test
     void barcodeOptionsListEveryBarcodeWithStableId() throws Exception {
         jdbcTemplate.update("insert into sku_barcode (id, tenant_id, sku_id, barcode, barcode_type, is_primary, create_time) "
             + "values (900004, ?, 900001, '690000000011', 'code128', '0', now())", TENANT_A);

@@ -244,7 +244,7 @@ CREATE TABLE `qrcode_activity` (
   `claim_enabled` char(1) NOT NULL DEFAULT '1' COMMENT '是否启用领奖（0否/1是）',
   `claim_start_time` datetime DEFAULT NULL COMMENT '领奖开始时间',
   `claim_end_time` datetime DEFAULT NULL COMMENT '领奖结束时间',
-  `reward_rule` varchar(500) DEFAULT NULL COMMENT '红包规则JSON（claim_enabled=0时为空）',
+  `reward_rule` varchar(500) DEFAULT NULL COMMENT '红包规则JSON（V32 pool+quantityMode；claim_enabled=0时为空）',
   `per_user_limit` int(11) NOT NULL DEFAULT '1' COMMENT '每用户每活动限领次数',
   `budget_limit_fen` bigint(20) NOT NULL DEFAULT '0' COMMENT '预算上限（分，0=不限）',
   `budget_used_fen` bigint(20) NOT NULL DEFAULT '0' COMMENT '已发放累计（分，发放时原子累加）',
@@ -336,6 +336,8 @@ CREATE TABLE `qrcode_claim_log` (
   `activity_id` bigint(20) NOT NULL COMMENT '所属活动',
   `external_userid` varchar(128) DEFAULT NULL COMMENT '企微 external_userid（脱敏）',
   `amount_fen` int(11) DEFAULT NULL COMMENT '金额（分）',
+  `prize_id` bigint(20) DEFAULT NULL COMMENT '奖项id',
+  `prize_name` varchar(64) DEFAULT NULL COMMENT '奖项名称快照',
   `channel` varchar(20) DEFAULT NULL COMMENT '发放通道（wework_redpack企微红包/wx_transfer商家转账/mock）',
   `channel_order_no` varchar(128) DEFAULT NULL COMMENT '通道单号',
   `status` varchar(1) NOT NULL COMMENT '状态（0成功/1失败）',
@@ -362,6 +364,8 @@ CREATE TABLE `qrcode_payment_order` (
   `user_hash` char(64) NOT NULL COMMENT 'external_userid稳定哈希',
   `mch_billno` varchar(32) DEFAULT NULL COMMENT '本地事务内按发放单ID回填',
   `amount_fen` int(11) NOT NULL,
+  `prize_id` bigint(20) DEFAULT NULL COMMENT '奖项id',
+  `prize_name` varchar(64) DEFAULT NULL COMMENT '奖项名称快照',
   `channel` varchar(20) NOT NULL DEFAULT 'wework_redpack',
   `status` varchar(16) NOT NULL COMMENT 'PROCESSING/UNKNOWN/SUCCESS/FAILED',
   `channel_order_no` varchar(128) DEFAULT NULL,
@@ -379,8 +383,33 @@ CREATE TABLE `qrcode_payment_order` (
   KEY `idx_qpo_tenant_activity` (`tenant_id`,`activity_id`,`status`),
   KEY `idx_qpo_code` (`code_id`),
   KEY `idx_qpo_user_activity` (`tenant_id`,`activity_id`,`user_hash`,`status`),
-  KEY `idx_qpo_next_query` (`status`,`next_query_time`)
+  KEY `idx_qpo_next_query` (`status`,`next_query_time`),
+  KEY `idx_qpo_prize` (`prize_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='企微红包发放单（原商户单号幂等查询）';
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `qrcode_prize` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `tenant_id` varchar(20) NOT NULL COMMENT '租户id',
+  `activity_id` bigint(20) NOT NULL COMMENT '活动id',
+  `name` varchar(64) NOT NULL COMMENT '奖项名称',
+  `amount_type` varchar(10) NOT NULL COMMENT '金额方式(fixed/random)',
+  `amount_fen` int(11) DEFAULT NULL COMMENT '固定金额（分）',
+  `min_fen` int(11) DEFAULT NULL COMMENT '随机最小金额（分）',
+  `max_fen` int(11) DEFAULT NULL COMMENT '随机最大金额（分）',
+  `probability_bp` int(11) NOT NULL DEFAULT '0' COMMENT '概率（万分比，普通奖项合计≤10000）',
+  `total_qty` int(11) NOT NULL DEFAULT '0' COMMENT '总份数',
+  `occupied_qty` int(11) NOT NULL DEFAULT '0' COMMENT '已预占份数（成功/处理中/未知）',
+  `is_fallback` char(1) NOT NULL DEFAULT '0' COMMENT '是否保底奖（0否1是）',
+  `status` char(1) NOT NULL DEFAULT '0' COMMENT '状态（0正常1停用）',
+  `sort_no` int(11) NOT NULL DEFAULT '0' COMMENT '排序',
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_qp_activity` (`tenant_id`,`activity_id`,`status`),
+  KEY `idx_qp_fallback` (`activity_id`,`is_fallback`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='活码活动奖项与库存';
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8 */;

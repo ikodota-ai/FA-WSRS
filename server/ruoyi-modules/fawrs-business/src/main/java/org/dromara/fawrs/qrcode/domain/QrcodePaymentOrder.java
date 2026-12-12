@@ -28,6 +28,8 @@ public class QrcodePaymentOrder {
     @TableField("mch_billno")
     private String mchBillNo;
     private Integer amountFen;
+    private Long prizeId;
+    private String prizeName;
     private String channel;
     private String status;
     private String channelOrderNo;

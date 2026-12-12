@@ -1,6 +1,7 @@
 package org.dromara.fawrs.qrcode.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.dev33.satoken.stp.StpUtil;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.domain.R;
 import org.dromara.fawrs.qrcode.domain.QrcodePrintTemplate;
@@ -31,6 +32,7 @@ public class QrcodePrintController {
     private final QrcodeLabelImageService labelImageService;
 
     @GetMapping("/print-template/list")
+    @SaCheckPermission("fawrs:qrcode:list")
     public R<List<QrcodePrintTemplate>> listTemplates() {
         return R.ok(printService.listTemplates());
     }
@@ -56,15 +58,19 @@ public class QrcodePrintController {
     }
 
     @GetMapping(value = "/batch/{batchId}/print.html", produces = MediaType.TEXT_HTML_VALUE + ";charset=UTF-8")
+    @SaCheckPermission("fawrs:qrcode:list")
     public String printHtml(@PathVariable Long batchId,
                             @RequestParam(required = false) Long templateId,
                             @RequestParam(required = false) Long skuId,
                             @RequestParam(required = false) Long seqStart,
                             @RequestParam(required = false) Long seqEnd) {
+        StpUtil.checkLogin();
+        StpUtil.checkPermission("fawrs:qrcode:list");
         return printService.renderHtml(batchId, templateId, skuId, seqStart, seqEnd);
     }
 
     @RequestMapping(value = "/batch/{batchId}/label-images.zip", method = {RequestMethod.GET, RequestMethod.POST})
+    @SaCheckPermission("fawrs:qrcode:list")
     public void downloadLabelImages(@PathVariable Long batchId,
                                     @RequestParam(required = false) Long templateId,
                                     @RequestParam(required = false) Long skuId,

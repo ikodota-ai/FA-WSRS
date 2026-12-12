@@ -30,11 +30,24 @@
         </el-select>
       </el-form-item>
       <el-form-item label="领取时间">
-        <el-date-picker v-model="dateRange" type="datetimerange" range-separator="至" start-placeholder="开始时间"
-          end-placeholder="结束时间" value-format="YYYY-MM-DD HH:mm:ss" style="width: 330px" />
+        <el-date-picker
+          v-model="dateRange"
+          type="datetimerange"
+          range-separator="至"
+          start-placeholder="开始时间"
+          end-placeholder="结束时间"
+          value-format="YYYY-MM-DD HH:mm:ss"
+          style="width: 330px"
+        />
       </el-form-item>
       <el-form-item label="关键字">
-        <el-input v-model="queryParams.keyword" placeholder="溯源码 / 联系人 / 商户单号 / 失败原因" clearable style="width: 230px" @keyup.enter="handleQuery" />
+        <el-input
+          v-model="queryParams.keyword"
+          placeholder="溯源码 / 联系人 / 商户单号 / 失败原因"
+          clearable
+          style="width: 230px"
+          @keyup.enter="handleQuery"
+        />
       </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="Search" @click="handleQuery">搜索</el-button>
@@ -50,6 +63,9 @@
       <el-table-column label="外部联系人" prop="externalUseridMasked" min-width="150" show-overflow-tooltip />
       <el-table-column label="金额（元）" width="105" align="right">
         <template #default="scope">{{ fenToYuan(scope.row.amountFen) }}</template>
+      </el-table-column>
+      <el-table-column label="奖项" prop="prizeName" min-width="120" show-overflow-tooltip>
+        <template #default="scope">{{ scope.row.prizeName || '-' }}</template>
       </el-table-column>
       <el-table-column label="通道" width="130">
         <template #default="scope">{{ channelText(scope.row.channel) }}</template>
@@ -68,8 +84,7 @@
       </el-table-column>
       <el-table-column label="失败原因" prop="failReason" min-width="180" show-overflow-tooltip />
     </el-table>
-    <pagination v-show="total > 0" v-model:page="queryParams.pageNum" v-model:limit="queryParams.pageSize"
-      :total="total" @pagination="getList" />
+    <pagination v-show="total > 0" v-model:page="queryParams.pageNum" v-model:limit="queryParams.pageSize" :total="total" @pagination="getList" />
   </div>
 </template>
 
@@ -99,8 +114,7 @@ const queryParams = reactive<{
   keyword?: string;
 }>({ pageNum: 1, pageSize: 10 });
 
-const filteredStores = computed(() => props.storeOptions.filter((store) =>
-  !queryParams.merchantId || store.merchantId === queryParams.merchantId));
+const filteredStores = computed(() => props.storeOptions.filter((store) => !queryParams.merchantId || store.merchantId === queryParams.merchantId));
 
 function buildFilters(): QrcodeClaimRecordQuery {
   return {

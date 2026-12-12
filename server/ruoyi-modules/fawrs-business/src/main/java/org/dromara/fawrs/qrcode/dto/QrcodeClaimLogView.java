@@ -17,6 +17,8 @@ public class QrcodeClaimLogView {
     private String externalUseridMasked;
     private Integer amountFen;
     private BigDecimal amountYuan;
+    private Long prizeId;
+    private String prizeName;
     private String channel;
     private String channelOrderNo;
     private String status;

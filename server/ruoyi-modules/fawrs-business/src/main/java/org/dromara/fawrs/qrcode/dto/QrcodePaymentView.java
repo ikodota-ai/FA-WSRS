@@ -18,6 +18,8 @@ public class QrcodePaymentView {
     private String externalUseridMasked;
     private Integer amountFen;
     private BigDecimal amountYuan;
+    private Long prizeId;
+    private String prizeName;
     private String channel;
     private String status;
     private String statusText;

@@ -107,7 +107,7 @@
     </el-card>
 
     <!-- 新建/编辑活动 -->
-    <el-dialog v-model="dialog.visible" :title="dialog.title" width="640px" append-to-body>
+    <el-dialog v-model="dialog.visible" :title="dialog.title" width="1120px" append-to-body>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="110px">
         <el-alert
           type="info"
@@ -134,21 +134,14 @@
               style="width: 100%"
             />
           </el-form-item>
-          <el-form-item label="红包类型">
-            <el-radio-group v-model="form.rewardType">
-              <el-radio value="fixed">固定金额</el-radio>
-              <el-radio value="random">随机区间</el-radio>
-            </el-radio-group>
-          </el-form-item>
-          <el-form-item v-if="form.rewardType === 'fixed'" label="固定金额(元)">
-            <el-input-number v-model="form.amountYuan" :min="minRedpackYuan" :precision="2" :step="0.1" />
-            <span class="ml-2 text-gray-400 text-xs">最低 {{ minRedpackYuan.toFixed(2) }} 元</span>
-          </el-form-item>
-          <el-form-item v-else label="金额区间(元)">
-            <el-input-number v-model="form.minYuan" :min="minRedpackYuan" :precision="2" style="width: 140px" />
-            <span class="mx-2">~</span>
-            <el-input-number v-model="form.maxYuan" :min="minRedpackYuan" :precision="2" style="width: 140px" />
-            <span class="ml-2 text-gray-400 text-xs">下限不低于 {{ minRedpackYuan.toFixed(2) }} 元</span>
+          <el-form-item label="红包奖项">
+            <PrizePoolEditor
+              v-model="form.prizes"
+              v-model:quantity-mode="form.quantityMode"
+              :code-total="form.codeTotal"
+              :min-redpack-fen="minRedpackFen"
+              style="width: 100%"
+            />
           </el-form-item>
           <el-form-item label="每人限领(次)">
             <el-input-number v-model="form.perUserLimit" :min="1" :max="99" />
@@ -273,7 +266,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, getCurrentInstance, onMounted, reactive, ref } from 'vue';
+import { getCurrentInstance, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, FormInstance, FormRules, UploadFile, UploadInstance, UploadRawFile, genFileId } from 'element-plus';
 import {
   pageQrcodeActivity,
@@ -286,7 +279,9 @@ import {
   pageQrcodeBatch,
   importQrcodeBatch,
   qrcodeZipUrl,
-  qrcodeExportUrl
+  qrcodeExportUrl,
+  QrcodePrize,
+  QrcodePrizeQuantityMode
 } from '@/api/fawrs/qrcode';
 import GenerateCodeDialog from './components/GenerateCodeDialog.vue';
 import PrintTemplateDialog from './components/PrintTemplateDialog.vue';
@@ -295,6 +290,7 @@ import CodeRecordTab from './components/CodeRecordTab.vue';
 import ScanRecordTab from './components/ScanRecordTab.vue';
 import ClaimRecordTab from './components/ClaimRecordTab.vue';
 import PaymentRecordTab from './components/PaymentRecordTab.vue';
+import PrizePoolEditor from './components/PrizePoolEditor.vue';
 import { listMerchant } from '@/api/fawrs/merchant';
 import { listStore } from '@/api/fawrs/store';
 
@@ -309,7 +305,6 @@ const activityOptions = ref<any[]>([]);
 const merchantOptions = ref<any[]>([]);
 const storeOptions = ref<any[]>([]);
 const minRedpackFen = ref(100);
-const minRedpackYuan = computed(() => minRedpackFen.value / 100);
 const queryParams = reactive({ pageNum: 1, pageSize: 10, keyword: '', status: '' });
 
 const dialog = reactive({ visible: false, title: '' });
@@ -319,10 +314,9 @@ const form = reactive({
   name: '',
   claimEnabled: true,
   timeRange: [] as string[],
-  rewardType: 'fixed',
-  amountYuan: 1.0,
-  minYuan: 1.0,
-  maxYuan: 2.0,
+  quantityMode: 'auto' as QrcodePrizeQuantityMode,
+  prizes: [] as QrcodePrize[],
+  codeTotal: 0,
   perUserLimit: 1,
   budgetYuan: 0,
   merchantIds: [] as number[],
@@ -367,6 +361,7 @@ function rewardText(rule: string) {
     const r = JSON.parse(rule);
     if (r.type === 'fixed') return `固定 ${(r.amountFen / 100).toFixed(2)} 元`;
     if (r.type === 'random') return `随机 ${(r.minFen / 100).toFixed(2)}~${(r.maxFen / 100).toFixed(2)} 元`;
+    if (r.type === 'pool') return `概率奖池 · ${r.quantityMode === 'auto' ? '自动保底' : '手工份数'}`;
   } catch (e) {
     /* ignore */
   }
@@ -402,10 +397,9 @@ function resetForm() {
   form.name = '';
   form.claimEnabled = true;
   form.timeRange = [];
-  form.rewardType = 'fixed';
-  form.amountYuan = 1.0;
-  form.minYuan = 1.0;
-  form.maxYuan = 2.0;
+  form.quantityMode = 'auto';
+  form.prizes = [];
+  form.codeTotal = 0;
   form.perUserLimit = 1;
   form.budgetYuan = 0;
   form.merchantIds = [];
@@ -417,6 +411,7 @@ function resetForm() {
 }
 function handleAdd() {
   resetForm();
+  ensureDefaultPoolPrizes();
   dialog.title = '新建活动';
   dialog.visible = true;
 }
@@ -432,14 +427,16 @@ async function handleUpdate(row: any) {
   form.budgetYuan = (data.budgetLimitFen || 0) / 100;
   form.merchantIds = parseMerchantScope(data.merchantScope);
   form.remark = data.remark || '';
+  form.codeTotal = data.codeTotal || 0;
+  let legacyRule: any = null;
   if (data.rewardRule) {
     try {
       const r = JSON.parse(data.rewardRule);
-      form.rewardType = r.type;
-      if (r.type === 'fixed') form.amountYuan = r.amountFen / 100;
-      else {
-        form.minYuan = r.minFen / 100;
-        form.maxYuan = r.maxFen / 100;
+      if (r.type === 'pool') {
+        form.quantityMode = r.quantityMode || 'manual';
+        form.prizes = data.prizes || [];
+      } else if (r.type === 'fixed' || r.type === 'random') {
+        legacyRule = r;
       }
     } catch (e) {
       /* ignore */
@@ -454,20 +451,27 @@ async function handleUpdate(row: any) {
   } catch (e) {
     /* ignore */
   }
+  if (legacyRule) {
+    form.quantityMode = 'auto';
+    form.prizes = [legacyPrize(legacyRule, form.codeTotal)];
+  }
+  if (form.prizes.length === 0 && (data.prizes || []).length > 0) {
+    form.quantityMode = 'auto';
+    form.prizes = data.prizes;
+  }
+  ensureDefaultPoolPrizes();
   dialog.title = '编辑活动';
   dialog.visible = true;
 }
 function buildPayload() {
-  const rewardRule =
-    form.rewardType === 'fixed'
-      ? { type: 'fixed', amountFen: Math.round(form.amountYuan * 100) }
-      : { type: 'random', minFen: Math.round(form.minYuan * 100), maxFen: Math.round(form.maxYuan * 100) };
+  const rewardRule = { type: 'pool', quantityMode: form.quantityMode };
   return {
     name: form.name,
     claimEnabled: form.claimEnabled ? '1' : '0',
     claimStartTime: form.claimEnabled ? form.timeRange?.[0] || null : null,
     claimEndTime: form.claimEnabled ? form.timeRange?.[1] || null : null,
     rewardRule: form.claimEnabled ? JSON.stringify(rewardRule) : null,
+    prizes: form.claimEnabled ? form.prizes : undefined,
     perUserLimit: form.perUserLimit,
     budgetLimitFen: Math.round(form.budgetYuan * 100),
     merchantScope: form.merchantIds.length ? form.merchantIds.join(',') : null,
@@ -497,13 +501,7 @@ async function submitForm() {
   await formRef.value?.validate();
   if (form.claimEnabled) {
     const minimumFen = minRedpackFen.value;
-    const rewardMinFen = form.rewardType === 'fixed' ? Math.round(form.amountYuan * 100) : Math.round(form.minYuan * 100);
-    if (rewardMinFen < minimumFen) {
-      ElMessage.warning(`红包金额不能低于 ${(minimumFen / 100).toFixed(2)} 元`);
-      return;
-    }
-    if (form.rewardType === 'random' && Math.round(form.maxYuan * 100) < rewardMinFen) {
-      ElMessage.warning('随机红包上限不能低于下限');
+    if (!validatePrizePool(minimumFen)) {
       return;
     }
   }
@@ -522,6 +520,99 @@ async function submitForm() {
   } finally {
     submitting.value = false;
   }
+}
+
+function ensureDefaultPoolPrizes() {
+  if (form.prizes.length > 0) return;
+  form.prizes = [
+    {
+      name: '保底奖',
+      amountType: 'fixed',
+      amountFen: minRedpackFen.value,
+      minFen: minRedpackFen.value,
+      maxFen: minRedpackFen.value * 2,
+      probabilityBp: 0,
+      totalQty: 0,
+      occupiedQty: 0,
+      isFallback: '1',
+      status: '0',
+      sortNo: 0
+    }
+  ];
+}
+
+function legacyPrize(rule: any, codeTotal: number): QrcodePrize {
+  const random = rule.type === 'random';
+  return {
+    name: random ? '随机金额红包' : '固定金额红包',
+    amountType: random ? 'random' : 'fixed',
+    amountFen: random ? null : rule.amountFen,
+    minFen: random ? rule.minFen : null,
+    maxFen: random ? rule.maxFen : null,
+    probabilityBp: 0,
+    totalQty: codeTotal,
+    occupiedQty: 0,
+    isFallback: '1',
+    status: '0',
+    sortNo: 0
+  };
+}
+
+function validatePrizePool(minimumFen: number): boolean {
+  if (form.prizes.length === 0) {
+    ElMessage.warning('请至少配置一个保底奖项');
+    return false;
+  }
+  const fallbackCount = form.prizes.filter((prize) => prize.isFallback === '1').length;
+  if (fallbackCount !== 1) {
+    ElMessage.warning('每个奖池必须且只能设置一个保底奖项');
+    return false;
+  }
+  let probabilityTotal = 0;
+  let normalQuantityTotal = 0;
+  let allQuantityTotal = 0;
+  for (const prize of form.prizes) {
+    if (!prize.name?.trim()) {
+      ElMessage.warning('奖项名称不能为空');
+      return false;
+    }
+    if (prize.amountType === 'fixed') {
+      if ((prize.amountFen || 0) < minimumFen) {
+        ElMessage.warning(`奖项「${prize.name}」固定金额不能低于 ${(minimumFen / 100).toFixed(2)} 元`);
+        return false;
+      }
+    } else {
+      if ((prize.minFen || 0) < minimumFen || (prize.maxFen || 0) < (prize.minFen || 0)) {
+        ElMessage.warning(`奖项「${prize.name}」随机金额区间不合法`);
+        return false;
+      }
+    }
+    const totalQty = prize.totalQty || 0;
+    if (totalQty < 0 || totalQty < (prize.occupiedQty || 0)) {
+      ElMessage.warning(`奖项「${prize.name}」总份数不能低于已占用份数`);
+      return false;
+    }
+    allQuantityTotal += totalQty;
+    if (prize.isFallback !== '1') {
+      probabilityTotal += prize.probabilityBp || 0;
+      normalQuantityTotal += totalQty;
+    }
+  }
+  if (probabilityTotal > 10000) {
+    ElMessage.warning('普通奖项概率合计不能超过 100%');
+    return false;
+  }
+  if (form.codeTotal > 0) {
+    if (form.quantityMode === 'auto' && normalQuantityTotal > form.codeTotal) {
+      ElMessage.warning('普通奖项总份数不能超过当前溯源码总量');
+      return false;
+    }
+    if (form.quantityMode === 'manual' && allQuantityTotal > form.codeTotal) {
+      ElMessage.warning('奖池总份数不能超过当前溯源码总量');
+      return false;
+    }
+  }
+  return true;
 }
 
 async function handleStatus(row: any, status: string) {

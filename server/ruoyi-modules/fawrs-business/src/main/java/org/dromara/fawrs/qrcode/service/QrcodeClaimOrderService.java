@@ -56,6 +56,7 @@ public class QrcodeClaimOrderService {
     private final TenantWeworkConfigMapper configMapper;
     private final SaleOrderQrcodeMapper orderQrcodeMapper;
     private final SaleOrderMapper saleOrderMapper;
+    private final QrcodeRewardDrawService rewardDrawService;
     private final IntegrationProperties integrationProperties;
 
     @Transactional(rollbackFor = Exception.class)
@@ -251,6 +252,7 @@ public class QrcodeClaimOrderService {
             activityMapper.update(null, new LambdaUpdateWrapper<QrcodeActivity>()
                 .eq(QrcodeActivity::getId, order.getActivityId())
                 .setSql("budget_used_fen = greatest(budget_used_fen - " + order.getAmountFen() + ", 0)"));
+            rewardDrawService.release(order.getTenantId(), order.getPrizeId());
             codeMapper.update(null, new LambdaUpdateWrapper<QrcodeUniqueCode>()
                 .eq(QrcodeUniqueCode::getId, order.getCodeId())
                 .eq(QrcodeUniqueCode::getClaimInflightNo, order.getMchBillNo())
@@ -358,11 +360,6 @@ public class QrcodeClaimOrderService {
             throw new ServiceException(windowReject);
         }
         validateMerchantScope(code, activity);
-        int amountFen = drawAmount(activity);
-        int minimum = integrationProperties.getQrcode().getMinRedpackFen();
-        if (amountFen < minimum) {
-            throw new ServiceException("活动红包金额低于系统最低限制");
-        }
         int limit = activity.getPerUserLimit() == null ? 1 : activity.getPerUserLimit();
         Long activeOrders = orderMapper.selectCount(new LambdaQueryWrapper<QrcodePaymentOrder>()
             .eq(QrcodePaymentOrder::getActivityId, activity.getId())
@@ -380,13 +377,36 @@ public class QrcodeClaimOrderService {
             throw new ServiceException("您的领取次数已达上限");
         }
 
-        int budgetUpdated = activityMapper.update(null, new LambdaUpdateWrapper<QrcodeActivity>()
-            .eq(QrcodeActivity::getId, activity.getId())
-            .and(wrapper -> wrapper.eq(QrcodeActivity::getBudgetLimitFen, 0L)
-                .or(other -> other.apply("budget_used_fen + {0} <= budget_limit_fen", amountFen)))
-            .setSql("budget_used_fen = budget_used_fen + " + amountFen));
-        if (budgetUpdated != 1) {
-            throw new ServiceException("活动红包已发完，敬请关注下期");
+        QrcodeRewardDecision reward = null;
+        int amountFen;
+        if (QrcodePrizeService.isPool(activity.getRewardRule())) {
+            reward = rewardDrawService.drawAndOccupy(activity);
+            amountFen = reward.amountFen();
+        } else {
+            amountFen = drawAmount(activity);
+        }
+        int minimum = integrationProperties.getQrcode().getMinRedpackFen();
+        if (amountFen < minimum) {
+            throw new ServiceException("活动红包金额低于系统最低限制");
+        }
+
+        if (!reserveBudget(activity, amountFen)) {
+            if (reward == null || reward.fallback()) {
+                if (reward != null) {
+                    rewardDrawService.release(code.getTenantId(), reward.prizeId());
+                }
+                throw new ServiceException("活动红包已发完，敬请关注下期");
+            }
+            rewardDrawService.release(code.getTenantId(), reward.prizeId());
+            reward = rewardDrawService.occupyFallback(activity);
+            if (reward == null) {
+                throw new ServiceException("活动红包已发完，敬请关注下期");
+            }
+            amountFen = reward.amountFen();
+            if (amountFen < minimum || !reserveBudget(activity, amountFen)) {
+                rewardDrawService.release(code.getTenantId(), reward.prizeId());
+                throw new ServiceException("活动红包已发完，敬请关注下期");
+            }
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -400,6 +420,10 @@ public class QrcodeClaimOrderService {
         order.setBindId(bind.getId());
         order.setUserHash(userHash);
         order.setAmountFen(amountFen);
+        if (reward != null) {
+            order.setPrizeId(reward.prizeId());
+            order.setPrizeName(reward.prizeName());
+        }
         order.setChannel(config != null && TenantWeworkConfig.PROVIDER_WEWORK.equals(config.getProvider())
             ? QrcodeClaimLog.CHANNEL_WEWORK_REDPACK : QrcodeClaimLog.CHANNEL_MOCK);
         order.setStatus(QrcodePaymentOrder.STATUS_PROCESSING);
@@ -432,6 +456,15 @@ public class QrcodeClaimOrderService {
             throw new ServiceException("该奖品正在领取或已被领取");
         }
         return order;
+    }
+
+    private boolean reserveBudget(QrcodeActivity activity, int amountFen) {
+        int updated = activityMapper.update(null, new LambdaUpdateWrapper<QrcodeActivity>()
+            .eq(QrcodeActivity::getId, activity.getId())
+            .and(wrapper -> wrapper.eq(QrcodeActivity::getBudgetLimitFen, 0L)
+                .or(other -> other.apply("budget_used_fen + {0} <= budget_limit_fen", amountFen)))
+            .setSql("budget_used_fen = budget_used_fen + " + amountFen));
+        return updated == 1;
     }
 
     private void validateMerchantScope(QrcodeUniqueCode code, QrcodeActivity activity) {
@@ -490,6 +523,8 @@ public class QrcodeClaimOrderService {
         log.setActivityId(order.getActivityId());
         log.setExternalUserid(mask(externalUid));
         log.setAmountFen(order.getAmountFen());
+        log.setPrizeId(order.getPrizeId());
+        log.setPrizeName(order.getPrizeName());
         log.setChannel(order.getChannel());
         log.setChannelOrderNo(channelOrderNo);
         log.setStatus(QrcodeClaimLog.STATUS_SUCCESS);
@@ -511,6 +546,8 @@ public class QrcodeClaimOrderService {
         QrcodeWeworkBind bind = bindMapper.selectById(order.getBindId());
         log.setExternalUserid(mask(bind == null ? null : bind.getExternalUserid()));
         log.setAmountFen(order.getAmountFen());
+        log.setPrizeId(order.getPrizeId());
+        log.setPrizeName(order.getPrizeName());
         log.setChannel(order.getChannel());
         log.setStatus(QrcodeClaimLog.STATUS_FAIL);
         log.setFailReason(StrUtil.maxLength(StringUtils.blankToDefault(reason, "红包发放失败"), 255));
