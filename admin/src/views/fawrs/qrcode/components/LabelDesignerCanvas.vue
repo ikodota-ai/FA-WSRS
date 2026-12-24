@@ -12,15 +12,24 @@
         <span v-if="element.type === 'qrcode'" class="qr-mark">QR</span>
         <span v-else-if="element.type === 'itemBarcode'" class="barcode-mark" />
         <span v-else class="element-text" :style="textStyle(element)">{{ previewText(element) }}</span>
+        <template v-if="element.id === selectedId">
+          <span
+            v-for="handle in resizeHandles(element)"
+            :key="handle"
+            :class="['resize-handle', `handle-${handle}`]"
+            @pointerdown.stop.prevent="startResize($event, element, handle)"
+          />
+        </template>
       </div>
     </div>
-    <div class="canvas-caption">拖动元素定位 · 自动吸附 1mm · 画布 {{ scale.toFixed(1) }}px/mm</div>
+    <div class="canvas-caption">拖动元素定位 · 拖动手柄缩放 · 自动限制在标签内 · 画布 {{ scale.toFixed(1) }}px/mm</div>
   </div>
 </template>
 
 <script setup lang="ts">
 import type { CSSProperties } from 'vue';
 import type { QrcodeLabelElement, QrcodeLabelFieldType } from '@/api/fawrs/qrcode';
+import { resizeLabelElement, type ResizeHandle } from './labelDesignGeometry';
 
 const props = defineProps<{
   widthMm: number;
@@ -34,7 +43,11 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'select', id: string): void;
   (e: 'move', id: string, x: number, y: number): void;
+  (e: 'resize', id: string, geometry: { x: number; y: number; w: number; h: number }): void;
 }>();
+
+const allHandles: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+const qrHandles: ResizeHandle[] = ['nw', 'ne', 'se', 'sw'];
 
 const samples: Record<QrcodeLabelFieldType, string> = {
   qrcode: '',
@@ -111,6 +124,39 @@ function startDrag(event: PointerEvent, element: QrcodeLabelElement) {
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
 }
+
+function resizeHandles(element: QrcodeLabelElement): ResizeHandle[] {
+  return element.type === 'qrcode' ? qrHandles : allHandles;
+}
+
+function startResize(event: PointerEvent, element: QrcodeLabelElement, handle: ResizeHandle) {
+  if (event.button !== 0) return;
+  emit('select', element.id);
+  const startClientX = event.clientX;
+  const startClientY = event.clientY;
+  const origin = {
+    type: element.type,
+    x: element.x,
+    y: element.y,
+    w: element.w,
+    h: element.h
+  };
+
+  const onMove = (moveEvent: PointerEvent) => {
+    const deltaX = (moveEvent.clientX - startClientX) / props.scale;
+    const deltaY = (moveEvent.clientY - startClientY) / props.scale;
+    const geometry = resizeLabelElement(origin, handle, deltaX, deltaY, props.widthMm, props.heightMm);
+    emit('resize', element.id, geometry);
+  };
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
+}
 </script>
 
 <style scoped>
@@ -146,7 +192,7 @@ function startDrag(event: PointerEvent, element: QrcodeLabelElement) {
 .design-element {
   position: absolute;
   box-sizing: border-box;
-  overflow: hidden;
+  overflow: visible;
   color: #1f2329;
   cursor: move;
   user-select: none;
@@ -165,10 +211,68 @@ function startDrag(event: PointerEvent, element: QrcodeLabelElement) {
 
 .element-text {
   display: block;
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   pointer-events: none;
+}
+
+.resize-handle {
+  position: absolute;
+  z-index: 4;
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  background: #fff;
+  border: 1px solid #409eff;
+  border-radius: 1px;
+}
+
+.handle-nw {
+  left: -5px;
+  top: -5px;
+  cursor: nwse-resize;
+}
+.handle-n {
+  left: 50%;
+  top: -5px;
+  margin-left: -4px;
+  cursor: ns-resize;
+}
+.handle-ne {
+  right: -5px;
+  top: -5px;
+  cursor: nesw-resize;
+}
+.handle-e {
+  right: -5px;
+  top: 50%;
+  margin-top: -4px;
+  cursor: ew-resize;
+}
+.handle-se {
+  right: -5px;
+  bottom: -5px;
+  cursor: nwse-resize;
+}
+.handle-s {
+  left: 50%;
+  bottom: -5px;
+  margin-left: -4px;
+  cursor: ns-resize;
+}
+.handle-sw {
+  left: -5px;
+  bottom: -5px;
+  cursor: nesw-resize;
+}
+.handle-w {
+  left: -5px;
+  top: 50%;
+  margin-top: -4px;
+  cursor: ew-resize;
 }
 
 .is-qr {

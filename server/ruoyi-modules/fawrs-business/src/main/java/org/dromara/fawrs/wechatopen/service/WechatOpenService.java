@@ -51,6 +51,7 @@ public class WechatOpenService {
         if (!"mock".equals(provider)) {
             throw new ServiceException("微信第三方平台通道已关闭（provider=" + provider + "）", 501);
         }
+        assertMockAllowed("第三方平台模拟授权");
         String preAuthCode = "MOCK-PRE-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         RedisUtils.setCacheObject(COMPONENT_TICKET_KEY + ":preauth:" + preAuthCode, tenantId, Duration.ofMinutes(30));
         String url = "mock://wechatopen/preauth?tenant=" + tenantId + "&pre_auth_code=" + preAuthCode;
@@ -65,6 +66,7 @@ public class WechatOpenService {
         if (!"mock".equals(properties.getMp().getProvider())) {
             throw new ServiceException("仅 mock provider 支持模拟授权", 501);
         }
+        assertMockAllowed("第三方平台模拟授权");
         String cacheKey = COMPONENT_TICKET_KEY + ":preauth:" + preAuthCode;
         String cachedTenant = RedisUtils.getCacheObject(cacheKey);
         if (cachedTenant == null || !cachedTenant.equals(tenantId)) {
@@ -277,6 +279,12 @@ public class WechatOpenService {
      */
     public String provider() {
         return properties.getMp().getProvider();
+    }
+
+    private void assertMockAllowed(String feature) {
+        if (!properties.isWechatMockAllowed()) {
+            throw new ServiceException(feature + "演示通道已禁用，请配置真实微信第三方平台凭证", 501);
+        }
     }
 
     private void upsertAuthorizer(String tenantId, String appid, String accessToken, String refreshToken, String funcInfo) {

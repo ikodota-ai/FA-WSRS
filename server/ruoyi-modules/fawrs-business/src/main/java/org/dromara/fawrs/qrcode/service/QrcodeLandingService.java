@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.tenant.helper.TenantHelper;
+import org.dromara.fawrs.integration.IntegrationProperties;
 import org.dromara.fawrs.org.domain.Merchant;
 import org.dromara.fawrs.org.domain.Store;
 import org.dromara.fawrs.org.mapper.MerchantMapper;
@@ -21,6 +22,7 @@ import org.dromara.fawrs.qrcode.domain.QrcodePrize;
 import org.dromara.fawrs.qrcode.domain.QrcodeScanLog;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.domain.QrcodeWeworkBind;
+import org.dromara.fawrs.qrcode.domain.QrcodeWeworkCustomer;
 import org.dromara.fawrs.qrcode.domain.TenantWeworkConfig;
 import org.dromara.fawrs.qrcode.mapper.QrcodeActivityMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeClaimLogMapper;
@@ -36,10 +38,13 @@ import org.dromara.fawrs.wechatopen.mapper.TenantBrandMapper;
 
 import org.springframework.stereotype.Service;
 import java.math.RoundingMode;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 领奖落地 H5 服务（PRD §18.7，匿名端点）：
@@ -71,6 +76,10 @@ public class QrcodeLandingService {
     private final QrcodeSkuService skuService;
     private final SaleOrderQrcodeMapper orderQrcodeMapper;
     private final QrcodePrizeService prizeService;
+    private final QrcodeCustomerService customerService;
+    private final QrcodeCustomerSessionService customerSessionService;
+    private final WeworkApiClient weworkApiClient;
+    private final IntegrationProperties integrationProperties;
 
     // ---------- 落地页 ----------
 
@@ -78,6 +87,10 @@ public class QrcodeLandingService {
      * 落地页：验签 → 状态文案 → 溯源展示 → 引导加企微（仅已上报且活动在领奖窗内）
      */
     public LandingModel landing(String c, String s, String ip, String ua) {
+        return landing(c, s, null, ip, ua);
+    }
+
+    public LandingModel landing(String c, String s, String sessionId, String ip, String ua) {
         QrcodeUniqueCode code = findGlobal(c);
         if (code == null || !signService.verify(code.getTenantId(), c, code.getActivityId(), s)) {
             record(code, c, "签名非法或码不存在", "anonymous", null, ip, ua, QrcodeScanLog.RESULT_ABNORMAL);
@@ -87,12 +100,18 @@ public class QrcodeLandingService {
         return TenantHelper.dynamic(code.getTenantId(), () -> {
             LandingModel.Brand brand = brandOf(code.getTenantId());
             QrcodeActivity activity = activityMapper.selectById(code.getActivityId());
+            QrcodeWeworkCustomer customer = sessionCustomer(code, sessionId);
+            if (customer != null) {
+                customerService.attach(code, customer, null, "OAUTH_EXISTING");
+            }
             // 首次查询提示（本次留痕前的正常查询次数）
             long visits = scanLogMapper.selectCount(new LambdaQueryWrapper<QrcodeScanLog>()
                 .eq(QrcodeScanLog::getCodeId, code.getId())
                 .eq(QrcodeScanLog::getScene, QrcodeScanLog.SCENE_CLAIM)
                 .eq(QrcodeScanLog::getResult, QrcodeScanLog.RESULT_NORMAL));
-            record(code, c, null, "anonymous", null, ip, ua, QrcodeScanLog.RESULT_NORMAL);
+            record(code, c, null, customer == null ? "anonymous" : "wework",
+                customer == null ? null : mask(customer.getExternalUserid()), ip, ua,
+                QrcodeScanLog.RESULT_NORMAL, customer == null ? null : customer.getId());
             List<String> trace = traceLines(code, activity, visits);
 
             if (!QrcodeActivity.claimEnabled(activity)) {
@@ -104,8 +123,14 @@ public class QrcodeLandingService {
                 return LandingModel.of("warn", "该奖励已于 " + when + " 领取", "谨防假冒/重复使用", trace, brand);
             }
             if (!QrcodeUniqueCode.STATUS_REPORTED.equals(code.getStatus())) {
-                return LandingModel.of("warn", "该商品尚未完成销售登记", "暂不能领取奖励，请在购买门店完成销售登记后再扫码",
-                    trace, brand);
+                if (customer != null && hasVerifiedBind(code, customer)) {
+                    String refreshUrl = "/fawrs/qrcode/r?c=" + encode(c) + "&s=" + encode(s);
+                    return LandingModel.of("warn", "已登记，等待门店登记销售",
+                        "门店完成销售登记后，请再次扫码领取奖励", trace, brand)
+                        .withAction(refreshUrl, "刷新登记状态", false, List.of());
+                }
+                return weworkEntry(code, activity, trace, brand, c, s,
+                    "添加企业微信，等待销售登记", "门店登记销售后，再次扫码即可领取奖励");
             }
             LandingModel processing = processingModel(code, trace, brand);
             if (processing != null) {
@@ -115,22 +140,92 @@ public class QrcodeLandingService {
             if (windowReject != null) {
                 return LandingModel.of("warn", windowReject, "敬请关注「" + activity.getName() + "」", trace, brand);
             }
-            TenantWeworkConfig wework = weworkConfigService.getByTenant(code.getTenantId());
-            if (wework != null && TenantWeworkConfig.PROVIDER_WEWORK.equals(wework.getProvider())) {
-                try {
-                    QrcodeContactWayService.ContactQr contactQr = contactWayService.createOrReuse(code);
-                    return LandingModel.of("ok", "正品溯源验证通过", "添加企业微信领取现金奖励", trace, brand)
-                        .withContactQr(contactQr.qrUrl());
-                } catch (Exception e) {
-                    log.warn("[活码领奖] 创建临时联系我二维码失败 uniqueValue={} err={}",
-                        code.getUniqueValue(), e.getMessage());
-                    return LandingModel.of("warn", "暂时无法打开加微二维码", "请稍后重试或联系购买门店", trace, brand);
-                }
+            if (customer != null) {
+                String claimUrl = "/fawrs/qrcode/claim?c=" + encode(c) + "&s=" + encode(s);
+                return LandingModel.of("ok", "身份已识别，可以查看奖品",
+                    "每枚溯源码限领一次；同一顾客的多枚码可分别领取", trace, brand)
+                    .withAction(claimUrl, "查看并领取", false, List.of());
             }
-            LandingModel model = LandingModel.of("ok", "正品溯源验证通过", "添加企业微信领取现金奖励", trace, brand);
-            return model.withAction("/fawrs/qrcode/wework/mock-add?c=" + c + "&s=" + s,
-                "添加企业微信领奖励（演示）", false, List.of());
+            return weworkEntry(code, activity, trace, brand, c, s,
+                "正品溯源验证通过", "添加企业微信领取现金奖励");
         });
+    }
+
+    /**
+     * 真实企微顾客在无会话时先走静默 OAuth；Mock 通道和已终结状态保持原落地页。
+     */
+    public String oauthStartUrl(String c, String s, String sessionId) {
+        QrcodeUniqueCode code = findGlobal(c);
+        if (code == null || !signService.verify(code.getTenantId(), c, code.getActivityId(), s)
+            || QrcodeUniqueCode.STATUS_CLAIMED.equals(code.getStatus())
+            || sessionCustomer(code, sessionId) != null) {
+            return null;
+        }
+        TenantWeworkConfig wework = weworkConfigService.getByTenant(code.getTenantId());
+        if (!weworkConfigService.supportsWeworkIdentity(wework)
+            || StringUtils.isBlank(wework.getCorpId())) {
+            return null;
+        }
+        String state = customerSessionService.createOAuthState(code);
+        String redirectUri = oauthCallbackUrl();
+        return "https://open.weixin.qq.com/connect/oauth2/authorize?appid=" + encode(wework.getCorpId())
+            + "&redirect_uri=" + encode(redirectUri)
+            + "&response_type=code&scope=snsapi_base&state=" + encode(state) + "#wechat_redirect";
+    }
+
+    private LandingModel weworkEntry(QrcodeUniqueCode code, QrcodeActivity activity, List<String> trace,
+                                     LandingModel.Brand brand, String c, String s,
+                                     String title, String detail) {
+        TenantWeworkConfig wework = weworkConfigService.getByTenant(code.getTenantId());
+        if (weworkConfigService.supportsWeworkIdentity(wework)) {
+            try {
+                QrcodeContactWayService.ContactQr contactQr = contactWayService.createOrReuse(code);
+                return LandingModel.of("ok", title, detail, trace, brand)
+                    .withContactQr(contactQr.qrUrl());
+            } catch (Exception e) {
+                log.warn("[活码领奖] 创建临时联系我二维码失败 uniqueValue={} err={}",
+                    code.getUniqueValue(), e.getMessage());
+                return LandingModel.of("warn", "暂时无法打开加微二维码", "请稍后重试或联系购买门店", trace, brand);
+            }
+        }
+        if (!integrationProperties.isWechatMockAllowed()) {
+            return LandingModel.of("warn", "领奖通道尚未开通",
+                "请联系企业管理员完成企业微信与红包配置", trace, brand);
+        }
+        LandingModel model = LandingModel.of("ok", title, detail, trace, brand);
+        return model.withAction("/fawrs/qrcode/wework/mock-add?c=" + encode(c) + "&s=" + encode(s),
+            "添加企业微信领奖励（演示）", false, List.of());
+    }
+
+    private boolean hasVerifiedBind(QrcodeUniqueCode code, QrcodeWeworkCustomer customer) {
+        Long count = weworkBindMapper.selectCount(new LambdaQueryWrapper<QrcodeWeworkBind>()
+            .eq(QrcodeWeworkBind::getCodeId, code.getId())
+            .eq(QrcodeWeworkBind::getCustomerId, customer.getId())
+            .eq(QrcodeWeworkBind::getVerified, "1"));
+        return count != null && count > 0;
+    }
+
+    private QrcodeWeworkCustomer sessionCustomer(QrcodeUniqueCode code, String sessionId) {
+        if (code == null || StringUtils.isBlank(sessionId)) {
+            return null;
+        }
+        QrcodeWeworkCustomer customer = customerSessionService.currentCustomer(sessionId).orElse(null);
+        return customer != null && code.getTenantId().equals(customer.getTenantId()) ? customer : null;
+    }
+
+    private String oauthCallbackUrl() {
+        String base = integrationProperties.getQrcode().getClaimBaseUrl();
+        while (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        if (base.endsWith("/r")) {
+            base = base.substring(0, base.length() - 2);
+        }
+        return base + "/wework/oauth";
+    }
+
+    private String encode(String value) {
+        return URLEncoder.encode(StringUtils.defaultString(value), StandardCharsets.UTF_8);
     }
 
     // ---------- Mock 企微链路 ----------
@@ -148,12 +243,12 @@ public class QrcodeLandingService {
         if (!QrcodeActivity.claimEnabled(activity)) {
             throw new IllegalArgumentException("该活动未开启领奖");
         }
-        if (!QrcodeUniqueCode.STATUS_REPORTED.equals(code.getStatus())) {
-            throw new IllegalArgumentException("该商品尚未完成销售登记，暂不能领取奖励");
-        }
         TenantWeworkConfig config = weworkConfigService.getByTenant(code.getTenantId());
-        if (config != null && TenantWeworkConfig.PROVIDER_WEWORK.equals(config.getProvider())) {
+        if (weworkConfigService.supportsWeworkIdentity(config)) {
             throw new IllegalArgumentException("当前为企业微信正式通道，不可使用演示加微");
+        }
+        if (!integrationProperties.isWechatMockAllowed()) {
+            throw new IllegalArgumentException("演示加微已禁用，请配置真实企业微信通道");
         }
         String uid = "wmock" + RandomUtil.randomString(8).toLowerCase();
         TenantHelper.dynamic(code.getTenantId(), () -> {
@@ -168,11 +263,60 @@ public class QrcodeLandingService {
         return "/fawrs/qrcode/claim?c=" + c + "&s=" + s + "&uid=" + uid;
     }
 
-    // ---------- 企微 OAuth 旧入口（不再自动绑定） ----------
+    // ---------- 企微 OAuth ----------
 
-    public LandingModel oauthCallback(String oauthCode, String state, String ip, String ua) {
-        return LandingModel.of("warn", "请先添加企业微信", "请从添加企业微信后的欢迎语链接进入领奖页",
-            List.of(), LandingModel.Brand.fallback());
+    public record OAuthCallbackResult(String redirectUrl, String sessionId, LandingModel errorModel) {
+        public static OAuthCallbackResult success(String redirectUrl, String sessionId) {
+            return new OAuthCallbackResult(redirectUrl, sessionId, null);
+        }
+
+        public static OAuthCallbackResult failure(LandingModel errorModel) {
+            return new OAuthCallbackResult(null, null, errorModel);
+        }
+    }
+
+    public OAuthCallbackResult oauthCallback(String oauthCode, String state, String ip, String ua) {
+        try {
+            QrcodeCustomerSessionService.OAuthState oauthState = customerSessionService.consumeOAuthState(state);
+            QrcodeUniqueCode code = TenantHelper.ignore(() -> uniqueCodeMapper.selectById(oauthState.codeId()));
+            if (code == null || !code.getTenantId().equals(oauthState.tenantId())) {
+                return OAuthCallbackResult.failure(LandingModel.of("error", "溯源码不存在",
+                    "请重新扫码", List.of(), LandingModel.Brand.fallback()));
+            }
+            if (StringUtils.isBlank(oauthCode)) {
+                return OAuthCallbackResult.failure(LandingModel.of("warn", "未完成企业微信授权",
+                    "请重新扫码并同意授权", List.of(), LandingModel.Brand.fallback()));
+            }
+            return TenantHelper.dynamic(code.getTenantId(), () -> {
+                TenantWeworkConfig config = weworkConfigService.getByTenant(code.getTenantId());
+                if (!weworkConfigService.supportsWeworkIdentity(config)) {
+                    return OAuthCallbackResult.failure(LandingModel.of("warn", "当前未启用企业微信授权",
+                        "请联系购买门店", List.of(), LandingModel.Brand.fallback()));
+                }
+                Map<String, String> identity = weworkApiClient.getUserInfo(config, oauthCode);
+                String externalUserid = identity.get("externalUserid");
+                if (StringUtils.isBlank(externalUserid)) {
+                    return OAuthCallbackResult.failure(LandingModel.of("warn", "尚未识别到企业微信外部联系人",
+                        "请先添加企业微信，再重新扫码", List.of(), LandingModel.Brand.fallback()));
+                }
+                QrcodeWeworkCustomer customer = customerService.ensureCustomer(code.getTenantId(),
+                    externalUserid, null, "OAUTH_EXISTING");
+                customerService.attach(code, customer, null, "OAUTH_EXISTING");
+                String sessionId = customerSessionService.createSession(customer.getId(),
+                    code.getTenantId(), customer.getExternalUseridHash());
+                record(code, code.getUniqueValue(), null, "wework", mask(externalUserid), ip, ua,
+                    QrcodeScanLog.RESULT_NORMAL, customer.getId());
+                String sign = signService.sign(code.getTenantId(), code.getUniqueValue(), code.getActivityId());
+                String redirectUrl = "/fawrs/qrcode/claim?c=" + encode(code.getUniqueValue())
+                    + "&s=" + encode(sign);
+                return OAuthCallbackResult.success(redirectUrl, sessionId);
+            });
+        } catch (Exception e) {
+            log.warn("[活码领奖] OAuth 回跳失败 state={} err={}", state, e.getMessage());
+            return OAuthCallbackResult.failure(LandingModel.of("warn", "企业微信授权未完成",
+                StringUtils.defaultIfBlank(e.getMessage(), "请重新扫码"), List.of(),
+                LandingModel.Brand.fallback()));
+        }
     }
 
     // ---------- 领奖页与领取 ----------
@@ -181,6 +325,28 @@ public class QrcodeLandingService {
      * 领奖页（uid 模拟企微 OAuth external_userid）：预检展示，可领则给领取按钮
      */
     public LandingModel claimPage(String c, String s, String uid, String ip, String ua) {
+        return renderClaimPage(c, s, uid, false, ip, ua);
+    }
+
+    public LandingModel claimPage(String c, String s, String uid, String sessionId, String ip, String ua) {
+        QrcodeUniqueCode code = findGlobal(c);
+        if (code != null && signService.verify(code.getTenantId(), c, code.getActivityId(), s)) {
+            QrcodeWeworkCustomer customer = sessionCustomer(code, sessionId);
+            if (customer != null) {
+                QrcodeWeworkBind bind = TenantHelper.dynamic(code.getTenantId(), () ->
+                    weworkBindMapper.selectOne(new LambdaQueryWrapper<QrcodeWeworkBind>()
+                        .eq(QrcodeWeworkBind::getCodeId, code.getId())
+                        .eq(QrcodeWeworkBind::getCustomerId, customer.getId())
+                        .orderByDesc(QrcodeWeworkBind::getVerified)
+                        .orderByDesc(QrcodeWeworkBind::getId)
+                        .last("limit 1")));
+                if (bind == null) {
+                    bind = customerService.attach(code, customer, null, "OAUTH_EXISTING");
+                }
+                QrcodeClaimTicket ticket = claimTicketService.issue(bind.getId(), code.getId());
+                return ticketPage(ticket.token(), ip, ua);
+            }
+        }
         return renderClaimPage(c, s, uid, false, ip, ua);
     }
 
@@ -197,8 +363,12 @@ public class QrcodeLandingService {
             record(code, c, null, "wework", mask(uid), ip, ua, QrcodeScanLog.RESULT_NORMAL);
             List<String> trace = traceLines(code, activity, 0);
             TenantWeworkConfig config = weworkConfigService.getByTenant(code.getTenantId());
-            if (!ticketAccess && config != null
-                && TenantWeworkConfig.PROVIDER_WEWORK.equals(config.getProvider())) {
+            if (!weworkConfigService.supportsWeworkIdentity(config)
+                && !integrationProperties.isWechatMockAllowed()) {
+                return LandingModel.of("warn", "领奖通道尚未开通",
+                    "请联系企业管理员完成企业微信与红包配置", trace, brand);
+            }
+            if (!ticketAccess && weworkConfigService.supportsWeworkIdentity(config)) {
                 return LandingModel.of("warn", "请先添加企业微信", "请从欢迎语中的领取链接进入领奖页", trace, brand);
             }
             if (QrcodeUniqueCode.STATUS_REPORTED.equals(code.getStatus())) {
@@ -261,7 +431,7 @@ public class QrcodeLandingService {
             code = findGlobal(c);
             if (code != null && signService.verify(code.getTenantId(), c, code.getActivityId(), s)) {
                 TenantWeworkConfig config = weworkConfigService.getByTenant(code.getTenantId());
-                if (config != null && TenantWeworkConfig.PROVIDER_WEWORK.equals(config.getProvider())) {
+                if (weworkConfigService.supportsWeworkIdentity(config)) {
                     return LandingModel.of("warn", "请使用欢迎语中的领取凭证", "请先添加企业微信，再从欢迎语链接进入",
                         List.of(), LandingModel.Brand.fallback());
                 }
@@ -276,9 +446,7 @@ public class QrcodeLandingService {
             LandingModel.Brand brand = brandOf(traceCode.getTenantId());
             QrcodeActivity activity = activityMapper.selectById(traceCode.getActivityId());
             List<String> trace = traceLines(uniqueCodeMapper.selectById(traceCode.getId()), activity, 0);
-            return new LandingModel(result.theme(), result.title(), result.detail(), trace,
-                brand.name(), brand.logo(), brand.color(), result.actionUrl(), result.actionText(),
-                result.actionPost(), result.actionHidden(), result.contactQrUrl());
+            return result.withTrace(trace);
         });
     }
 
@@ -324,14 +492,6 @@ public class QrcodeLandingService {
         String windowReject = windowReject(activity);
         if (windowReject != null) {
             return windowReject;
-        }
-        Long claimed = claimLogMapper.selectCount(new LambdaQueryWrapper<QrcodeClaimLog>()
-            .eq(QrcodeClaimLog::getActivityId, activity.getId())
-            .eq(QrcodeClaimLog::getExternalUserid, mask(uid))
-            .eq(QrcodeClaimLog::getStatus, QrcodeClaimLog.STATUS_SUCCESS));
-        int limit = activity.getPerUserLimit() == null ? 1 : activity.getPerUserLimit();
-        if (claimed != null && claimed >= limit) {
-            return "您的领取次数已达上限";
         }
         return null;
     }
@@ -537,6 +697,10 @@ public class QrcodeLandingService {
             StringUtils.isBlank(brand.getThemeColor()) ? "#2b6cb0" : brand.getThemeColor());
     }
 
+    public LandingModel.Brand brandForTenant(String tenantId) {
+        return TenantHelper.dynamic(tenantId, () -> brandOf(tenantId));
+    }
+
     private QrcodeUniqueCode findGlobal(String uniqueValue) {
         if (StringUtils.isBlank(uniqueValue)) {
             return null;
@@ -547,6 +711,11 @@ public class QrcodeLandingService {
 
     private void record(QrcodeUniqueCode code, String uniqueValue, String reason, String scannerType, String scannerId,
                         String ip, String ua, String result) {
+        record(code, uniqueValue, reason, scannerType, scannerId, ip, ua, result, null);
+    }
+
+    private void record(QrcodeUniqueCode code, String uniqueValue, String reason, String scannerType, String scannerId,
+                        String ip, String ua, String result, Long customerId) {
         if (code == null) {
             return;
         }
@@ -561,6 +730,7 @@ public class QrcodeLandingService {
             row.setReason(reason);
             row.setScannerType(scannerType);
             row.setScannerId(scannerId);
+            row.setCustomerId(customerId);
             row.setIp(StringUtils.substring(ip, 0, 64));
             row.setUserAgent(StringUtils.substring(ua, 0, 500));
             row.setCreateTime(LocalDateTime.now());

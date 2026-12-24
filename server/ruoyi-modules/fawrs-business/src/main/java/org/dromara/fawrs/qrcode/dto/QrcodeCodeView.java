@@ -25,12 +25,18 @@ public class QrcodeCodeView {
     private Long batchId;
     private String batchName;
     private String status;
+    private String displayStatus;
+    private String displayStatusText;
     private Long merchantId;
     private String merchantName;
     private Long storeId;
     private String storeName;
     private String reportOrderNo;
     private LocalDateTime reportTime;
+    private String reportOperatorName;
+    private String returnFlag;
+    private LocalDateTime returnTime;
+    private String returnOrderNo;
     private Integer claimAmount;
     private LocalDateTime claimTime;
     private String channelOrderNo;

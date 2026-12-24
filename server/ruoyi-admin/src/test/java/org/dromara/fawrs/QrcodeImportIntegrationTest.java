@@ -208,7 +208,7 @@ class QrcodeImportIntegrationTest {
         assertEquals(200, edited.get("code").asInt(), "编辑失败：" + edited);
         JsonNode detail = call(csa, "GET", "/fawrs/qrcode/activity/" + id, null);
         assertEquals("改名活动", detail.at("/data/name").asText());
-        assertEquals(2, detail.at("/data/perUserLimit").asInt());
+        assertEquals(0, detail.at("/data/perUserLimit").asInt(), "每用户限领已废弃，编辑时也必须归一为 0");
 
         assertEquals(200, call(csa, "PUT", "/fawrs/qrcode/activity/" + id + "/status/2", null).get("code").asInt(), "停用");
         assertEquals(200, call(csa, "PUT", "/fawrs/qrcode/activity/" + id + "/status/1", null).get("code").asInt(), "再启用");

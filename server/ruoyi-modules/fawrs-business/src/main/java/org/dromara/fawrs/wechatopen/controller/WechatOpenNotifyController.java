@@ -46,12 +46,22 @@ public class WechatOpenNotifyController {
 
     /**
      * 授权事件/消息事件推送。微信要求应答字面量 "success"
+     * 平台级事件走 /notify；授权方消息事件走 /notify/{authorizerAppid}
      */
-    @PostMapping("/notify")
+    @PostMapping({"/notify", "/notify/{authorizerAppid}"})
     public String notify(@RequestBody String rawBody,
+                         @org.springframework.web.bind.annotation.PathVariable(required = false) String authorizerAppid,
                          @RequestParam(required = false, name = "msg_signature") String msgSignature,
                          @RequestParam(required = false) String timestamp,
                          @RequestParam(required = false) String nonce) throws Exception {
+        if (!"wechat".equals(properties.getMp().getProvider())) {
+            if (!"mock".equals(properties.getMp().getProvider())) {
+                throw new ServiceException("微信第三方平台通道已关闭", 501);
+            }
+            if (!properties.isWechatMockAllowed()) {
+                throw new ServiceException("第三方平台模拟事件通道已禁用，请配置真实微信凭证", 501);
+            }
+        }
         Map<String, String> body;
         if ("wechat".equals(properties.getMp().getProvider())) {
             if (StringUtils.isBlank(msgSignature) || StringUtils.isBlank(timestamp) || StringUtils.isBlank(nonce)) {
@@ -66,10 +76,13 @@ public class WechatOpenNotifyController {
         } else {
             body = objectMapper.readValue(rawBody, new TypeReference<>() {});
         }
-        String infoType = body.get("InfoType");
-        if ("weapp_audit_success".equals(infoType) || "weapp_audit_fail".equals(infoType)) {
+        String eventType = StringUtils.blankToDefault(body.get("InfoType"), body.get("Event"));
+        if ("weapp_audit_success".equals(eventType) || "weapp_audit_fail".equals(eventType)) {
             // 小程序审核结果事件（成功/驳回；按 appid 定位租户 auditing 单驱动状态机）
-            releaseService.handleAuditEvent(body.get("appid"), "weapp_audit_success".equals(infoType), body.get("reason"));
+            String eventAppid = StringUtils.blankToDefault(authorizerAppid,
+                StringUtils.blankToDefault(body.get("appid"), body.get("AuthorizerAppid")));
+            String reason = StringUtils.blankToDefault(body.get("Reason"), body.get("reason"));
+            releaseService.handleAuditEvent(eventAppid, "weapp_audit_success".equals(eventType), reason);
             return "success";
         }
         return wechatOpenService.receiveComponentMessage(body);

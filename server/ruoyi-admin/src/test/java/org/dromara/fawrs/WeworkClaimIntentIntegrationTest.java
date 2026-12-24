@@ -9,6 +9,7 @@ import org.dromara.fawrs.qrcode.gateway.RedpackService;
 import org.dromara.fawrs.qrcode.gateway.RedpackStatus;
 import org.dromara.fawrs.qrcode.service.QrcodeSignService;
 import org.dromara.fawrs.qrcode.service.QrcodeContactWayService;
+import org.dromara.fawrs.qrcode.service.QrcodeLandingService;
 import org.dromara.fawrs.qrcode.service.TenantWeworkConfigService;
 import org.dromara.fawrs.qrcode.service.WeworkApiClient;
 import org.dromara.fawrs.wechatopen.service.WXBizMsgCrypt;
@@ -78,6 +79,8 @@ class WeworkClaimIntentIntegrationTest {
     private QrcodeSignService signService;
     @Autowired
     private QrcodeContactWayService contactWayService;
+    @Autowired
+    private QrcodeLandingService landingService;
 
     @MockitoBean
     private RedpackService redpackService;
@@ -120,11 +123,8 @@ class WeworkClaimIntentIntegrationTest {
         seedReportedCode(UNIQUE_VALUE);
         String sign = signService.sign(TENANT_A, UNIQUE_VALUE, 900001L);
 
-        MvcResult landing = mockMvc.perform(get("/fawrs/qrcode/r")
-                .param("c", UNIQUE_VALUE).param("s", sign))
-            .andReturn();
-        String landingHtml = landing.getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertTrue(landingHtml.contains("https://img.test/dynamic-qr.png"), landingHtml);
+        var landing = landingService.landing(UNIQUE_VALUE, sign, "127.0.0.1", "JUnit");
+        assertEquals("https://img.test/dynamic-qr.png", landing.contactQrUrl());
 
         List<String> contactRequests = requestsTo("/cgi-bin/externalcontact/add_contact_way");
         assertEquals(1, contactRequests.size(), contactRequests.toString());
@@ -176,8 +176,8 @@ class WeworkClaimIntentIntegrationTest {
         seedReportedCode(UNIQUE_VALUE);
         String sign = signService.sign(TENANT_A, UNIQUE_VALUE, 900001L);
 
-        mockMvc.perform(get("/fawrs/qrcode/r").param("c", UNIQUE_VALUE).param("s", sign)).andReturn();
-        mockMvc.perform(get("/fawrs/qrcode/r").param("c", UNIQUE_VALUE).param("s", sign)).andReturn();
+        landingService.landing(UNIQUE_VALUE, sign, "127.0.0.1", "JUnit");
+        landingService.landing(UNIQUE_VALUE, sign, "127.0.0.1", "JUnit");
 
         assertEquals(1, intentCount());
         assertEquals(1, requestsTo("/cgi-bin/externalcontact/add_contact_way").size());
@@ -303,7 +303,7 @@ class WeworkClaimIntentIntegrationTest {
 
     private String createIntentState() throws Exception {
         String sign = signService.sign(TENANT_A, UNIQUE_VALUE, 900001L);
-        mockMvc.perform(get("/fawrs/qrcode/r").param("c", UNIQUE_VALUE).param("s", sign)).andReturn();
+        landingService.landing(UNIQUE_VALUE, sign, "127.0.0.1", "JUnit");
         List<String> requests = requestsTo("/cgi-bin/externalcontact/add_contact_way");
         assertEquals(1, requests.size(), requests.toString());
         return objectMapper.readTree(bodyOf(requests.get(0))).path("state").asText();

@@ -11,20 +11,19 @@ import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.tenant.helper.TenantHelper;
-import org.dromara.fawrs.integration.IntegrationProperties;
 import org.dromara.fawrs.qrcode.domain.QrcodeActivity;
 import org.dromara.fawrs.qrcode.domain.QrcodeClaimLog;
 import org.dromara.fawrs.qrcode.domain.QrcodeClaimTicket;
 import org.dromara.fawrs.qrcode.domain.QrcodePaymentOrder;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.domain.QrcodeWeworkBind;
+import org.dromara.fawrs.qrcode.domain.QrcodeWeworkCustomer;
 import org.dromara.fawrs.qrcode.domain.TenantWeworkConfig;
 import org.dromara.fawrs.qrcode.mapper.QrcodeActivityMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeClaimLogMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodePaymentOrderMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeWeworkBindMapper;
-import org.dromara.fawrs.qrcode.mapper.TenantWeworkConfigMapper;
 import org.dromara.fawrs.sales.domain.SaleOrder;
 import org.dromara.fawrs.sales.domain.SaleOrderQrcode;
 import org.dromara.fawrs.sales.mapper.SaleOrderMapper;
@@ -51,13 +50,14 @@ public class QrcodeClaimOrderService {
     private final QrcodePaymentOrderMapper orderMapper;
     private final QrcodeUniqueCodeMapper codeMapper;
     private final QrcodeWeworkBindMapper bindMapper;
+    private final QrcodeCustomerService customerService;
     private final QrcodeActivityMapper activityMapper;
     private final QrcodeClaimLogMapper claimLogMapper;
-    private final TenantWeworkConfigMapper configMapper;
+    private final TenantWeworkConfigService configService;
     private final SaleOrderQrcodeMapper orderQrcodeMapper;
     private final SaleOrderMapper saleOrderMapper;
     private final QrcodeRewardDrawService rewardDrawService;
-    private final IntegrationProperties integrationProperties;
+    private final QrcodeClaimConfigService claimConfigService;
 
     @Transactional(rollbackFor = Exception.class)
     public QrcodePaymentOrder createOrder(QrcodeClaimTicket ticket) {
@@ -162,6 +162,12 @@ public class QrcodeClaimOrderService {
 
     @Transactional(rollbackFor = Exception.class)
     public QrcodePaymentOrder markSuccess(Long orderId, String channelOrderNo) {
+        return markSuccess(orderId, channelOrderNo, null);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public QrcodePaymentOrder markSuccess(Long orderId, String channelOrderNo,
+                                           String authorizationId) {
         QrcodePaymentOrder snapshot = orderGlobal(orderId);
         if (snapshot == null) {
             throw new ServiceException("发放单不存在");
@@ -184,13 +190,18 @@ public class QrcodeClaimOrderService {
                     QrcodePaymentOrder.STATUS_UNKNOWN)
                 .set(QrcodePaymentOrder::getStatus, QrcodePaymentOrder.STATUS_SUCCESS)
                 .set(QrcodePaymentOrder::getChannelOrderNo, channelOrderNo)
+                .set(StringUtils.isNotBlank(authorizationId),
+                    QrcodePaymentOrder::getAuthorizationId, StrUtil.maxLength(authorizationId, 128))
                 .set(QrcodePaymentOrder::getFailCode, null)
                 .set(QrcodePaymentOrder::getFailReason, null)
                 .set(QrcodePaymentOrder::getSuccessTime, now)
                 .set(QrcodePaymentOrder::getNextQueryTime, null)
                 .set(QrcodePaymentOrder::getUpdateTime, now));
             if (updated == 0) {
-                QrcodePaymentOrder current = orderMapper.selectById(orderId);
+                QrcodePaymentOrder current = orderMapper.selectOne(
+                    new LambdaQueryWrapper<QrcodePaymentOrder>()
+                        .eq(QrcodePaymentOrder::getId, orderId)
+                        .last("for update"));
                 if (QrcodePaymentOrder.STATUS_SUCCESS.equals(current.getStatus())) {
                     return current;
                 }
@@ -207,7 +218,6 @@ public class QrcodeClaimOrderService {
                 .set(QrcodeUniqueCode::getClaimAmount, order.getAmountFen())
                 .set(QrcodeUniqueCode::getClaimTime, now)
                 .set(QrcodeUniqueCode::getClaimInflightNo, null)
-                .set(QrcodeUniqueCode::getClaimBindId, null)
                 .set(QrcodeUniqueCode::getUpdateTime, now));
             if (flipped == 0) {
                 QrcodeUniqueCode code = codeMapper.selectById(order.getCodeId());
@@ -217,6 +227,26 @@ public class QrcodeClaimOrderService {
             }
             insertSuccessLog(order, externalUid, channelOrderNo, now);
             return orderMapper.selectById(orderId);
+        });
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void attachAuthorization(Long orderId, String outAuthorizationNo) {
+        if (orderId == null || StringUtils.isBlank(outAuthorizationNo)) {
+            return;
+        }
+        QrcodePaymentOrder snapshot = orderGlobal(orderId);
+        if (snapshot == null || isTerminal(snapshot.getStatus())) {
+            return;
+        }
+        TenantHelper.dynamic(snapshot.getTenantId(), () -> {
+            orderMapper.update(null, new LambdaUpdateWrapper<QrcodePaymentOrder>()
+                .eq(QrcodePaymentOrder::getId, orderId)
+                .in(QrcodePaymentOrder::getStatus, QrcodePaymentOrder.STATUS_PROCESSING,
+                    QrcodePaymentOrder.STATUS_UNKNOWN)
+                .set(QrcodePaymentOrder::getAuthorizationId, outAuthorizationNo)
+                .set(QrcodePaymentOrder::getUpdateTime, LocalDateTime.now()));
+            return null;
         });
     }
 
@@ -291,6 +321,37 @@ public class QrcodeClaimOrderService {
         });
     }
 
+    @Transactional(rollbackFor = Exception.class)
+    public QrcodePaymentOrder markProcessing(Long orderId, String channelStatus,
+                                             String packageInfo, String authorizationId) {
+        QrcodePaymentOrder snapshot = orderGlobal(orderId);
+        if (snapshot == null || isTerminal(snapshot.getStatus())) {
+            return snapshot;
+        }
+        return TenantHelper.dynamic(snapshot.getTenantId(), () -> {
+            QrcodePaymentOrder current = orderMapper.selectById(orderId);
+            if (current == null || isTerminal(current.getStatus())) {
+                return current;
+            }
+            LocalDateTime now = LocalDateTime.now();
+            orderMapper.update(null, new LambdaUpdateWrapper<QrcodePaymentOrder>()
+                .eq(QrcodePaymentOrder::getId, orderId)
+                .in(QrcodePaymentOrder::getStatus, QrcodePaymentOrder.STATUS_PROCESSING,
+                    QrcodePaymentOrder.STATUS_UNKNOWN)
+                .set(QrcodePaymentOrder::getStatus, QrcodePaymentOrder.STATUS_PROCESSING)
+                .set(QrcodePaymentOrder::getChannelStatus, StrUtil.maxLength(
+                    StringUtils.blankToDefault(channelStatus, "PROCESSING"), 40))
+                .set(StringUtils.isNotBlank(packageInfo), QrcodePaymentOrder::getPackageInfo,
+                    StrUtil.maxLength(packageInfo, 1024))
+                .set(StringUtils.isNotBlank(authorizationId), QrcodePaymentOrder::getAuthorizationId,
+                    StrUtil.maxLength(authorizationId, 128))
+                .set(QrcodePaymentOrder::getNextQueryTime,
+                    now.plus(queryDelay(queryCount(current))))
+                .set(QrcodePaymentOrder::getUpdateTime, now));
+            return orderMapper.selectById(orderId);
+        });
+    }
+
     private boolean isTerminal(String status) {
         return QrcodePaymentOrder.STATUS_SUCCESS.equals(status)
             || QrcodePaymentOrder.STATUS_FAILED.equals(status);
@@ -337,6 +398,14 @@ public class QrcodeClaimOrderService {
             || StringUtils.isBlank(bind.getExternalUserid())) {
             throw new ServiceException("请先添加企业微信再领取奖励");
         }
+        if (bind.getCustomerId() == null) {
+            QrcodeWeworkCustomer customer = customerService.ensureCustomer(code.getTenantId(),
+                bind.getExternalUserid(), bind.getContactUserid(), "OAUTH_EXISTING");
+            bind.setCustomerId(customer.getId());
+            bindMapper.update(null, new LambdaUpdateWrapper<QrcodeWeworkBind>()
+                .eq(QrcodeWeworkBind::getId, bind.getId())
+                .set(QrcodeWeworkBind::getCustomerId, customer.getId()));
+        }
         if (QrcodeUniqueCode.STATUS_CLAIMED.equals(code.getStatus())) {
             throw new ServiceException("该奖励已领取，谨防假冒");
         }
@@ -360,23 +429,7 @@ public class QrcodeClaimOrderService {
             throw new ServiceException(windowReject);
         }
         validateMerchantScope(code, activity);
-        int limit = activity.getPerUserLimit() == null ? 1 : activity.getPerUserLimit();
-        Long activeOrders = orderMapper.selectCount(new LambdaQueryWrapper<QrcodePaymentOrder>()
-            .eq(QrcodePaymentOrder::getActivityId, activity.getId())
-            .eq(QrcodePaymentOrder::getUserHash, userHash)
-            .ne(QrcodePaymentOrder::getStatus, QrcodePaymentOrder.STATUS_FAILED));
-        Long legacyClaims = claimLogMapper.selectCount(new LambdaQueryWrapper<QrcodeClaimLog>()
-            .eq(QrcodeClaimLog::getActivityId, activity.getId())
-            .eq(QrcodeClaimLog::getExternalUserid, mask(bind.getExternalUserid()))
-            .eq(QrcodeClaimLog::getStatus, QrcodeClaimLog.STATUS_SUCCESS)
-            .notInSql(QrcodeClaimLog::getCodeId,
-                "select code_id from qrcode_payment_order where status <> 'FAILED'"));
-        long claimed = (activeOrders == null ? 0 : activeOrders)
-            + (legacyClaims == null ? 0 : legacyClaims);
-        if (claimed >= limit) {
-            throw new ServiceException("您的领取次数已达上限");
-        }
-
+        TenantWeworkConfig config = configService.getByTenant(code.getTenantId());
         QrcodeRewardDecision reward = null;
         int amountFen;
         if (QrcodePrizeService.isPool(activity.getRewardRule())) {
@@ -385,9 +438,17 @@ public class QrcodeClaimOrderService {
         } else {
             amountFen = drawAmount(activity);
         }
-        int minimum = integrationProperties.getQrcode().getMinRedpackFen();
-        if (amountFen < minimum) {
-            throw new ServiceException("活动红包金额低于系统最低限制");
+        try {
+            int minimum = claimConfigService.minimumAmountFen();
+            if (amountFen < minimum) {
+                throw new ServiceException("活动红包金额低于系统最低限制");
+            }
+            configService.validateAmountLimit(config, amountFen);
+        } catch (ServiceException e) {
+            if (reward != null) {
+                rewardDrawService.release(code.getTenantId(), reward.prizeId());
+            }
+            throw e;
         }
 
         if (!reserveBudget(activity, amountFen)) {
@@ -403,15 +464,21 @@ public class QrcodeClaimOrderService {
                 throw new ServiceException("活动红包已发完，敬请关注下期");
             }
             amountFen = reward.amountFen();
-            if (amountFen < minimum || !reserveBudget(activity, amountFen)) {
+            boolean amountValid = amountFen >= claimConfigService.minimumAmountFen();
+            if (amountValid) {
+                try {
+                    configService.validateAmountLimit(config, amountFen);
+                } catch (ServiceException ignored) {
+                    amountValid = false;
+                }
+            }
+            if (!amountValid || !reserveBudget(activity, amountFen)) {
                 rewardDrawService.release(code.getTenantId(), reward.prizeId());
                 throw new ServiceException("活动红包已发完，敬请关注下期");
             }
         }
 
         LocalDateTime now = LocalDateTime.now();
-        TenantWeworkConfig config = configMapper.selectOne(new LambdaQueryWrapper<TenantWeworkConfig>()
-            .eq(TenantWeworkConfig::getTenantId, code.getTenantId()).last("limit 1"));
         QrcodePaymentOrder order = new QrcodePaymentOrder();
         order.setTenantId(code.getTenantId());
         order.setCodeId(code.getId());
@@ -419,13 +486,22 @@ public class QrcodeClaimOrderService {
         order.setActivityId(activity.getId());
         order.setBindId(bind.getId());
         order.setUserHash(userHash);
+        order.setCustomerId(bind.getCustomerId());
         order.setAmountFen(amountFen);
         if (reward != null) {
             order.setPrizeId(reward.prizeId());
             order.setPrizeName(reward.prizeName());
         }
-        order.setChannel(config != null && TenantWeworkConfig.PROVIDER_WEWORK.equals(config.getProvider())
-            ? QrcodeClaimLog.CHANNEL_WEWORK_REDPACK : QrcodeClaimLog.CHANNEL_MOCK);
+        if (config != null && TenantWeworkConfig.PROVIDER_WEWORK.equals(config.getProvider())) {
+            order.setChannel(QrcodeClaimLog.CHANNEL_WEWORK_REDPACK);
+        } else if (config != null && TenantWeworkConfig.PROVIDER_WX_TRANSFER.equals(config.getProvider())) {
+            order.setChannel(QrcodeClaimLog.CHANNEL_WX_TRANSFER);
+            order.setAppid(config.getTransferAppid());
+            order.setTransferMode(config.getTransferMode());
+        } else {
+            order.setChannel(QrcodeClaimLog.CHANNEL_MOCK);
+        }
+        order.setMchId(config == null ? null : config.getMchId());
         order.setStatus(QrcodePaymentOrder.STATUS_PROCESSING);
         order.setQueryCount(0);
         order.setCreateTime(now);
@@ -519,6 +595,12 @@ public class QrcodeClaimOrderService {
         QrcodeClaimLog log = new QrcodeClaimLog();
         log.setTenantId(order.getTenantId());
         log.setCodeId(order.getCodeId());
+        log.setBindId(order.getBindId());
+        QrcodeWeworkBind bind = bindMapper.selectById(order.getBindId());
+        if (bind != null) {
+            log.setCustomerId(bind.getCustomerId());
+            log.setExternalUseridHash(bind.getExternalUseridHash());
+        }
         log.setUniqueValue(order.getUniqueValue());
         log.setActivityId(order.getActivityId());
         log.setExternalUserid(mask(externalUid));
@@ -544,7 +626,12 @@ public class QrcodeClaimOrderService {
         log.setUniqueValue(order.getUniqueValue());
         log.setActivityId(order.getActivityId());
         QrcodeWeworkBind bind = bindMapper.selectById(order.getBindId());
+        log.setBindId(order.getBindId());
         log.setExternalUserid(mask(bind == null ? null : bind.getExternalUserid()));
+        if (bind != null) {
+            log.setCustomerId(bind.getCustomerId());
+            log.setExternalUseridHash(bind.getExternalUseridHash());
+        }
         log.setAmountFen(order.getAmountFen());
         log.setPrizeId(order.getPrizeId());
         log.setPrizeName(order.getPrizeName());

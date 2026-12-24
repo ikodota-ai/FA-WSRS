@@ -21,6 +21,11 @@ public class QrcodePaymentView {
     private Long prizeId;
     private String prizeName;
     private String channel;
+    private String mchId;
+    private String appid;
+    private String transferMode;
+    private String channelStatus;
+    private Boolean packageInfoPresent;
     private String status;
     private String statusText;
     private String channelOrderNo;

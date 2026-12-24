@@ -101,6 +101,32 @@ class QrcodePaymentReconciliationIntegrationTest {
     }
 
     @Test
+    void pendingConfirmationKeepsCodeLockAndBudgetAndStoresPackage() {
+        seedPaymentFixture(QrcodePaymentOrder.STATUS_UNKNOWN);
+        when(redpackService.query(any())).thenReturn(new RedpackResult(RedpackStatus.PENDING,
+            "WX-PENDING-001", null, null, "WAIT_USER_CONFIRM", "package-value", null));
+
+        reconciliationJob.runOnce();
+
+        QrcodePaymentOrder order = jdbcTemplate.queryForObject(
+            "select * from qrcode_payment_order where mch_billno = ?",
+            (rs, rowNum) -> {
+                QrcodePaymentOrder item = new QrcodePaymentOrder();
+                item.setStatus(rs.getString("status"));
+                item.setChannelStatus(rs.getString("channel_status"));
+                item.setPackageInfo(rs.getString("package_info"));
+                return item;
+            }, BILL_NO);
+        assertEquals(QrcodePaymentOrder.STATUS_PROCESSING, order.getStatus());
+        assertEquals("WAIT_USER_CONFIRM", order.getChannelStatus());
+        assertEquals("package-value", order.getPackageInfo());
+        assertEquals("1", codeStatus());
+        assertEquals(BILL_NO, jdbcTemplate.queryForObject(
+            "select claim_inflight_no from qrcode_unique_code where id = 910001", String.class));
+        assertEquals(100, budgetUsed());
+    }
+
+    @Test
     void successAndFailedOrdersAreNeverQueriedByJob() {
         seedPaymentFixture(QrcodePaymentOrder.STATUS_SUCCESS);
         reconciliationJob.runOnce();

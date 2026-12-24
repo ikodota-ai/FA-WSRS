@@ -35,6 +35,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -200,6 +201,10 @@ class QrcodeReportIntegrationTest {
         assertEquals(QrcodeUniqueCode.STATUS_REPORTED, c1.getStatus());
         assertEquals(orderNo, c1.getReportOrderNo());
         assertTrue(c1.getReportTime() != null, "上报时间落库");
+        assertEquals(900001L, c1.getReportMerchantId());
+        assertEquals(900001L, c1.getReportStoreId());
+        assertEquals("store", c1.getReportOperatorType());
+        assertEquals("测试门店A1", c1.getReportOperatorName());
         assertEquals(QrcodeUniqueCode.STATUS_REPORTED, codeOf(TENANT_A, BARCODE1 + "0002").getStatus());
         assertEquals(2, links(TENANT_A, orderId).size(), "关联行 2 条");
 
@@ -208,21 +213,78 @@ class QrcodeReportIntegrationTest {
             "{\"requestId\":\"qr-rt-001\",\"orderId\":" + orderId + ",\"type\":\"partial\",\"reason\":\"退一件\","
                 + "\"items\":[{\"orderItemId\":" + firstItemId(token, orderId) + ",\"qty\":1}]}");
         assertEquals(200, partial.get("code").asInt(), "部分退失败：" + partial);
+        String partialReturnNo = partial.at("/data/returnNo").asText();
         long unreported = List.of(codeOf(TENANT_A, BARCODE1 + "0001"), codeOf(TENANT_A, BARCODE1 + "0002")).stream()
             .filter(c -> QrcodeUniqueCode.STATUS_UNREPORTED.equals(c.getStatus())).count();
         assertEquals(1, unreported, "部分退回滚 1 个码");
+        QrcodeUniqueCode returned = List.of(codeOf(TENANT_A, BARCODE1 + "0001"),
+                codeOf(TENANT_A, BARCODE1 + "0002")).stream()
+            .filter(c -> QrcodeUniqueCode.STATUS_UNREPORTED.equals(c.getStatus())).findFirst().orElseThrow();
+        assertEquals("1", returned.getReturnFlag());
+        assertEquals(partialReturnNo, returned.getReturnOrderNo());
+        assertTrue(returned.getReturnTime() != null);
 
         // 整单作废 → 剩余码全部回滚
         JsonNode voided = postJson(token, "/store-api/sale/return",
             "{\"requestId\":\"qr-rt-002\",\"orderId\":" + orderId + ",\"type\":\"void\",\"reason\":\"整单作废\"}");
         assertEquals(200, voided.get("code").asInt(), "作废失败：" + voided);
+        String voidReturnNo = voided.at("/data/returnNo").asText();
         QrcodeUniqueCode r1 = codeOf(TENANT_A, BARCODE1 + "0001");
         QrcodeUniqueCode r2 = codeOf(TENANT_A, BARCODE1 + "0002");
         assertEquals(QrcodeUniqueCode.STATUS_UNREPORTED, r1.getStatus());
         assertEquals(QrcodeUniqueCode.STATUS_UNREPORTED, r2.getStatus());
         assertNull(r1.getReportOrderNo(), "回滚清单号");
         assertNull(r2.getReportTime(), "回滚清时间");
+        assertEquals("1", r1.getReturnFlag());
+        assertEquals("1", r2.getReturnFlag());
+        assertEquals(partialReturnNo, r1.getReturnOrderNo(), "首次退货码保留实际退货单号");
+        assertEquals(voidReturnNo, r2.getReturnOrderNo());
         assertEquals(2, links(TENANT_A, orderId).size(), "关联行保留作历史");
+
+        JsonNode resubmit = postJson(token, "/store-api/sale/submit",
+            "{\"requestId\":\"qr-req-003\",\"items\":[{\"barcode\":\"" + BARCODE1 + "\",\"qty\":1,"
+                + "\"uniqueValues\":[\"" + BARCODE1 + "0001\"]}]}");
+        assertEquals(200, resubmit.get("code").asInt(), "退货后重新上报：" + resubmit);
+        QrcodeUniqueCode reused = codeOf(TENANT_A, BARCODE1 + "0001");
+        assertEquals(QrcodeUniqueCode.STATUS_REPORTED, reused.getStatus());
+        assertEquals("0", reused.getReturnFlag());
+        assertNull(reused.getReturnTime());
+        assertNull(reused.getReturnOrderNo());
+        assertEquals(resubmit.at("/data/orderNo").asText(), reused.getReportOrderNo());
+    }
+
+    @Test
+    @DisplayName("已领奖码退货：保持已领奖与金额，只追加退货标记")
+    void claimedCodeReturnKeepsClaimAndMarksReturned() throws Exception {
+        seedCode(TENANT_A, BARCODE1 + "0001", BARCODE1, QrcodeUniqueCode.STATUS_UNREPORTED);
+        String token = loginStore("S001");
+        JsonNode submit = postJson(token, "/store-api/sale/submit",
+            "{\"requestId\":\"qr-req-claimed-return\",\"items\":[{\"barcode\":\"" + BARCODE1
+                + "\",\"qty\":1,\"uniqueValues\":[\"" + BARCODE1 + "0001\"]}]}");
+        assertEquals(200, submit.get("code").asInt(), "提交失败：" + submit);
+        long orderId = submit.at("/data/orderId").asLong();
+
+        TenantHelper.dynamic(TENANT_A, () -> {
+            QrcodeUniqueCode code = codeOf(TENANT_A, BARCODE1 + "0001");
+            code.setStatus(QrcodeUniqueCode.STATUS_CLAIMED);
+            code.setClaimBindId(900001L);
+            code.setClaimAmount(188);
+            code.setClaimTime(LocalDateTime.now());
+            uniqueCodeMapper.updateById(code);
+        });
+
+        JsonNode voided = postJson(token, "/store-api/sale/return",
+            "{\"requestId\":\"qr-rt-claimed-return\",\"orderId\":" + orderId
+                + ",\"type\":\"void\",\"reason\":\"顾客退货\"}");
+        assertEquals(200, voided.get("code").asInt(), "已领奖退货失败：" + voided);
+
+        QrcodeUniqueCode claimed = codeOf(TENANT_A, BARCODE1 + "0001");
+        assertEquals(QrcodeUniqueCode.STATUS_CLAIMED, claimed.getStatus());
+        assertEquals(188, claimed.getClaimAmount());
+        assertNotNull(claimed.getClaimTime());
+        assertEquals(900001L, claimed.getClaimBindId());
+        assertEquals("1", claimed.getReturnFlag());
+        assertEquals(voided.at("/data/returnNo").asText(), claimed.getReturnOrderNo());
     }
 
     private long firstItemId(String token, long orderId) throws Exception {

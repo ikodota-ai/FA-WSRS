@@ -77,22 +77,23 @@
 
 ## 5. 微信第三方平台（代发小程序）
 
+- **账号类型必须选「平台型」**：平台型支持商家扫码授权、`component_verify_ticket`、模板库、代码上传、提审和发布；「定制化型」只生成 `serviceProviderTicket` 用于标记小程序由该开发者开发，**不适用本节的 Component AppID、授权事件 URL 和代发接口**。若已误建定制化型，需在开放平台确认能否转换类型，或另行创建平台型账号。
 - **申请入口**：<https://open.weixin.qq.com> 开放平台 → 管理中心 → 第三方平台（**全网发布前为测试状态**）。
-- **主体资质**：企业 + 开放平台开发者资质认证（300 元/年）；创建「平台型」第三方平台。
+- **主体资质**：企业 + 开放平台开发者资质认证（300 元/年）；创建时选择「平台型」。
 - **需要领取的材料**：componentAppId + componentAppSecret；创建时自填的 **消息校验 Token（componentToken）** 与 **加解密 EncodingAESKey（componentAesKey，43 位）**。
 - **配置键**（`fawrs.integration.mp.wechat.*`）：
   - `FAWRS_INTEGRATION_MP_PROVIDER=wechat`
   - `FAWRS_INTEGRATION_MP_WECHAT_COMPONENT_APP_ID` / `_COMPONENT_APP_SECRET` / `_COMPONENT_TOKEN` / `_COMPONENT_AES_KEY`
   - `FAWRS_INTEGRATION_MP_WECHAT_AUTH_REDIRECT_URI=https://<域名>/fawrs/wechatopen/landing`
   - `FAWRS_INTEGRATION_MP_WECHAT_API_BASE`（**仅联调/演练**：指向本地 Mock 微信 API 端点；生产留空）
-  - `FAWRS_INTEGRATION_MP_WECHAT_TEMPLATE_ID`（M12 代发真实链路：模板库模板 ID；未配则代发流水线 Mock 降级）
+  - `FAWRS_INTEGRATION_MP_WECHAT_TEMPLATE_ID`（M12 代发真实链路：模板库模板 ID；`provider=wechat` 时未配会直接报 501，不生成 `MOCK-DRAFT-*` / `MOCK-AUDIT-*`）
   - `FAWRS_INTEGRATION_MP_WECHAT_TEMPLATE_DESC`（可选，版本描述，{version} 占位）
   - `FAWRS_INTEGRATION_MP_WECHAT_RELEASE_API_BASE=https://<API 域名>`（ext.json 注入小程序的服务端地址）
   - `FAWRS_INTEGRATION_MP_WECHAT_AUTO_RELEASE=false`（可选，true=审核通过事件驱动自动发布）
 - **模板 ID 取得（人工步，微信限制）**：`cd app && pnpm build:mp-weixin` → 微信开发者工具导入 `app/dist/build/mp-weixin`（appid 用任一测试小程序）→ 用**第三方平台绑定的开发小程序**上传 → 第三方平台后台「草稿箱 → 添加到模板库」→ 列表中的 `template_id` 配入上键。
 - **回调登记**（第三方平台详情 → 开发配置）：
   - **授权事件 URL**：`https://<域名>/fawrs/wechatopen/notify`（收 component_verify_ticket + 授权/取消授权事件；保存时微信立即推 ticket，必须已能正确验签应答 success）
-  - **消息与事件 URL**：同上（本系统只做小程序代发，可不单独配）
+  - **消息与事件 URL**：`https://<域名>/fawrs/wechatopen/notify/$APPID$`（必须保留字面量 `$APPID$`；微信推送时会替换为授权小程序 AppID。审核结果等授权方事件走此地址，后端按路径 AppID 定位租户）
   - 授权发起页域名 / 授权测试公众号/小程序列表（测试阶段必须登记授权方）
   - 白名单 IP：component_access_token 获取需要
 - **权限集**：小程序 → 开发管理 + 代码管理（代发必须）；提交全网发布后权限集变更需重新授权。
@@ -125,9 +126,11 @@ python3 deploy/channel-check.py --phone 13800000000
 - **客户联系材料**：corpid、自建应用 secret/agentid、回调 Token/EncodingAESKey、接待成员 userid；固定 `config_id` 和二维码 URL 可选。客户联系就绪判断还要求 `provider=wework`。
 - **红包材料**：corpid、corpSecret、支付应用 agentid/secret、企业支付商户号 `mch_id`、微信支付 **APIv2 密钥**、商户 PKCS12 证书及证书密码。APIv3 字段仅保留给其他支付能力，不参与本红包接口签名。
 - **配置入口**（不落 yml，AES 入库 `tenant_wework_config`）：企业后台「企业业务 → 企微凭证」（perms `fawrs:wework:config`，子账号不可见）。
-  - 只有显式 `provider=mock` 才模拟加微、欢迎语和发放；默认配置可为 Mock 仅用于演示。
+  - 只有显式 `provider=mock` 且 `FAWRS_INTEGRATION_WECHAT_MOCK_ALLOWED=true` 才模拟加微、欢迎语和发放；`prod` 默认 `false`，此时 Mock 会明确报 501。
   - `provider=wework` 时任一必需项缺失都会显示缺失项并拒绝真实发送，**不会静默降级 Mock**。
+  - 「检测已保存的 corpid/secret」只强制刷新并验证 `access_token`，可发现 secret 错误和出口 IP 白名单问题；**不代表**客户联系、`convert_to_openid`、回调、商家转账或付款权限已经开通，也不会发起真实转账。
   - PKCS12 证书和密码只加密存数据库，不写服务器固定证书路径，不提交仓库；替换证书时重新上传 `.p12/.pfx` 并输入密码。
 - **回调登记**：企微管理后台 → 客户联系「联系我」→ 回调 URL `https://<域名>/fawrs/qrcode/wework/callback?tenantId=<企业租户号>`；GET 用于 URL 验证，POST 处理 `add_external_contact`。多个企业分别使用带自己 `tenantId` 的 URL。
 - **API 域名配置**：生产使用 `https://qyapi.weixin.qq.com` 和 `https://api.mch.weixin.qq.com`；本地桩只允许在测试/演练覆盖 `FAWRS_INTEGRATION_QRCODE_WEWORK_API_BASE`、`FAWRS_INTEGRATION_QRCODE_PAY_API_BASE`。
 - **上线清单**：每个企业分别验证“客户联系就绪”和“红包就绪”；先完成加微、state、欢迎语票据和配置缺失提示。真实转账必须取得明确付款许可后，用最小金额执行一笔并核对原商户单号、支付单状态、预算占用和码状态。
+- **领奖 H5 基址**：平台环境变量 `FAWRS_INTEGRATION_QRCODE_CLAIM_BASE_URL` 必须为 `https://<域名>/fawrs/qrcode/r`。它用于二维码、OAuth 回跳和欢迎语领取票据；不要填管理端 `/h5/` 或 `/login` 地址。

@@ -119,7 +119,7 @@ public class SaleReturnService {
         }
 
         // 4.5) 活码回滚：涉及明细的已上报码翻回「未上报」（已领奖码不动；同事务）
-        qrcodeReportService.rollback(user.getTenantId(), plan.lines());
+        qrcodeReportService.rollback(user.getTenantId(), returnOrder.getReturnNo(), plan.lines());
 
         // 5) 原单状态与已退件数回落
         saleOrderMapper.update(null, new LambdaUpdateWrapper<SaleOrder>()

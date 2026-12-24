@@ -121,7 +121,7 @@
 - [ ] OAuth 全链：企微 UA 打开码 URL → 落地页直达按钮 → 授权回跳自动绑定（qrcode_wework_bind 有记录）→ 领奖页 → 领取成功翻「已领奖」
 - [ ] 重复领取拦截：同码同 external_userid 再领 → 已领奖文案；换号领 → 限领文案
 - [ ] 非企微环境：微信 UA 打开 → 「联系我」二维码引导；浏览器打开 → 对应提示文案
-- [ ] 通道核查留档：`/fawrs/platform/integration/check?tenantId=X` 消息链路就绪截图
+- [ ] 通道核查留档：`/fawrs/platform/integration/check?tenantId=X` 客户联系与出款配置均就绪截图；基础 `access_token` 检测通过不等于付款权限已验收
 
 ## 9. 小程序代发真实链路验收（M12，每租户/每次发版执行）
 
@@ -133,6 +133,7 @@
 - [ ] 第三方平台**全网发布前**：把小程序原始 ID 登记到第三方平台后台「开发配置 → 授权测试小程序列表」（最多 5 个；发布后不限）
 - [ ] 小程序后台一次性设置：名称/头像/简介、**服务类目**（提审前置，本平台提审自动读取已设类目）、成员管理添加**体验成员**（体验码仅体验成员可扫开）
 - [ ] 通道核查 wechatopen 项显示「代发代码管理就绪（templateId 已配）」
+- [ ] `provider=wechat` 但模板 ID 缺失时，提交草稿应直接报 501；审核未通过时禁止 release，真实通道禁止人工注入“审核驳回”
 - [ ] 代发页选租户 → 提交草稿 → 微信侧草稿生成（draftId=REAL-版本号；ext.json 预览含 tenantId/品牌/releaseApiBase）
 - [ ] 体验码弹窗出码 → 体验成员微信扫码进体验版 → 登录/扫码报销售全通
 - [ ] 提交审核 → auditId 为真实数字（非 MOCK- 前缀）；「审核状态」实时查返回微信原文
@@ -140,3 +141,34 @@
 - [ ] 审核驳回场景：事件推送 → 状态 rejected 透传微信原因 → 修改后重提审核
 - [ ] 撤销审核：auditing → undocodeaudit → draft 且 auditId 清空
 - [ ] 小程序服务器域名：首次授权后调 modify_domain 代设（或微信后台手配 request 合法域=releaseApiBase 域）
+
+## 10. 测试号真实联调顺序（2026-12-24，商城联动暂停）
+
+> 本轮不接员工分销 ID、商城广告、商城关系核验或 UnionID 商城映射。以下只验证企业微信、平台型第三方小程序、员工报销售和顾客领奖 H5；所有步骤均走真实代码路径，不用 Mock 冒充成功。
+
+### 10.1 平台型第三方平台
+
+- [ ] `/opt/fawrs/.env` 设置 `FAWRS_INTEGRATION_MP_PROVIDER=wechat`，并配置 `COMPONENT_APP_ID/APP_SECRET/TOKEN/AES_KEY`；`API_BASE` 保持为空。
+- [ ] 授权事件 URL 为 `https://fawrs.lanaoboxiang.com/fawrs/wechatopen/notify`，消息与事件 URL 为 `https://fawrs.lanaoboxiang.com/fawrs/wechatopen/notify/$APPID$`。
+- [ ] 保存配置后收到真实 `component_verify_ticket`；平台通道检查不再提示 ticket 缺失。
+- [ ] 将测试小程序加入授权测试列表，完成预授权、授权回跳和 authorizer token 入库。
+- [ ] `TEMPLATE_ID` 未配置时，提交草稿必须明确报 501；不得生成 `MOCK-DRAFT-*` 或 `MOCK-AUDIT-*`。
+- [ ] 模板就绪后验证体验版：`tenantId/apiBase` 来自 `ext.json`，员工账号登录、扫码报销售、销售单查询可用。
+
+### 10.2 企业微信与顾客 H5
+
+- [ ] 企业后台配置 `provider=wework` 或 `wx_transfer`，保存 corpid/secret/agentid、回调 Token/AESKey、接待成员和实际出款凭证。
+- [ ] 点击“检测已保存的 corpid/secret”只验证 access_token；该结果不代表客户联系、OpenID 转换、回调或付款权限已开通。
+- [ ] 回调 URL 按企业区分：`https://fawrs.lanaoboxiang.com/fawrs/qrcode/wework/callback?tenantId=<租户号>`，GET 验证和 `add_external_contact` 事件均留日志。
+- [ ] 顾客扫码后按“未上报/已上报/已领取/已退货”显示真实状态；未上报可先加微，但不能出款。
+- [ ] 加微欢迎语中的限时领取票据可打开 H5；同一溯源码、同一顾客重复领取被拦截，不同溯源码可分别领取。
+- [ ] 已上报且已加微的码进入确认领取页；票据过期、OAuth state 重用、签名错误、跨企业码均拒绝。
+
+### 10.3 资金通道验收边界
+
+- [ ] 生产保持 `FAWRS_INTEGRATION_WECHAT_MOCK_ALLOWED=false`；未配置或无付款权限时，页面和接口返回明确缺失项/微信错误，不显示“模拟发放成功”。
+- [ ] 旧企微红包与新版商家转账分别验证；测试号未开通产品时只记录预期失败，不通过改状态伪造成功。
+- [ ] 真实付款验收必须另行取得明确操作许可，使用商户允许的最小金额执行一笔，并核对商户单号、金额、收款 openid、回调/查单、支付单和码状态。
+- [ ] 回调验签、解密、金额与 AppID 校验、幂等和乱序事件通过后，才能认定资金链路具备上线条件。
+
+本轮自动化验证覆盖本地微信 API 桩、签名/解密、状态机和异常分支；它不等同于真实企业微信、真实小程序或真实商户号联调通过。

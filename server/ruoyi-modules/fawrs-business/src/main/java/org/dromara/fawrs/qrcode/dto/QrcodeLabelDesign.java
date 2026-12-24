@@ -8,6 +8,7 @@ import org.dromara.common.core.utils.StringUtils;
 import java.math.BigDecimal;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 @Data
@@ -36,6 +37,7 @@ public class QrcodeLabelDesign {
         private Boolean bold;
         private String align;
         private Boolean showLabel;
+        private String errorCorrectionLevel;
     }
 
     public static QrcodeLabelDesign parse(String json, BigDecimal widthMm, BigDecimal heightMm) {
@@ -100,6 +102,16 @@ public class QrcodeLabelDesign {
                 if (element.getW().compareTo(new BigDecimal("5")) < 0) {
                     throw new ServiceException("二维码元素不能小于 5mm");
                 }
+                String errorCorrectionLevel = element.getErrorCorrectionLevel();
+                if (StringUtils.isBlank(errorCorrectionLevel)) {
+                    errorCorrectionLevel = "L";
+                } else {
+                    errorCorrectionLevel = errorCorrectionLevel.trim().toUpperCase(Locale.ROOT);
+                }
+                if (!Set.of("L", "M", "Q", "H").contains(errorCorrectionLevel)) {
+                    throw new ServiceException("二维码纠错等级仅支持 L/M/Q/H");
+                }
+                element.setErrorCorrectionLevel(errorCorrectionLevel);
             }
             if (TYPE_ITEM_BARCODE.equals(element.getType())) {
                 itemBarcodeCount++;

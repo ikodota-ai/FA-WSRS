@@ -10,6 +10,7 @@ import org.dromara.common.tenant.helper.TenantHelper;
 import org.dromara.fawrs.qrcode.domain.QrcodeAddIntent;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.domain.QrcodeWeworkBind;
+import org.dromara.fawrs.qrcode.domain.QrcodeWeworkCustomer;
 import org.dromara.fawrs.qrcode.domain.TenantWeworkConfig;
 import org.dromara.fawrs.qrcode.mapper.QrcodeAddIntentMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeWeworkBindMapper;
@@ -31,6 +32,7 @@ public class QrcodeContactWayService {
 
     private final QrcodeAddIntentMapper intentMapper;
     private final QrcodeWeworkBindMapper bindMapper;
+    private final QrcodeCustomerService customerService;
     private final TenantWeworkConfigService configService;
     private final WeworkApiClient weworkApiClient;
 
@@ -117,14 +119,21 @@ public class QrcodeContactWayService {
             }
 
             LocalDateTime now = LocalDateTime.now();
+            QrcodeWeworkCustomer customer = customerService.ensureCustomer(
+                tenantId, externalUserid, null, "ADD_EVENT");
             QrcodeWeworkBind bind = new QrcodeWeworkBind();
             bind.setIntentId(intent.getId());
+            bind.setCustomerId(customer.getId());
             bind.setTenantId(tenantId);
             bind.setCodeId(intent.getCodeId());
             bind.setUniqueValue(intent.getUniqueValue());
             bind.setExternalUserid(externalUserid);
             bind.setExternalUseridHash(DigestUtil.sha256Hex(externalUserid));
+            bind.setBindSource("ADD_EVENT");
+            bind.setVerified("1");
+            bind.setContactUserid(customer.getContactUserid());
             bind.setCreateTime(now);
+            bind.setLastSeenTime(now);
             bindMapper.insert(bind);
 
             intent.setStatus(QrcodeAddIntent.STATUS_ADDED);

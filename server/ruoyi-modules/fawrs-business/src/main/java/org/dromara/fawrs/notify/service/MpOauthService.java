@@ -38,6 +38,9 @@ public class MpOauthService {
      * 生成 openid 绑定链接（批发商后台「微信绑定」入口）
      */
     public String buildBindUrl(String tenantId) {
+        if ("mock".equals(properties.getMp().getProvider()) && !properties.isWechatMockAllowed()) {
+            throw new ServiceException("演示公众号 OAuth 已禁用，请配置真实公众号凭证", 501);
+        }
         String state = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         RedisUtils.setCacheObject(STATE_KEY + state, tenantId, Duration.ofMinutes(10));
         String provider = properties.getMp().getProvider();
@@ -96,6 +99,9 @@ public class MpOauthService {
     public String mockCallback(String state) {
         if (!"mock".equals(properties.getMp().getProvider())) {
             throw new ServiceException("仅 mock provider 支持模拟回跳", 501);
+        }
+        if (!properties.isWechatMockAllowed()) {
+            throw new ServiceException("演示公众号 OAuth 已禁用，请使用真实微信授权回跳", 501);
         }
         String tenantId = consumeState(state);
         String openid = "oMOCK_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);

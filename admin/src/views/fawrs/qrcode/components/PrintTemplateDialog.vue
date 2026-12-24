@@ -62,6 +62,7 @@
               :footer-text="form.footerText"
               @select="selectedId = $event"
               @move="moveElement"
+              @resize="resizeElement"
             />
           </div>
 
@@ -71,21 +72,31 @@
               <div class="position-grid">
                 <label
                   ><span>X mm</span
-                  ><el-input-number v-model="selectedElement.x" :min="0" :precision="1" :step="1" size="small" @change="normalizeSelected"
+                  ><el-input-number v-model="selectedElement.x" :min="0" :precision="1" :step="1" size="small" @change="normalizeSelected()"
                 /></label>
                 <label
                   ><span>Y mm</span
-                  ><el-input-number v-model="selectedElement.y" :min="0" :precision="1" :step="1" size="small" @change="normalizeSelected"
+                  ><el-input-number v-model="selectedElement.y" :min="0" :precision="1" :step="1" size="small" @change="normalizeSelected()"
                 /></label>
                 <label
                   ><span>宽 mm</span
-                  ><el-input-number v-model="selectedElement.w" :min="1" :precision="1" :step="1" size="small" @change="normalizeSelected"
+                  ><el-input-number v-model="selectedElement.w" :min="1" :precision="1" :step="1" size="small" @change="normalizeSelected('width')"
                 /></label>
                 <label
                   ><span>高 mm</span
-                  ><el-input-number v-model="selectedElement.h" :min="1" :precision="1" :step="1" size="small" @change="normalizeSelected"
+                  ><el-input-number v-model="selectedElement.h" :min="1" :precision="1" :step="1" size="small" @change="normalizeSelected('height')"
                 /></label>
               </div>
+              <label v-if="selectedElement.type === 'qrcode'" class="inspector-row">
+                <span>纠错等级</span>
+                <el-select v-model="selectedElement.errorCorrectionLevel" size="small">
+                  <el-option label="L · 约 7%" value="L" />
+                  <el-option label="M · 约 15%" value="M" />
+                  <el-option label="Q · 约 25%" value="Q" />
+                  <el-option label="H · 约 30%" value="H" />
+                </el-select>
+              </label>
+              <div v-if="selectedElement.type === 'qrcode'" class="qr-level-hint">普通吊牌建议 M；油污、磨损风险高时可选 Q/H，但码点会更密。</div>
               <label class="inspector-row">
                 <span>字号 pt</span>
                 <el-input-number v-model="selectedElement.fontSizePt" :min="4" :max="20" :precision="1" :step="0.5" size="small" />
@@ -161,9 +172,11 @@ import {
   QrcodeLabelDesign,
   QrcodeLabelElement,
   QrcodeLabelFieldType,
+  QrcodeErrorCorrectionLevel,
   QrcodePrintTemplate
 } from '@/api/fawrs/qrcode';
 import LabelDesignerCanvas from './LabelDesignerCanvas.vue';
+import type { LabelElementGeometry } from './labelDesignGeometry';
 
 const props = defineProps<{ modelValue: boolean }>();
 const emit = defineEmits<{ (e: 'update:modelValue', value: boolean): void }>();
@@ -256,7 +269,8 @@ function makeElement(
     fontSizePt,
     bold,
     align: 'left',
-    showLabel
+    showLabel,
+    errorCorrectionLevel: type === 'qrcode' ? 'M' : undefined
   };
 }
 
@@ -292,19 +306,19 @@ function legacyElements(row: QrcodePrintTemplate): QrcodeLabelElement[] {
   const qrSize = Number(row.qrSizeMm ?? 18);
   const fontSize = Number(row.fontSizePt ?? 7);
   const qrTop = row.layout === 'qr_top';
-  const result: QrcodeLabelElement[] = [
-    makeElement(
-      'qr',
-      'qrcode',
-      qrTop ? (width - qrSize) / 2 : margin,
-      qrTop ? margin : Math.max(margin, (height - qrSize) / 2),
-      qrSize,
-      qrSize,
-      fontSize,
-      false,
-      false
-    )
-  ];
+  const qrElement = makeElement(
+    'qr',
+    'qrcode',
+    qrTop ? (width - qrSize) / 2 : margin,
+    qrTop ? margin : Math.max(margin, (height - qrSize) / 2),
+    qrSize,
+    qrSize,
+    fontSize,
+    false,
+    false
+  );
+  qrElement.errorCorrectionLevel = 'L';
+  const result: QrcodeLabelElement[] = [qrElement];
   const textX = qrTop ? margin : margin + qrSize + 1.5;
   const textY = qrTop ? margin + qrSize + 1 : margin;
   const textWidth = qrTop ? width - margin * 2 : width - textX - margin;
@@ -323,6 +337,7 @@ function legacyElements(row: QrcodePrintTemplate): QrcodeLabelElement[] {
 
 function normalizeStoredElement(raw: any, index: number): QrcodeLabelElement {
   const type = raw.type as QrcodeLabelFieldType;
+  const storedLevel = String(raw.errorCorrectionLevel || 'L').toUpperCase();
   return {
     id: String(raw.id || `${type}-${index + 1}`),
     type,
@@ -333,7 +348,8 @@ function normalizeStoredElement(raw: any, index: number): QrcodeLabelElement {
     fontSizePt: Number(raw.fontSizePt ?? form.fontSizePt),
     bold: !!raw.bold,
     align: ['left', 'center', 'right'].includes(raw.align) ? raw.align : 'left',
-    showLabel: raw.showLabel !== false
+    showLabel: raw.showLabel !== false,
+    errorCorrectionLevel: type === 'qrcode' && ['L', 'M', 'Q', 'H'].includes(storedLevel) ? (storedLevel as QrcodeErrorCorrectionLevel) : undefined
   };
 }
 
@@ -434,13 +450,21 @@ function moveElement(id: string, x: number, y: number) {
   element.y = y;
 }
 
-function normalizeSelected() {
+function resizeElement(id: string, geometry: LabelElementGeometry) {
+  const element = elements.value.find((item) => item.id === id);
+  if (!element) return;
+  Object.assign(element, geometry);
+  normalizeSelected();
+}
+
+function normalizeSelected(sizeSource: 'width' | 'height' = 'width') {
   if (!selectedElement.value) return;
   const element = selectedElement.value;
   element.w = Math.min(form.widthMm, Math.max(1, Number(element.w) || 1));
   element.h = Math.min(form.heightMm, Math.max(1, Number(element.h) || 1));
   if (element.type === 'qrcode') {
-    const size = Math.min(form.widthMm, form.heightMm, Math.max(5, element.w));
+    const requestedSize = sizeSource === 'height' ? element.h : element.w;
+    const size = Math.min(form.widthMm, form.heightMm, Math.max(5, requestedSize));
     element.w = size;
     element.h = size;
   }
@@ -670,6 +694,17 @@ async function removeTemplate(row: QrcodePrintTemplate) {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 12px;
+}
+
+.inspector-row .el-select {
+  width: 150px;
+}
+
+.qr-level-hint {
+  margin: -4px 0 12px;
+  color: #909399;
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .align-row {

@@ -20,7 +20,17 @@ import java.util.List;
 public record LandingModel(String theme, String title, String detail, List<String> traceLines,
                            String brandName, String logo, String themeColor,
                            String actionUrl, String actionText, boolean actionPost,
-                           List<String[]> actionHidden, String contactQrUrl) {
+                           List<String[]> actionHidden, String contactQrUrl,
+                           String transferMchId, String transferAppId,
+                           String transferPackageInfo, String channelStatus) {
+
+    public LandingModel(String theme, String title, String detail, List<String> traceLines,
+                        String brandName, String logo, String themeColor,
+                        String actionUrl, String actionText, boolean actionPost,
+                        List<String[]> actionHidden, String contactQrUrl) {
+        this(theme, title, detail, traceLines, brandName, logo, themeColor, actionUrl, actionText,
+            actionPost, actionHidden, contactQrUrl, null, null, null, null);
+    }
 
     public static LandingModel of(String theme, String title, String detail, List<String> traceLines,
                                   Brand brand) {
@@ -30,13 +40,25 @@ public record LandingModel(String theme, String title, String detail, List<Strin
 
     public LandingModel withAction(String url, String text, boolean post, List<String[]> hidden) {
         return new LandingModel(theme, title, detail, traceLines, brandName, logo, themeColor, url, text, post,
-            hidden, contactQrUrl);
+            hidden, contactQrUrl, transferMchId, transferAppId, transferPackageInfo, channelStatus);
     }
 
     /** 真实「联系我」二维码引导（wework 凭证就绪时替代 Mock 按钮） */
     public LandingModel withContactQr(String qrUrl) {
         return new LandingModel(theme, title, detail, traceLines, brandName, logo, themeColor, null, null, false,
-            List.of(), qrUrl);
+            List.of(), qrUrl, transferMchId, transferAppId, transferPackageInfo, channelStatus);
+    }
+
+    public LandingModel withTransfer(String mchId, String appId, String packageInfo, String status) {
+        return new LandingModel(theme, title, detail, traceLines, brandName, logo, themeColor,
+            actionUrl, actionText, actionPost, actionHidden, contactQrUrl,
+            mchId, appId, packageInfo, status);
+    }
+
+    public LandingModel withTrace(List<String> traces) {
+        return new LandingModel(theme, title, detail, traces, brandName, logo, themeColor,
+            actionUrl, actionText, actionPost, actionHidden, contactQrUrl,
+            transferMchId, transferAppId, transferPackageInfo, channelStatus);
     }
 
     /**

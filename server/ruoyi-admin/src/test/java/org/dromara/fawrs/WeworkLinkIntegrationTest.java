@@ -44,6 +44,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -243,49 +244,51 @@ class WeworkLinkIntegrationTest {
     }
 
     @Test
-    @DisplayName("OAuth 不再自动绑定：claim 只提示从欢迎语进入，回跳不写绑定")
+    @DisplayName("OAuth state 防重放：回跳建立顾客会话并关联当前码")
     void oauthClaimFlow() throws Exception {
         seedActivityAndReportedCode(BARCODE1 + "0001");
         String s = signOf(BARCODE1 + "0001");
 
-        // 企微内打开落地页 → 直达领取按钮（真实链路无 Mock 按钮）
         MvcResult landing = mockMvc.perform(get("/fawrs/qrcode/r")
                 .param("c", BARCODE1 + "0001").param("s", s)
                 .header("User-Agent", "Mozilla/5.0 (iPhone) wxwork/4.1 MicroMessenger"))
-            .andExpect(status().isOk()).andReturn();
-        String landingHtml = landing.getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertTrue(landingHtml.contains("https://img.test/dynamic-link-qr.png"), landingHtml);
-
-        MvcResult claim = mockMvc.perform(get("/fawrs/qrcode/claim")
-                .param("c", BARCODE1 + "0001").param("s", s))
-            .andExpect(status().isOk()).andReturn();
-        String claimHtml = claim.getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertTrue(claimHtml.contains("欢迎语"), claimHtml);
-        assertFalse(claimHtml.contains("open.weixin.qq.com/connect/oauth2/authorize"), claimHtml);
+            .andExpect(status().is3xxRedirection()).andReturn();
+        String authorizeUrl = landing.getResponse().getRedirectedUrl();
+        assertNotNull(authorizeUrl, authorizeUrl);
+        assertTrue(authorizeUrl.contains("open.weixin.qq.com/connect/oauth2/authorize"), authorizeUrl);
+        int stateStart = authorizeUrl.indexOf("state=") + 6;
+        int stateEnd = authorizeUrl.indexOf('#', stateStart);
+        String state = authorizeUrl.substring(stateStart, stateEnd > stateStart ? stateEnd : authorizeUrl.length());
 
         MvcResult callback = mockMvc.perform(get("/fawrs/qrcode/wework/oauth")
-                .param("code", "stub-oauth-code").param("state", BARCODE1 + "0001." + s))
+                .param("code", "stub-oauth-code").param("state", state))
+            .andExpect(status().is3xxRedirection()).andReturn();
+        assertNotNull(callback.getResponse().getCookie("fawrs_qr_sid"), "OAuth 成功后写入会话 Cookie");
+
+        jakarta.servlet.http.Cookie sessionCookie = callback.getResponse().getCookie("fawrs_qr_sid");
+        MvcResult claim = mockMvc.perform(get("/fawrs/qrcode/claim")
+                .param("c", BARCODE1 + "0001").param("s", s).cookie(sessionCookie))
             .andExpect(status().isOk()).andReturn();
-        String callbackHtml = callback.getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertTrue(callbackHtml.contains("添加企业微信"), callbackHtml);
+        String claimHtml = claim.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertTrue(claimHtml.contains("确认领取"), claimHtml);
         TenantHelper.dynamic(TENANT_A, () -> {
             long bound = weworkBindMapper.selectCount(new LambdaQueryWrapper<QrcodeWeworkBind>()
                 .eq(QrcodeWeworkBind::getExternalUserid, EXTERNAL_UID));
-            assertEquals(0, bound, "OAuth 不得自动绑定");
+            assertEquals(1, bound, "OAuth 应建立当前码与顾客的关联");
         });
     }
 
     @Test
-    @DisplayName("微信（非企微）UA 落地页：真实「联系我」二维码引导")
-    void wechatUaShowsContactQr() throws Exception {
+    @DisplayName("微信（非企微）UA 无会话时先走企微静默授权")
+    void wechatUaStartsOAuth() throws Exception {
         seedActivityAndReportedCode(BARCODE1 + "0002");
         String s = signOf(BARCODE1 + "0002");
         MvcResult landing = mockMvc.perform(get("/fawrs/qrcode/r")
                 .param("c", BARCODE1 + "0002").param("s", s)
                 .header("User-Agent", "Mozilla/5.0 (iPhone) MicroMessenger/8.0"))
-            .andExpect(status().isOk()).andReturn();
-        String html = landing.getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertTrue(html.contains("https://img.test/dynamic-link-qr.png"), "展示按码创建的临时联系我二维码：" + html);
-        assertTrue(html.contains("长按二维码领取现金奖励"), html);
+            .andExpect(status().is3xxRedirection()).andReturn();
+        String authorizeUrl = landing.getResponse().getRedirectedUrl();
+        assertNotNull(authorizeUrl, authorizeUrl);
+        assertTrue(authorizeUrl.contains("open.weixin.qq.com/connect/oauth2/authorize"), authorizeUrl);
     }
 }

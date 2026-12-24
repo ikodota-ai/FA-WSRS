@@ -26,6 +26,9 @@ public class QrcodeCodeExportRow {
     @ExcelProperty("状态")
     private String status;
 
+    @ExcelProperty("展示状态")
+    private String displayStatus;
+
     @ExcelProperty("商家")
     private String merchantName;
 
@@ -37,6 +40,18 @@ public class QrcodeCodeExportRow {
 
     @ExcelProperty("上报时间")
     private String reportTime;
+
+    @ExcelProperty("上报操作人")
+    private String reportOperatorName;
+
+    @ExcelProperty("退货标记")
+    private String returnFlag;
+
+    @ExcelProperty("退货时间")
+    private String returnTime;
+
+    @ExcelProperty("退货/作废单号")
+    private String returnOrderNo;
 
     @ExcelProperty("领奖金额")
     private String claimAmount;

@@ -10,7 +10,6 @@ import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.mybatis.core.page.TableDataInfo;
 import org.dromara.common.satoken.utils.LoginHelper;
-import org.dromara.fawrs.integration.IntegrationProperties;
 import org.dromara.fawrs.qrcode.domain.QrcodeActivity;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.mapper.QrcodeActivityMapper;
@@ -32,7 +31,8 @@ public class QrcodeActivityService {
     private final QrcodeActivityMapper activityMapper;
     private final QrcodeUniqueCodeMapper uniqueCodeMapper;
     private final QrcodePrizeService prizeService;
-    private final IntegrationProperties integrationProperties;
+    private final QrcodeClaimConfigService claimConfigService;
+    private final TenantWeworkConfigService weworkConfigService;
 
     public TableDataInfo<QrcodeActivity> page(String keyword, String status, PageQuery pageQuery) {
         Page<QrcodeActivity> page = activityMapper.selectPage(pageQuery.build(), new LambdaQueryWrapper<QrcodeActivity>()
@@ -49,7 +49,7 @@ public class QrcodeActivityService {
     }
 
     public int minRedpackFen() {
-        return integrationProperties.getQrcode().getMinRedpackFen();
+        return claimConfigService.minimumAmountFen();
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -64,9 +64,7 @@ public class QrcodeActivityService {
         activity.setTenantId(LoginHelper.getTenantId());
         activity.setStatus(QrcodeActivity.STATUS_DRAFT);
         activity.setBudgetUsedFen(0L);
-        if (activity.getPerUserLimit() == null || activity.getPerUserLimit() < 1) {
-            activity.setPerUserLimit(1);
-        }
+        activity.setPerUserLimit(0);
         if (activity.getBudgetLimitFen() == null || activity.getBudgetLimitFen() < 0) {
             activity.setBudgetLimitFen(0L);
         }
@@ -98,7 +96,7 @@ public class QrcodeActivityService {
         update.setClaimStartTime(body.getClaimStartTime());
         update.setClaimEndTime(body.getClaimEndTime());
         update.setRewardRule(claimEnabled ? body.getRewardRule() : null);
-        update.setPerUserLimit(body.getPerUserLimit());
+        update.setPerUserLimit(0);
         update.setBudgetLimitFen(body.getBudgetLimitFen());
         update.setMerchantScope(body.getMerchantScope());
         update.setTraceConfig(body.getTraceConfig());
@@ -176,7 +174,7 @@ public class QrcodeActivityService {
      */
     @SuppressWarnings("unchecked")
     public void validateRewardRule(String rewardRule) {
-        int minimum = integrationProperties.getQrcode().getMinRedpackFen();
+        int minimum = claimConfigService.minimumAmountFen();
         Map<String, Object> rule;
         try {
             rule = JSONUtil.parseObj(rewardRule);
@@ -191,12 +189,14 @@ public class QrcodeActivityService {
             if (amount < minimum) {
                 throw new ServiceException("固定红包金额不能低于 " + minimum + " 分");
             }
+            weworkConfigService.validateCurrentAmountLimit((int) amount);
         } else if ("random".equals(type)) {
             long min = ((Number) rule.getOrDefault("minFen", 0)).longValue();
             long max = ((Number) rule.getOrDefault("maxFen", 0)).longValue();
             if (min < minimum || max < min) {
                 throw new ServiceException("随机红包区间不合法（minFen ≥ " + minimum + " 且 maxFen ≥ minFen）");
             }
+            weworkConfigService.validateCurrentAmountLimit((int) max);
         } else {
             throw new ServiceException("红包规则 type 仅支持 fixed/random/pool");
         }

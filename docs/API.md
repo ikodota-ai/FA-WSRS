@@ -54,6 +54,7 @@
 | GET | `/fawrs/qrcode/record/code/{id}` | 后台 | 码详情、扫码/上报/领取/支付时间线 |
 | GET | `/fawrs/qrcode/record/scan/page` | 后台 | 扫码记录分页（正常+异常） |
 | GET | `/fawrs/qrcode/record/claim/page` | 后台 | 领取记录分页 |
+| GET | `/fawrs/qrcode/record/identity?type=claim\|payment\|bind&recordId=` | 后台 `fawrs:qrcode:identity` | 查看完整企微身份；再次校验租户和商家/门店数据范围，操作日志不保存响应体 |
 | GET | `/fawrs/qrcode/record/code/export` | 后台 `fawrs:qrcode:export` | 按 `codeKind` 分别导出，含 `traceCode/itemCode` |
 | GET | `/fawrs/qrcode/record/scan/export` | 后台 `fawrs:qrcode:export` | 扫码记录 Excel 导出 |
 | GET | `/fawrs/qrcode/record/claim/export` | 后台 `fawrs:qrcode:export` | 领取记录 Excel 导出 |
@@ -85,9 +86,12 @@
 | GET | `/fawrs/qrcode/wework/mock-add?c=&s=` | 免登录 | 仅显式 Mock 通道可用：生成模拟 external_userid 绑定并返回演示领奖入口；wework 通道拒绝 |
 | GET | `/fawrs/qrcode/claim?c=&s=&uid=` | 免登录 | 历史/Mock 领奖页；wework 通道直接访问会提示从欢迎语进入，`uid` 不作为真实企微身份凭证 |
 | GET | `/fawrs/qrcode/claim/ticket?token=` | 免登录 | 企微欢迎语签名票据入口；票据短期有效并绑定码和企微绑定记录 |
-| POST | `/fawrs/qrcode/claim/do` | 免登录 | 执行领取（`token` 或 Mock 的 c/s/uid；企微绑定前置+活动/限领/预算校验+原发放单状态机） |
+| GET | `/fawrs/qrcode/prizes?status=` | 免登录（顾客会话） | 当前顾客在本租户关联过的全部溯源码；无会话时尝试 OAuth，无法授权则提示重新扫码；不接受 customerId/codeId 冒充身份 |
+| GET | `/fawrs/qrcode/claim/result?codeId=` 或 `?token=` | 免登录（会话/票据） | 返回 `status/statusText/channelStatus/amountFen/packageInfo`；非当前顾客绑定返回 HTTP 403，金额和支付确认参数仅对领取/支付绑定顾客返回 |
+| POST | `/fawrs/qrcode/claim/do` | 免登录 | 执行领取（`token` 或 Mock 的 c/s/uid；企微关系+活动/奖池/预算/退货校验+原发放单状态机；不按人限领） |
 | GET/POST | `/fawrs/qrcode/wework/callback?tenantId=` | 免登录 | 企微回调（GET=URL 验证 echostr 解密原样返回；POST=事件解密 add_external_contact→欢迎语推送，异常答 success 防重推） |
-| GET | `/fawrs/qrcode/wework/oauth?code=&state=` | 免登录 | 旧 OAuth 回跳兼容入口；不再自动绑定 external_userid，统一提示先加企微并从欢迎语进入 |
+| POST | `/fawrs/qrcode/wx-transfer/callback/{tenantId}` | 免登录（微信支付签名） | 新版商家转账回调：时间戳/RSA 验签、AES-GCM 解密、商户/AppID/金额核对、`tenant_id+event_id` 幂等，并按原商户单号查单推进 |
+| GET | `/fawrs/qrcode/wework/oauth?code=&state=` | 免登录 | 消费一次性 state，换取 external_userid、建立/复用顾客与当前码关系、写入 HttpOnly 会话 Cookie，再回跳当前码领奖页；state 防重放 |
 
 ## 小程序代发管理（平台总后台，perms fawrs:platform:wechatopen）
 

@@ -64,24 +64,38 @@ public class IntegrationCheckService {
     }
 
     /**
-     * 租户级通道核查（M11-11.7）：活码领奖链路企业微信/企业支付凭证（留空=Mock 降级）
+     * 租户级通道核查（M11-11.7）：活码领奖链路企业微信/客户联系/出款凭证。
+     * Mock 仅在总开关允许时作为演示通道；真实配置不完整时不会自动降级。
      */
     public Map<String, Object> checkTenantWework(String tenantId) {
         TenantWeworkConfig config = tenantWeworkConfigService.getByTenant(tenantId);
         String provider = config == null ? TenantWeworkConfig.PROVIDER_MOCK : config.getProvider();
         return run("tenant-wework[" + tenantId + "]", provider, () -> {
             if (config == null || TenantWeworkConfig.PROVIDER_MOCK.equals(provider)) {
+                if (!properties.isWechatMockAllowed()) {
+                    throw new org.dromara.common.core.exception.ServiceException(
+                        "演示企微/红包通道已禁用，请配置真实企业微信与出款凭证", 501);
+                }
                 return "mock 通道（活码领奖全程模拟发放，留空即降级）";
             }
             boolean msgReady = tenantWeworkConfigService.msgReady(config);
-            boolean payReady = tenantWeworkConfigService.ready(config);
-            if (!msgReady && !payReady) {
+            boolean contactReady = tenantWeworkConfigService.contactReady(config);
+            boolean payReady = tenantWeworkConfigService.redpackReady(config);
+            if (!msgReady || !contactReady || !payReady) {
+                List<String> problems = new ArrayList<>();
+                if (!msgReady) {
+                    problems.add("企微 OAuth/回调五要素不全");
+                } else if (!contactReady) {
+                    problems.add("客户联系接待成员未配置");
+                }
+                if (!payReady) {
+                    List<String> missing = tenantWeworkConfigService.missingRedpackFields(config);
+                    problems.add("出款要素缺失[" + (missing.isEmpty() ? "支付配置" : String.join(",", missing)) + "]");
+                }
                 throw new org.dromara.common.core.exception.ServiceException(
-                    "wework 未就绪：消息链路五要素（corpid/secret/agentid/回调Token/回调AESKey）与"
-                        + "红包四要素（corpid/secret/商户号/APIv3）均不全，当前自动降级 Mock", 501);
+                    "企微领奖链路未完全就绪：" + String.join("；", problems) + "；不会自动降级 Mock", 501);
             }
-            return "wework 凭证状态：消息链路" + (msgReady ? "就绪" : "未就绪[缺 agentid/回调Token/回调AESKey]")
-                + "，红包通道" + (payReady ? "凭证齐全（sendworkredpack 真实调用待商户号实测，当前降级 Mock）" : "Mock");
+            return "消息、客户联系与出款配置齐全（仅代表凭证完整；openid 归属、回调和真实付款需小额实测）";
         });
     }
 
@@ -136,7 +150,12 @@ public class IntegrationCheckService {
             wechatOpenApiClient.fetchComponentToken();
             boolean tplReady = org.dromara.common.core.utils.StringUtils.isNotBlank(properties.getMp().getWechat().getTemplateId());
             return "component_access_token 换取成功（第三方平台凭证 + ticket 有效）；"
-                + (tplReady ? "代发代码管理就绪（templateId 已配）" : "代发代码管理 Mock 降级（templateId 未配）");
+                + (tplReady ? "代发代码管理就绪（templateId 已配）"
+                : "代发代码管理未就绪（templateId 未配，不会伪造草稿或审核状态）");
+        }
+        if (!properties.isWechatMockAllowed()) {
+            throw new org.dromara.common.core.exception.ServiceException(
+                "第三方平台模拟通道已禁用，请配置真实 component 凭证", 501);
         }
         return "mock 授权/代发全流程可用（预授权→模拟授权→发布流水线）";
     }

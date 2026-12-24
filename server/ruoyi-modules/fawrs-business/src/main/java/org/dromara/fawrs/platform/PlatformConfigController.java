@@ -13,6 +13,7 @@ import org.dromara.fawrs.integration.ocr.OcrService;
 import org.dromara.fawrs.integration.pay.PayService;
 import org.dromara.fawrs.integration.sms.SmsService;
 import org.dromara.fawrs.integration.storage.FileStorage;
+import org.dromara.fawrs.qrcode.service.QrcodeClaimConfigService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -46,6 +47,7 @@ public class PlatformConfigController {
     private final ObjectProvider<MpPlatformService> mpPlatformService;
     private final ObjectProvider<ErpClient> erpClient;
     private final ObjectProvider<FileStorage> fileStorage;
+    private final QrcodeClaimConfigService claimConfigService;
 
     /**
      * 配置总览：键值配置 + 集成状态
@@ -69,6 +71,8 @@ public class PlatformConfigController {
         if (StringUtils.isBlank(key) || value == null) {
             throw new ServiceException("配置键/值不能为空");
         }
+        claimConfigService.validatePlatformValue(key, value);
+        value = value.trim();
         FawrsPlatformConfig config = platformConfigMapper.selectById(key);
         if (config == null) {
             config = new FawrsPlatformConfig();

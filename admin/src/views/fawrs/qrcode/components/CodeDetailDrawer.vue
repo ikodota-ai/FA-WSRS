@@ -10,7 +10,9 @@
             <div class="hero-code hero-item-code">{{ detail.code.itemCode || '未生成' }}</div>
           </div>
           <div class="hero-actions">
-            <el-tag v-if="detail.code.traceCode" :type="codeStatusType(detail.code.status)">{{ codeStatusText(detail.code.status) }}</el-tag>
+            <el-tag v-if="detail.code.traceCode" :type="displayStatusType(detail.code.displayStatus)">
+              {{ detail.code.displayStatusText || codeStatusText(detail.code.status) }}
+            </el-tag>
             <el-button v-if="detail.code.traceCode" size="small" icon="CopyDocument" @click="copyCode(detail.code.traceCode, '溯源码')"
               >复制溯源码</el-button
             >
@@ -40,6 +42,9 @@
           <el-descriptions-item label="上报时间">{{ detail.code.reportTime || '-' }}</el-descriptions-item>
           <el-descriptions-item label="销售数量">{{ detail.saleOrder?.totalQty ?? '-' }}</el-descriptions-item>
           <el-descriptions-item label="销售金额">{{ money(detail.saleOrder?.totalAmount) }}</el-descriptions-item>
+          <el-descriptions-item label="上报操作人">{{ detail.code.reportOperatorName || '历史数据未记录' }}</el-descriptions-item>
+          <el-descriptions-item label="退货 / 作废单号">{{ detail.code.returnOrderNo || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="退货标记时间" :span="2">{{ detail.code.returnTime || '-' }}</el-descriptions-item>
         </el-descriptions>
 
         <el-divider content-position="left">流转时间线</el-divider>
@@ -73,10 +78,20 @@
             </template>
           </el-table-column>
           <el-table-column label="失败原因" prop="failReason" min-width="140" show-overflow-tooltip />
+          <el-table-column label="操作" width="92" fixed="right">
+            <template #default="scope">
+              <el-button v-hasPermi="['fawrs:qrcode:identity']" link type="primary" @click="openIdentity('claim', scope.row.id)"
+                >完整身份</el-button
+              >
+            </template>
+          </el-table-column>
         </el-table>
         <div v-if="detail.bindings?.length" class="binding-list">
           <span v-for="binding in detail.bindings" :key="binding.id" class="binding-chip">
             加微 {{ binding.externalUserid }} · {{ binding.createTime }}
+            <el-button v-hasPermi="['fawrs:qrcode:identity']" link type="primary" @click="openIdentity('bind', binding.id)"
+              >完整身份</el-button
+            >
           </span>
         </div>
 
@@ -99,7 +114,7 @@
               <div class="record-subtext">{{ scope.row.failReason || '-' }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="96" fixed="right">
+          <el-table-column label="操作" width="158" fixed="right">
             <template #default="scope">
               <el-button
                 v-if="!paymentTerminal(scope.row.status)"
@@ -112,6 +127,9 @@
                 同步结果
               </el-button>
               <span v-else>-</span>
+              <el-button v-hasPermi="['fawrs:qrcode:identity']" link type="primary" @click="openIdentity('payment', scope.row.id)"
+                >完整身份</el-button
+              >
             </template>
           </el-table-column>
         </el-table>
@@ -131,13 +149,15 @@
       </template>
       <el-empty v-else-if="!loading" description="未找到码档案" />
     </div>
+    <CustomerIdentityDialog v-model="identityVisible" :type="identityType" :record-id="identityRecordId" />
   </el-drawer>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
-import { getCodeRecord, QrcodeCodeDetail, QrcodePaymentRecord, syncPaymentRecord } from '@/api/fawrs/qrcodeRecord';
+import { getCodeRecord, QrcodeCodeDetail, QrcodeIdentityType, QrcodePaymentRecord, syncPaymentRecord } from '@/api/fawrs/qrcodeRecord';
+import CustomerIdentityDialog from './CustomerIdentityDialog.vue';
 
 const props = defineProps<{ modelValue: boolean; codeId?: number }>();
 const emit = defineEmits<{
@@ -147,6 +167,9 @@ const emit = defineEmits<{
 const loading = ref(false);
 const syncingPaymentId = ref<number>();
 const detail = ref<QrcodeCodeDetail>();
+const identityVisible = ref(false);
+const identityType = ref<QrcodeIdentityType>('claim');
+const identityRecordId = ref<number>();
 
 const visible = computed({
   get: () => props.modelValue,
@@ -177,6 +200,12 @@ async function copyCode(value: string, label: string) {
   } catch {
     ElMessage.warning(`浏览器未允许复制，请手动选择${label}`);
   }
+}
+
+function openIdentity(type: QrcodeIdentityType, recordId: number) {
+  identityType.value = type;
+  identityRecordId.value = recordId;
+  identityVisible.value = true;
 }
 
 async function syncPayment(payment: QrcodePaymentRecord) {
@@ -214,6 +243,12 @@ function codeStatusText(status: string) {
 
 function codeStatusType(status: string) {
   return { '0': 'info', '1': 'success', '2': 'warning' }[status] as any;
+}
+
+function displayStatusType(status?: string) {
+  return { WAIT_REPORT: 'info', RETURNED: 'danger', WAIT_CLAIM: 'success', CLAIMING: 'warning', CLAIMED: 'warning', CLAIMED_RETURNED: 'info' }[
+    status || ''
+  ] as any;
 }
 
 function timelineType(event: string, title: string) {

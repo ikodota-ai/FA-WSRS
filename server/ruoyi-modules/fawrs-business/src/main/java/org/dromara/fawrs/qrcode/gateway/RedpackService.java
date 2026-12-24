@@ -4,6 +4,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.StringUtils;
+import org.dromara.fawrs.integration.IntegrationProperties;
+import org.dromara.fawrs.qrcode.domain.QrcodeClaimLog;
 import org.dromara.fawrs.qrcode.domain.TenantWeworkConfig;
 import org.dromara.fawrs.qrcode.service.TenantWeworkConfigService;
 import org.springframework.stereotype.Service;
@@ -24,34 +26,49 @@ public class RedpackService {
     }
 
     private final TenantWeworkConfigService configService;
-    private final MockRedpackGateway mockGateway;
-    private final WeworkRedpackGateway weworkGateway;
+    private final List<RedpackGateway> gateways;
+    private final IntegrationProperties properties;
 
     public void assertReady(String tenantId) {
         TenantWeworkConfig config = configService.getByTenant(tenantId);
-        if (config != null && TenantWeworkConfig.PROVIDER_WEWORK.equals(config.getProvider())
+        assertReady(config, channel(config));
+    }
+
+    private void assertReady(RedpackCommand command, TenantWeworkConfig config) {
+        String channel = StringUtils.blankToDefault(command.channel(), channel(config));
+        assertReady(config, channel);
+    }
+
+    private void assertReady(TenantWeworkConfig config, String channel) {
+        if (QrcodeClaimLog.CHANNEL_MOCK.equals(channel) && !properties.isWechatMockAllowed()) {
+            throw new ServiceException("现金红包/转账演示通道已禁用，请配置真实企业微信或微信支付凭证", 501);
+        }
+        if (QrcodeClaimLog.CHANNEL_WEWORK_REDPACK.equals(channel)
             && !configService.redpackReady(config)) {
             List<String> missing = configService.missingRedpackFields(config);
             throw new ServiceException("企微红包配置不完整：" + String.join(",", missing));
         }
+        if (QrcodeClaimLog.CHANNEL_WX_TRANSFER.equals(channel)
+            && !configService.redpackReady(config)) {
+            List<String> missing = configService.missingRedpackFields(config);
+            throw new ServiceException("新版商家转账配置不完整：" + String.join(",", missing));
+        }
     }
 
     public String channel(String tenantId) {
-        TenantWeworkConfig config = configService.getByTenant(tenantId);
-        return config != null && TenantWeworkConfig.PROVIDER_WEWORK.equals(config.getProvider())
-            ? weworkGateway.channel() : mockGateway.channel();
+        return channel(configService.getByTenant(tenantId));
     }
 
     public RedpackResult send(RedpackCommand command) {
-        assertReady(command.tenantId());
         TenantWeworkConfig config = configService.getByTenant(command.tenantId());
-        return gatewayFor(config).send(command);
+        assertReady(command, config);
+        return gatewayFor(command, config).send(command);
     }
 
     public RedpackResult query(RedpackCommand command) {
-        assertReady(command.tenantId());
         TenantWeworkConfig config = configService.getByTenant(command.tenantId());
-        return gatewayFor(config).query(command);
+        assertReady(command, config);
+        return gatewayFor(command, config).query(command);
     }
 
     public SendResult send(String tenantId, String externalUid, int amountFen, String activityName) {
@@ -63,10 +80,21 @@ public class RedpackService {
         return new SendResult(channel(tenantId), result.channelOrderNo());
     }
 
-    private RedpackGateway gatewayFor(TenantWeworkConfig config) {
+    private String channel(TenantWeworkConfig config) {
         if (config != null && TenantWeworkConfig.PROVIDER_WEWORK.equals(config.getProvider())) {
-            return weworkGateway;
+            return QrcodeClaimLog.CHANNEL_WEWORK_REDPACK;
         }
-        return mockGateway;
+        if (config != null && TenantWeworkConfig.PROVIDER_WX_TRANSFER.equals(config.getProvider())) {
+            return QrcodeClaimLog.CHANNEL_WX_TRANSFER;
+        }
+        return QrcodeClaimLog.CHANNEL_MOCK;
+    }
+
+    private RedpackGateway gatewayFor(RedpackCommand command, TenantWeworkConfig config) {
+        String requestedChannel = StringUtils.blankToDefault(command.channel(), channel(config));
+        return gateways.stream()
+            .filter(gateway -> gateway.channel().equals(requestedChannel))
+            .findFirst()
+            .orElseThrow(() -> new ServiceException("支付通道未实现或未启用：" + requestedChannel));
     }
 }

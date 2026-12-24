@@ -146,3 +146,38 @@ act_name, mch_billno, mch_id, nonce_str, re_openid, total_amount, wxappid
 ## 8. 已纠正的旧映射
 
 旧文档中的 `qyapi.weixin.qq.com/cgi-bin/sendworkredpack`、直接给 `external_userid` 付款、`wxxspay_appid`、“APIv3 还是 APIv2 待确认”以及“契约先行并自动降级 Mock”均已失效。当前以本文的 `sendworkwxredpack`、`queryworkwxredpack`、`re_openid`、支付应用 secret + APIv2 签名和显式通道路由为准。
+
+## 9. 新版商家转账（V34，与旧红包并存）
+
+`tenant_wework_config.provider=wx_transfer` 时走微信支付 APIv3 新版商家转账，不使用旧“企业付款到零钱”或企微红包接口。支付单创建时固化 `channel=wx_transfer`、`mch_id`、`appid`、`transfer_mode` 和 `customer_id`，后续查询/回调按支付单通道处理，不受后台切换配置影响。存在 `PROCESSING/UNKNOWN` 支付单时，禁止切换 provider、商户号或转账模式。
+
+| 用途 | 接口 |
+|---|---|
+| 逐笔确认转账 | `POST /v3/fund-app/mch-transfer/transfer-bills` |
+| 首笔转账并取得免确认授权 | `POST /v3/fund-app/mch-transfer/transfer-bills/pre-transfer-with-authorization` |
+| 已授权后转账 | `POST /v3/fund-app/mch-transfer/transfer-bills/transfer` |
+| 按原商户单号查单 | `GET /v3/fund-app/mch-transfer/transfer-bills/out-bill-no/{out_bill_no}` |
+
+请求使用 `appid`、`out_bill_no`、`transfer_scene_id`、`openid`、`transfer_amount`、`transfer_remark`、`notify_url` 和可选 `transfer_scene_report_infos`；本轮不传 `user_name`，因此不开放单笔达到 200000 分的奖项。平台最低金额默认 100 分且可配；租户单笔上限默认 20000 分，保存活动、奖池校验和实际下单均检查，实际额度以微信商户平台为准。
+
+`ACCEPTED/PROCESSING/WAIT_USER_CONFIRM/TRANSFERING/CANCELING` 均为处理中；`SUCCESS` 才是成功；`FAIL/CANCELLED/CANCELED` 为明确失败；超时、`SYSTEM_ERROR`、5xx 和未知状态为 `UNKNOWN`。只有明确失败释放码锁、奖项和预算；处理中/未知/取消中继续占用，超过 24 小时也不能自动失败。`WAIT_USER_CONFIRM` 保存 `package_info`，H5 使用 `WeixinJSBridge.invoke('requestMerchantTransfer', {mchId, appId, package})` 拉起确认；前端回调只触发刷新/查单，绝不直接标记成功。
+
+免确认授权按 `tenant_id + mch_id + appid + external_userid_hash + scene_id` 查找 `AUTHORIZED` 且未过期记录。首次创建 `qrcode_transfer_auth` 并生成 `AUTH + yyyyMMdd + 10位ID` 商户授权单号；只有明确成功才允许复用。授权失败、取消或未知均不能当作有效授权，也不能静默切回逐笔确认、旧红包或其他商户号。
+
+回调地址：
+
+```text
+POST https://正式域名/fawrs/qrcode/wx-transfer/callback/{tenantId}
+```
+
+处理顺序：校验时间戳（5 分钟）、微信支付公钥签名和公钥 ID → APIv3 AES-GCM 解密 → 核对 `mchid/appid/out_bill_no/transfer_amount` → 以 `tenant_id + event_id` 幂等记录 → 按原商户单号查单推进。重复且已 `PROCESSED` 的事件直接返回成功；查单异常保持事件 `RECEIVED` 并返回非 2xx，由微信重试。全局请求日志会移除 `ciphertext`、私钥、APIv3 密钥、secret、openid 等敏感字段。
+
+真实联调需确认 `convert_to_openid` 得到的 openid 与 `transfer_appid` 同主体/可归属，并分别完成逐笔确认 1 元、免确认首次授权和第二笔自动转账、重复回调、金额不符及原单查询。没有真实凭证时仅验证 Mock 与 HTTP 桩，不能视为资金联调通过。
+
+## 10. 真实联调安全边界（2026-12-24）
+
+- 生产配置 `FAWRS_INTEGRATION_WECHAT_MOCK_ALLOWED=false`（`application-prod.yml` 默认值）。关闭后，模拟加微、模拟出款、模拟第三方授权/发布、Mock 公众号发送以及 Mock 支付下单/查单/回调均明确返回 501；尤其不能接受无验签的 Mock 支付成功通知。
+- 企微凭证页的“检测已保存的 corpid/secret”只验证 `gettoken`，用于排查 secret、corpid 和出口 IP 白名单；它不验证客户联系、`convert_to_openid`、OAuth 可信域名、欢迎语回调或任何付款权限，也不会发起转账。
+- 微信第三方平台处于全网发布测试状态时，只能为后台登记的测试小程序完成授权和代发；`provider=wechat` 且缺少模板 ID、真实 `releaseApiBase` 时，不允许伪造草稿、审核或发布成功。
+- 顾客领奖 H5 不依赖员工小程序页面。员工使用企业小程序/H5 报销售；顾客使用微信/企业微信打开溯源 H5，经“联系我”或企微 OAuth 识别身份后领奖。员工小程序与顾客 H5 的身份、Cookie 和权限互不混用。
+- `unionid` 不能由第三方平台 Component AppID 推导，也不能假定企微外部联系人已有 UnionID。二级分销商城的员工绑定、顾客点击、关系新增核验和 UnionID 映射暂停实施；在商城能提供可核验的关系记录、时间字段和查询接口前，不得仅凭“同一分销员 + 时间窗”放行出款。

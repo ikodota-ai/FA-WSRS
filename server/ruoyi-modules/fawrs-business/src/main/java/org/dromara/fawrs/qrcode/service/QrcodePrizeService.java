@@ -8,7 +8,6 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.StringUtils;
-import org.dromara.fawrs.integration.IntegrationProperties;
 import org.dromara.fawrs.qrcode.domain.QrcodeActivity;
 import org.dromara.fawrs.qrcode.domain.QrcodePaymentOrder;
 import org.dromara.fawrs.qrcode.domain.QrcodePrize;
@@ -40,7 +39,8 @@ public class QrcodePrizeService {
     private final QrcodeActivityMapper activityMapper;
     private final QrcodeUniqueCodeMapper uniqueCodeMapper;
     private final QrcodePaymentOrderMapper paymentOrderMapper;
-    private final IntegrationProperties integrationProperties;
+    private final QrcodeClaimConfigService claimConfigService;
+    private final TenantWeworkConfigService weworkConfigService;
 
     public static boolean isPool(String rewardRule) {
         if (StringUtils.isBlank(rewardRule)) {
@@ -261,7 +261,7 @@ public class QrcodePrizeService {
         if (inputs == null || inputs.isEmpty()) {
             throw new ServiceException("奖池至少需要一个保底奖项");
         }
-        int minimum = integrationProperties.getQrcode().getMinRedpackFen();
+        int minimum = claimConfigService.minimumAmountFen();
         int probabilityTotal = 0;
         int normalQuantityTotal = 0;
         int allQuantityTotal = 0;
@@ -334,12 +334,14 @@ public class QrcodePrizeService {
             if (amount < minimum) {
                 throw new ServiceException("奖项「" + prize.getName() + "」固定金额不能低于 " + minimum + " 分");
             }
+            weworkConfigService.validateCurrentAmountLimit(amount);
         } else if (QrcodePrize.AMOUNT_RANDOM.equals(prize.getAmountType())) {
             int min = nz(prize.getMinFen());
             int max = nz(prize.getMaxFen());
             if (min < minimum || max < min) {
                 throw new ServiceException("奖项「" + prize.getName() + "」随机金额区间不合法");
             }
+            weworkConfigService.validateCurrentAmountLimit(max);
         } else {
             throw new ServiceException("奖项「" + prize.getName() + "」金额方式不合法");
         }

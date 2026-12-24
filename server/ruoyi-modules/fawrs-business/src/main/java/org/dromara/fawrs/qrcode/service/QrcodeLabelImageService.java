@@ -1,9 +1,7 @@
 package org.dromara.fawrs.qrcode.service;
 
 import cn.hutool.json.JSONUtil;
-import com.google.zxing.BarcodeFormat;
 import com.google.zxing.client.j2se.MatrixToImageWriter;
-import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -91,7 +89,7 @@ public class QrcodeLabelImageService {
                 int w = mmToPx(element.getW());
                 int h = mmToPx(element.getH());
                 if ("qrcode".equals(element.getType())) {
-                    drawQr(graphics, writer, label.code(), x, y, Math.min(w, h));
+                    drawQr(graphics, writer, label.code(), element.getErrorCorrectionLevel(), x, y, Math.min(w, h));
                 } else if (QrcodeLabelDesign.TYPE_ITEM_BARCODE.equals(element.getType())) {
                     QrcodeBarcodeRenderer.draw(graphics, label.code().getItemCode(), x, y, w, h);
                 } else {
@@ -105,10 +103,10 @@ public class QrcodeLabelImageService {
     }
 
     private void drawQr(Graphics2D graphics, QRCodeWriter writer, QrcodeUniqueCode code,
-                        int x, int y, int size) throws Exception {
+                        String errorCorrectionLevel, int x, int y, int size) throws Exception {
         String content = signService.qrContent(code.getTenantId(), code.getUniqueValue(), code.getActivityId());
-        BitMatrix matrix = writer.encode(content, BarcodeFormat.QR_CODE, size, size);
-        BufferedImage qr = MatrixToImageWriter.toBufferedImage(matrix);
+        BufferedImage qr = MatrixToImageWriter.toBufferedImage(
+            QrcodeQrEncoder.encode(writer, content, size, errorCorrectionLevel));
         graphics.drawImage(qr, x, y, size, size, null);
     }
 

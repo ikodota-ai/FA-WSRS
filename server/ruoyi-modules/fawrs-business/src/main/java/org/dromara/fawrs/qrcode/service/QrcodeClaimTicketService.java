@@ -25,12 +25,11 @@ import java.time.ZoneId;
 @RequiredArgsConstructor
 public class QrcodeClaimTicketService {
 
-    public static final int TICKET_HOURS = 24;
-
     private final QrcodeUniqueCodeMapper codeMapper;
     private final QrcodeWeworkBindMapper bindMapper;
     private final QrcodeSecretService secretService;
     private final IntegrationProperties integrationProperties;
+    private final QrcodeClaimConfigService claimConfigService;
 
     public QrcodeClaimTicket issue(Long bindId, Long codeId) {
         QrcodeUniqueCode code = codeByIdGlobal(codeId);
@@ -42,7 +41,8 @@ public class QrcodeClaimTicketService {
             if (bind == null || !codeId.equals(bind.getCodeId())) {
                 throw new ServiceException("企微绑定关系无效");
             }
-            long expiresAt = Instant.now().plusSeconds(TICKET_HOURS * 3600L).getEpochSecond();
+            long expiresAt = Instant.now()
+                .plusSeconds(claimConfigService.claimTicketHours() * 3600L).getEpochSecond();
             String payload = payload(bindId, codeId, expiresAt);
             String token = payload + "." + hmac(code.getTenantId(), payload);
             return new QrcodeClaimTicket(token, bindId, codeId,

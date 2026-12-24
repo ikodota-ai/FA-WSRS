@@ -4,6 +4,8 @@ import cn.dev33.satoken.annotation.SaCheckPermission;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.domain.R;
+import org.dromara.common.log.annotation.Log;
+import org.dromara.common.log.enums.BusinessType;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.mybatis.core.page.TableDataInfo;
 import org.dromara.fawrs.qrcode.dto.QrcodeCodeDetailView;
@@ -11,12 +13,14 @@ import org.dromara.fawrs.qrcode.dto.QrcodeCodeQuery;
 import org.dromara.fawrs.qrcode.dto.QrcodeCodeView;
 import org.dromara.fawrs.qrcode.dto.QrcodeClaimLogView;
 import org.dromara.fawrs.qrcode.dto.QrcodeClaimQuery;
+import org.dromara.fawrs.qrcode.dto.QrcodeCustomerIdentityView;
 import org.dromara.fawrs.qrcode.dto.QrcodeScanLogView;
 import org.dromara.fawrs.qrcode.dto.QrcodeScanQuery;
 import org.dromara.fawrs.qrcode.service.QrcodeRecordService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -35,6 +39,13 @@ public class QrcodeRecordController {
     @GetMapping("/code/{id}")
     public R<QrcodeCodeDetailView> codeDetail(@PathVariable Long id) {
         return R.ok(recordService.codeDetail(id));
+    }
+
+    @GetMapping("/identity")
+    @SaCheckPermission("fawrs:qrcode:identity")
+    @Log(title = "溯源顾客完整身份", businessType = BusinessType.OTHER, isSaveResponseData = false)
+    public R<QrcodeCustomerIdentityView> identity(@RequestParam String type, @RequestParam Long recordId) {
+        return R.ok(recordService.customerIdentity(type, recordId));
     }
 
     @GetMapping("/scan/page")

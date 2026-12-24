@@ -1,0 +1,1667 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#103d34" />
+    <meta
+      name="description"
+      content="博翔零售快速报销售系统是面向鞋服品牌与零售企业的一物一码终端动销管理平台，覆盖商品管理、溯源码、标签打印、店员报销售、顾客验真、企业微信触达与红包发放。"
+    />
+    <meta
+      name="keywords"
+      content="鞋服零售,一物一码,溯源码,扫码报销售,门店管理,企业微信,红包发放,标签打印"
+    />
+    <title>博翔零售快速报销售系统｜一物一码与终端动销管理</title>
+    <link rel="icon" href="/favicon.ico" />
+    <style>
+      :root {
+        --paper: #f2f5f3;
+        --surface: #ffffff;
+        --ink: #14251f;
+        --muted: #5c6c65;
+        --line: #d6dfda;
+        --brand: #0d5c4d;
+        --brand-deep: #093d34;
+        --brand-soft: #dceee7;
+        --signal: #e9633c;
+        --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+        --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+        --max: 1180px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+        scroll-padding-top: 88px;
+      }
+
+      body {
+        margin: 0;
+        color: var(--ink);
+        background: var(--paper);
+        font-family: var(--sans);
+        font-size: 16px;
+        line-height: 1.7;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      button,
+      a {
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      a:focus-visible {
+        outline: 3px solid var(--signal);
+        outline-offset: 4px;
+      }
+
+      .container {
+        width: min(calc(100% - 48px), var(--max));
+        margin: 0 auto;
+      }
+
+      .mono {
+        font-family: var(--mono);
+        font-size: 12px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        margin: 0 0 18px;
+        color: var(--brand);
+        font-family: var(--mono);
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+      }
+
+      .eyebrow::before {
+        width: 26px;
+        height: 2px;
+        background: var(--signal);
+        content: "";
+      }
+
+      .section-heading {
+        display: grid;
+        grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr);
+        gap: 56px;
+        align-items: end;
+        margin-bottom: 48px;
+      }
+
+      .section-heading h2 {
+        max-width: 680px;
+        margin: 0;
+        font-size: clamp(30px, 4vw, 46px);
+        line-height: 1.18;
+        letter-spacing: -0.04em;
+      }
+
+      .section-heading p {
+        margin: 0 0 4px;
+        color: var(--muted);
+        font-size: 16px;
+      }
+
+      .site-header {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        border-bottom: 1px solid rgba(13, 92, 77, 0.12);
+        background: rgba(242, 245, 243, 0.92);
+        backdrop-filter: blur(14px);
+      }
+
+      .nav {
+        display: flex;
+        min-height: 74px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 28px;
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 12px;
+        flex: 0 0 auto;
+      }
+
+      .brand-mark {
+        position: relative;
+        display: grid;
+        width: 38px;
+        height: 38px;
+        place-items: center;
+        overflow: hidden;
+        border-radius: 10px;
+        color: #fff;
+        background: var(--brand-deep);
+        font-family: var(--mono);
+        font-size: 15px;
+        font-weight: 800;
+      }
+
+      .brand-mark::after {
+        position: absolute;
+        right: -7px;
+        bottom: -7px;
+        width: 18px;
+        height: 18px;
+        border: 4px solid var(--signal);
+        border-radius: 50%;
+        content: "";
+      }
+
+      .brand-copy {
+        display: grid;
+        line-height: 1.25;
+      }
+
+      .brand-copy strong {
+        font-size: 15px;
+        letter-spacing: 0.02em;
+      }
+
+      .brand-copy span {
+        margin-top: 4px;
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: 9px;
+        letter-spacing: 0.13em;
+      }
+
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 30px;
+        margin-left: auto;
+      }
+
+      .nav-links a {
+        color: #43534d;
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .nav-links a:hover {
+        color: var(--brand);
+      }
+
+      .nav-login {
+        display: inline-flex;
+        min-height: 40px;
+        align-items: center;
+        padding: 0 18px;
+        border: 1px solid var(--brand);
+        border-radius: 8px;
+        color: var(--brand) !important;
+        font-size: 14px !important;
+        transition: background 160ms ease, color 160ms ease;
+      }
+
+      .nav-login:hover {
+        color: #fff !important;
+        background: var(--brand);
+      }
+
+      .hero {
+        position: relative;
+        overflow: hidden;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .hero::before {
+        position: absolute;
+        inset: 0;
+        background-image: linear-gradient(rgba(13, 92, 77, 0.045) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(13, 92, 77, 0.045) 1px, transparent 1px);
+        background-size: 48px 48px;
+        mask-image: linear-gradient(to right, transparent 0%, #000 45%, #000 100%);
+        content: "";
+        pointer-events: none;
+      }
+
+      .hero-grid {
+        position: relative;
+        display: grid;
+        min-height: 690px;
+        grid-template-columns: minmax(0, 1.05fr) minmax(400px, 0.95fr);
+        gap: 70px;
+        align-items: center;
+        padding-top: 76px;
+        padding-bottom: 82px;
+      }
+
+      .hero-copy {
+        max-width: 650px;
+      }
+
+      .hero h1 {
+        margin: 0;
+        font-size: clamp(46px, 6vw, 76px);
+        font-weight: 800;
+        line-height: 1.08;
+        letter-spacing: -0.065em;
+      }
+
+      .hero h1 span {
+        color: var(--brand);
+      }
+
+      .hero-description {
+        max-width: 590px;
+        margin: 28px 0 0;
+        color: var(--muted);
+        font-size: 18px;
+        line-height: 1.85;
+      }
+
+      .hero-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        margin-top: 36px;
+      }
+
+      .button {
+        display: inline-flex;
+        min-height: 50px;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 0 24px;
+        border-radius: 9px;
+        font-size: 15px;
+        font-weight: 700;
+        transition: transform 160ms ease, background 160ms ease, border-color 160ms ease;
+      }
+
+      .button:hover {
+        transform: translateY(-2px);
+      }
+
+      .button-primary {
+        color: #fff;
+        background: var(--brand);
+        box-shadow: 0 12px 28px rgba(13, 92, 77, 0.18);
+      }
+
+      .button-primary:hover {
+        background: var(--brand-deep);
+      }
+
+      .button-secondary {
+        border: 1px solid #bdcbc4;
+        color: var(--ink);
+        background: rgba(255, 255, 255, 0.55);
+      }
+
+      .button-secondary:hover {
+        border-color: var(--brand);
+      }
+
+      .hero-note {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 20px;
+        margin-top: 30px;
+        color: #718078;
+        font-size: 13px;
+      }
+
+      .hero-note span::before {
+        margin-right: 7px;
+        color: var(--signal);
+        content: "·";
+        font-weight: 900;
+      }
+
+      .tag-stage {
+        position: relative;
+        min-height: 500px;
+      }
+
+      .tag-stage::before {
+        position: absolute;
+        top: 5%;
+        right: 2%;
+        width: 86%;
+        height: 88%;
+        border: 1px solid #bdcec5;
+        border-radius: 50%;
+        content: "";
+      }
+
+      .stage-label {
+        position: absolute;
+        top: 18px;
+        right: 10px;
+        color: #7c8d84;
+        writing-mode: vertical-rl;
+      }
+
+      .hangtag {
+        position: absolute;
+        top: 42px;
+        right: 70px;
+        width: 330px;
+        padding: 30px 28px 26px;
+        border: 1px solid #c8d4cd;
+        border-radius: 8px 8px 22px 22px;
+        background: #fff;
+        box-shadow: 0 30px 70px rgba(20, 37, 31, 0.15);
+        transform: rotate(3deg);
+      }
+
+      .hangtag::before {
+        position: absolute;
+        top: 12px;
+        left: 50%;
+        width: 12px;
+        height: 12px;
+        border: 2px solid #b5c3bb;
+        border-radius: 50%;
+        background: var(--paper);
+        content: "";
+        transform: translateX(-50%);
+      }
+
+      .tag-topline {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 16px;
+        border-bottom: 1px dashed #c8d4cd;
+        color: var(--brand);
+      }
+
+      .tag-topline strong {
+        font-size: 13px;
+        letter-spacing: 0.12em;
+      }
+
+      .tag-topline span {
+        color: #8a9790;
+        font-family: var(--mono);
+        font-size: 9px;
+      }
+
+      .tag-product {
+        display: grid;
+        grid-template-columns: 1fr 112px;
+        gap: 20px;
+        align-items: center;
+        padding: 24px 0 20px;
+      }
+
+      .tag-product dl {
+        margin: 0;
+      }
+
+      .tag-product dt {
+        margin-top: 12px;
+        color: #87938d;
+        font-size: 10px;
+      }
+
+      .tag-product dd {
+        margin: 2px 0 0;
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .tag-product dd.mono-value {
+        font-family: var(--mono);
+        font-size: 11px;
+        font-weight: 600;
+      }
+
+      .qr-box {
+        padding: 7px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: #fff;
+      }
+
+      .qr-box svg {
+        display: block;
+        width: 96px;
+        height: 96px;
+      }
+
+      .qr-box p {
+        margin: 5px 0 0;
+        color: #7a8780;
+        text-align: center;
+        font-family: var(--mono);
+        font-size: 7px;
+      }
+
+      .tag-code {
+        padding: 13px 14px;
+        border-radius: 6px;
+        background: #f1f6f3;
+        text-align: center;
+      }
+
+      .tag-code span {
+        display: block;
+        color: #7c8b83;
+        font-size: 9px;
+      }
+
+      .tag-code strong {
+        display: block;
+        margin-top: 3px;
+        font-family: var(--mono);
+        font-size: 15px;
+        letter-spacing: 0.04em;
+      }
+
+      .barcode {
+        height: 34px;
+        margin: 20px 0 8px;
+        background: repeating-linear-gradient(
+          90deg,
+          #18251f 0,
+          #18251f 2px,
+          transparent 2px,
+          transparent 5px,
+          #18251f 5px,
+          #18251f 6px,
+          transparent 6px,
+          transparent 10px
+        );
+        opacity: 0.82;
+      }
+
+      .barcode-number {
+        color: #6f7e76;
+        text-align: center;
+        font-family: var(--mono);
+        font-size: 9px;
+        letter-spacing: 0.18em;
+      }
+
+      .status-card {
+        position: absolute;
+        right: -18px;
+        bottom: -34px;
+        width: 245px;
+        padding: 20px 22px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 12px;
+        color: #fff;
+        background: var(--brand-deep);
+        box-shadow: 0 22px 45px rgba(9, 61, 52, 0.24);
+        transform: rotate(-2deg);
+      }
+
+      .status-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 13px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+      }
+
+      .status-card-head span {
+        color: #a9c8bd;
+        font-size: 11px;
+      }
+
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: #fff !important;
+      }
+
+      .status-pill::before {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #7ce0b3;
+        box-shadow: 0 0 0 4px rgba(124, 224, 179, 0.13);
+        content: "";
+      }
+
+      .status-flow {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+        margin-top: 16px;
+      }
+
+      .status-flow span {
+        position: relative;
+        color: #8eafa3;
+        font-size: 11px;
+      }
+
+      .status-flow span:not(:last-child)::after {
+        position: absolute;
+        top: 8px;
+        right: -8px;
+        width: 8px;
+        height: 1px;
+        background: rgba(255, 255, 255, 0.24);
+        content: "";
+      }
+
+      .status-flow .done {
+        color: #fff;
+      }
+
+      .status-card small {
+        display: block;
+        margin-top: 15px;
+        color: #87a99d;
+        font-size: 10px;
+      }
+
+      .trust-bar {
+        border-bottom: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.56);
+      }
+
+      .trust-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+      }
+
+      .trust-item {
+        padding: 24px 26px;
+        border-left: 1px solid var(--line);
+      }
+
+      .trust-item:last-child {
+        border-right: 1px solid var(--line);
+      }
+
+      .trust-item strong {
+        display: block;
+        font-size: 14px;
+      }
+
+      .trust-item span {
+        display: block;
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .section {
+        padding: 104px 0;
+      }
+
+      .workflow {
+        background: #fff;
+      }
+
+      .process {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        border-top: 1px solid var(--line);
+        border-left: 1px solid var(--line);
+      }
+
+      .process-step {
+        position: relative;
+        min-height: 270px;
+        padding: 28px 24px 30px;
+        border-right: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+        background: #fff;
+      }
+
+      .process-step::after {
+        position: absolute;
+        top: 47px;
+        right: -6px;
+        z-index: 2;
+        width: 11px;
+        height: 11px;
+        border: 2px solid #fff;
+        border-radius: 50%;
+        background: var(--signal);
+        content: "";
+        box-shadow: 0 0 0 1px var(--line);
+      }
+
+      .process-index {
+        color: var(--brand);
+        font-family: var(--mono);
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .process-step h3 {
+        margin: 46px 0 14px;
+        font-size: 19px;
+        line-height: 1.35;
+      }
+
+      .process-step p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.8;
+      }
+
+      .code-clarify {
+        display: grid;
+        grid-template-columns: 0.8fr repeat(3, 1fr);
+        gap: 28px;
+        align-items: start;
+        margin-top: 34px;
+        padding: 28px 30px;
+        border-radius: 12px;
+        background: var(--brand-soft);
+      }
+
+      .code-clarify h3 {
+        margin: 0;
+        color: var(--brand-deep);
+        font-size: 17px;
+      }
+
+      .code-clarify p {
+        margin: 5px 0 0;
+        color: #49675d;
+        font-size: 12px;
+      }
+
+      .code-type strong {
+        display: block;
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+
+      .capability-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 18px;
+      }
+
+      .capability-card {
+        min-height: 270px;
+        padding: 30px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--surface);
+        transition: border-color 160ms ease, transform 160ms ease;
+      }
+
+      .capability-card:hover {
+        border-color: #9fb9ad;
+        transform: translateY(-3px);
+      }
+
+      .capability-card.wide {
+        grid-column: span 2;
+      }
+
+      .card-symbol {
+        display: grid;
+        width: 42px;
+        height: 42px;
+        place-items: center;
+        margin-bottom: 34px;
+        border-radius: 10px;
+        color: var(--brand);
+        background: var(--brand-soft);
+      }
+
+      .card-symbol svg {
+        width: 22px;
+        height: 22px;
+      }
+
+      .capability-card h3 {
+        margin: 0 0 12px;
+        font-size: 20px;
+        letter-spacing: -0.02em;
+      }
+
+      .capability-card p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 14px;
+      }
+
+      .card-tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+        margin-top: 22px;
+      }
+
+      .card-tags span {
+        padding: 4px 9px;
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        color: #63736b;
+        font-size: 11px;
+      }
+
+      .roles-section {
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+        background: #eaf0ec;
+      }
+
+      .role-table {
+        border-top: 1px solid #bdcec5;
+      }
+
+      .role-row {
+        display: grid;
+        grid-template-columns: 0.75fr 1.5fr 0.75fr;
+        gap: 32px;
+        align-items: center;
+        min-height: 88px;
+        padding: 18px 8px;
+        border-bottom: 1px solid #bdcec5;
+      }
+
+      .role-row > strong {
+        font-size: 17px;
+      }
+
+      .role-row > span {
+        color: var(--muted);
+        font-size: 14px;
+      }
+
+      .role-entry {
+        justify-self: end;
+        padding: 5px 11px;
+        border: 1px solid #b9cbc1;
+        border-radius: 999px;
+        color: var(--brand) !important;
+        font-size: 12px !important;
+        white-space: nowrap;
+      }
+
+      .security-section {
+        color: #fff;
+        background: var(--brand-deep);
+      }
+
+      .security-section .eyebrow,
+      .security-section .section-heading h2 {
+        color: #fff;
+      }
+
+      .security-section .section-heading p {
+        color: #a9c4ba;
+      }
+
+      .security-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 1px;
+        background: rgba(255, 255, 255, 0.14);
+      }
+
+      .security-item {
+        min-height: 210px;
+        padding: 34px;
+        background: var(--brand-deep);
+      }
+
+      .security-item .mono {
+        color: #79a596;
+      }
+
+      .security-item h3 {
+        margin: 30px 0 12px;
+        font-size: 20px;
+      }
+
+      .security-item p {
+        max-width: 480px;
+        margin: 0;
+        color: #b4ccc3;
+        font-size: 14px;
+      }
+
+      .integration-grid {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 14px;
+      }
+
+      .integration-item {
+        padding: 24px 20px;
+        border-top: 2px solid var(--brand);
+        background: #fff;
+      }
+
+      .integration-item strong {
+        display: block;
+        font-size: 15px;
+      }
+
+      .integration-item span {
+        display: block;
+        margin-top: 9px;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.7;
+      }
+
+      .integration-note {
+        margin: 24px 0 0;
+        color: #6c7c74;
+        font-size: 13px;
+      }
+
+      .final-cta {
+        padding: 90px 0;
+        color: #fff;
+        background: #10251f;
+      }
+
+      .final-cta-inner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 48px;
+      }
+
+      .final-cta h2 {
+        margin: 0;
+        font-size: clamp(30px, 4vw, 44px);
+        line-height: 1.2;
+        letter-spacing: -0.04em;
+      }
+
+      .final-cta p {
+        max-width: 650px;
+        margin: 16px 0 0;
+        color: #a9bdb5;
+      }
+
+      .final-actions {
+        display: flex;
+        flex: 0 0 auto;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .final-actions .button-primary {
+        background: #fff;
+        color: var(--brand-deep);
+        box-shadow: none;
+      }
+
+      .final-actions .button-secondary {
+        border-color: #48635a;
+        color: #fff;
+        background: transparent;
+      }
+
+      .site-footer {
+        padding: 30px 0;
+        border-top: 1px solid #2b423a;
+        color: #8da39a;
+        background: #10251f;
+        font-size: 12px;
+      }
+
+      .footer-inner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+      }
+
+      .footer-links {
+        display: flex;
+        gap: 22px;
+      }
+
+      .footer-links a:hover {
+        color: #fff;
+      }
+
+      @media (max-width: 1080px) {
+        .hero-grid {
+          grid-template-columns: minmax(0, 1fr) minmax(360px, 0.85fr);
+          gap: 30px;
+        }
+
+        .hangtag {
+          right: 38px;
+        }
+
+        .status-card {
+          right: -10px;
+          bottom: -24px;
+        }
+
+        .process {
+          grid-template-columns: repeat(3, 1fr);
+        }
+
+        .process-step:nth-child(3)::after {
+          display: none;
+        }
+
+        .integration-grid {
+          grid-template-columns: repeat(3, 1fr);
+        }
+      }
+
+      @media (max-width: 900px) {
+        .nav-links a:not(.nav-login) {
+          display: none;
+        }
+
+        .hero-grid {
+          grid-template-columns: 1fr;
+          min-height: auto;
+          padding-top: 68px;
+          padding-bottom: 54px;
+        }
+
+        .hero-copy {
+          max-width: 720px;
+        }
+
+        .tag-stage {
+          width: min(100%, 560px);
+          min-height: 490px;
+          margin: 10px auto 0;
+        }
+
+        .hangtag {
+          right: 110px;
+        }
+
+        .status-card {
+          right: 48px;
+          bottom: -18px;
+        }
+
+        .section-heading {
+          grid-template-columns: 1fr;
+          gap: 20px;
+        }
+
+        .trust-grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+
+        .trust-item:nth-child(3) {
+          border-left: 1px solid var(--line);
+          border-top: 1px solid var(--line);
+        }
+
+        .trust-item:nth-child(4) {
+          border-top: 1px solid var(--line);
+        }
+
+        .capability-grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+
+        .capability-card.wide {
+          grid-column: span 2;
+        }
+
+        .code-clarify {
+          grid-template-columns: 1fr 1fr;
+        }
+
+        .final-cta-inner {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+
+        .final-actions {
+          flex-direction: row;
+          flex-wrap: wrap;
+        }
+      }
+
+      @media (max-width: 640px) {
+        .container {
+          width: min(calc(100% - 32px), var(--max));
+        }
+
+        .nav {
+          min-height: 66px;
+          gap: 14px;
+        }
+
+        .brand-mark {
+          width: 34px;
+          height: 34px;
+        }
+
+        .brand-copy strong {
+          font-size: 13px;
+        }
+
+        .brand-copy span {
+          font-size: 8px;
+        }
+
+        .nav-login {
+          min-height: 36px;
+          padding: 0 13px;
+        }
+
+        .hero-grid {
+          padding-top: 50px;
+        }
+
+        .hero h1 {
+          font-size: clamp(40px, 12vw, 56px);
+        }
+
+        .hero-description {
+          margin-top: 22px;
+          font-size: 16px;
+        }
+
+        .hero-actions {
+          margin-top: 28px;
+        }
+
+        .hero-actions .button {
+          flex: 1 1 150px;
+        }
+
+        .hero-note {
+          display: grid;
+          gap: 4px;
+        }
+
+        .tag-stage {
+          min-height: 430px;
+          transform: scale(0.9);
+          transform-origin: top center;
+          margin-bottom: -42px;
+        }
+
+        .hangtag {
+          top: 30px;
+          right: 50%;
+          width: 306px;
+          transform: translateX(50%) rotate(3deg);
+        }
+
+        .status-card {
+          right: 6px;
+          bottom: -8px;
+          width: 220px;
+        }
+
+        .stage-label {
+          display: none;
+        }
+
+        .trust-grid {
+          grid-template-columns: 1fr;
+        }
+
+        .trust-item,
+        .trust-item:nth-child(3),
+        .trust-item:nth-child(4) {
+          min-height: auto;
+          padding: 19px 8px;
+          border-top: 1px solid var(--line);
+          border-right: 0;
+          border-left: 0;
+        }
+
+        .trust-item:first-child {
+          border-top: 0;
+        }
+
+        .section {
+          padding: 72px 0;
+        }
+
+        .section-heading {
+          margin-bottom: 32px;
+        }
+
+        .process {
+          grid-template-columns: 1fr;
+        }
+
+        .process-step {
+          min-height: auto;
+          padding: 24px 22px;
+        }
+
+        .process-step::after {
+          top: 34px;
+          right: auto;
+          left: -6px;
+        }
+
+        .process-step h3 {
+          margin: 14px 0 10px;
+        }
+
+        .code-clarify {
+          grid-template-columns: 1fr;
+          gap: 20px;
+          padding: 24px;
+        }
+
+        .capability-grid {
+          grid-template-columns: 1fr;
+        }
+
+        .capability-card,
+        .capability-card.wide {
+          min-height: auto;
+          grid-column: span 1;
+          padding: 26px;
+        }
+
+        .card-symbol {
+          margin-bottom: 24px;
+        }
+
+        .role-row {
+          grid-template-columns: 1fr auto;
+          gap: 8px 16px;
+          padding: 20px 4px;
+        }
+
+        .role-row > span {
+          grid-column: 1 / -1;
+          grid-row: 2;
+        }
+
+        .role-entry {
+          grid-column: 2;
+          grid-row: 1;
+        }
+
+        .security-grid {
+          grid-template-columns: 1fr;
+        }
+
+        .security-item {
+          min-height: auto;
+          padding: 28px 24px;
+        }
+
+        .security-item h3 {
+          margin-top: 20px;
+        }
+
+        .integration-grid {
+          grid-template-columns: 1fr 1fr;
+        }
+
+        .final-cta {
+          padding: 70px 0;
+        }
+
+        .final-actions {
+          width: 100%;
+          flex-direction: column;
+        }
+
+        .footer-inner {
+          align-items: flex-start;
+          flex-direction: column;
+          gap: 14px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+
+        *,
+        *::before,
+        *::after {
+          transition-duration: 0.01ms !important;
+        }
+      }
+    </style>
+  </head>
+  <body id="top">
+    <header class="site-header">
+      <div class="container nav">
+        <a class="brand" href="#top" aria-label="博翔零售快速报销售系统首页">
+          <span class="brand-mark" aria-hidden="true">BX</span>
+          <span class="brand-copy">
+            <strong>博翔零售快速报销售系统</strong>
+            <span>FA-WSRS · RETAIL TRACEABILITY</span>
+          </span>
+        </a>
+        <nav class="nav-links" aria-label="主导航">
+          <a href="#workflow">业务流程</a>
+          <a href="#capabilities">产品能力</a>
+          <a href="#roles">适用角色</a>
+          <a href="#security">安全与集成</a>
+          <a class="nav-login" href="/login">管理登录</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow">鞋服零售 · 一物一码 · 终端动销</p>
+            <h1>商品到店之后，<br /><span>每一步都有记录。</span></h1>
+            <p class="hero-description">
+              从商品条码、溯源码生成，到店员报销售、顾客验真、企业微信触达和红包发放，
+              把分散在门店、商品与营销活动中的信息连成一条可核查的链路。
+            </p>
+            <div class="hero-actions">
+              <a class="button button-primary" href="/login">进入管理后台</a>
+              <a class="button button-secondary" href="#workflow">查看业务流程</a>
+            </div>
+            <div class="hero-note">
+              <span>企业 SaaS 多租户</span>
+              <span>多商家、多门店</span>
+              <span>小程序 / H5 协同</span>
+            </div>
+          </div>
+
+          <div class="tag-stage" aria-label="溯源标签与状态演示">
+            <span class="stage-label mono">TRACE CODE / PRODUCT IDENTITY</span>
+            <div class="hangtag">
+              <div class="tag-topline">
+                <strong>商品溯源标签</strong>
+                <span>SAMPLE · 示意</span>
+              </div>
+              <div class="tag-product">
+                <dl>
+                  <dt>货号</dt>
+                  <dd class="mono-value">BX271012000002</dd>
+                  <dt>品名 / 颜色</dt>
+                  <dd>鞋服商品 · 均色</dd>
+                  <dt>尺码 / 条码</dt>
+                  <dd>27 / BTXXD030</dd>
+                </dl>
+                <div class="qr-box">
+                  <svg viewBox="0 0 120 120" role="img" aria-label="装饰性二维码示意图">
+                    <rect width="120" height="120" fill="#ffffff" />
+                    <g fill="#14251f">
+                      <path d="M8 8h32v32H8zm6 6v20h20V14zm5 5h10v10H19z" />
+                      <path d="M80 8h32v32H80zm6 6v20h20V14zm5 5h10v10H91z" />
+                      <path d="M8 80h32v32H80zm6 6v20h20V86zm5 5h10v10H19z" />
+                      <rect x="50" y="10" width="7" height="7" />
+                      <rect x="62" y="10" width="7" height="19" />
+                      <rect x="48" y="24" width="9" height="7" />
+                      <rect x="50" y="38" width="19" height="7" />
+                      <rect x="74" y="48" width="7" height="7" />
+                      <rect x="86" y="48" width="20" height="7" />
+                      <rect x="108" y="48" width="5" height="14" />
+                      <rect x="48" y="52" width="7" height="19" />
+                      <rect x="60" y="60" width="19" height="7" />
+                      <rect x="82" y="60" width="7" height="20" />
+                      <rect x="94" y="66" width="19" height="7" />
+                      <rect x="48" y="78" width="19" height="7" />
+                      <rect x="50" y="92" width="7" height="20" />
+                      <rect x="62" y="84" width="7" height="7" />
+                      <rect x="74" y="90" width="20" height="7" />
+                      <rect x="82" y="102" width="7" height="10" />
+                      <rect x="96" y="94" width="16" height="18" />
+                    </g>
+                  </svg>
+                  <p>非真实码值</p>
+                </div>
+              </div>
+              <div class="tag-code">
+                <span>全局唯一溯源码</span>
+                <strong>SY202612180001</strong>
+              </div>
+              <div class="barcode" aria-hidden="true"></div>
+              <div class="barcode-number">690000 000001 2</div>
+            </div>
+
+            <div class="status-card">
+              <div class="status-card-head">
+                <span>当前溯源状态</span>
+                <span class="status-pill">已上报</span>
+              </div>
+              <div class="status-flow">
+                <span class="done">未上报</span>
+                <span class="done">已上报</span>
+                <span>已领奖</span>
+              </div>
+              <small>扫码、上报、领取与发放结果均留痕</small>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="trust-bar" aria-label="系统特点">
+        <div class="container trust-grid">
+          <div class="trust-item">
+            <strong>一码一身份</strong>
+            <span>溯源码全局唯一，绑定商品与批次</span>
+          </div>
+          <div class="trust-item">
+            <strong>企业数据隔离</strong>
+            <span>企业、商家、门店按权限访问</span>
+          </div>
+          <div class="trust-item">
+            <strong>全过程留痕</strong>
+            <span>扫码、上报、领取、发放可查询</span>
+          </div>
+          <div class="trust-item">
+            <strong>资金归属清晰</strong>
+            <span>奖励由企业自己的商户号发放</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="section workflow" id="workflow">
+        <div class="container">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">从吊牌到顾客</p>
+              <h2>五个环节，形成完整业务链路</h2>
+            </div>
+            <p>
+              门店 ERP / POS 负责真实开单，本系统聚焦快速报销售、商品溯源和营销领奖；
+              两条链路通过商品、条码与门店信息协同。
+            </p>
+          </div>
+
+          <div class="process">
+            <article class="process-step">
+              <span class="process-index mono">01 / PRODUCT</span>
+              <h3>商品与 SKU</h3>
+              <p>维护品牌、货号、品名、颜色、尺码和厂家条码，支持 Excel 批量导入，为发码与识别建立商品档案。</p>
+            </article>
+            <article class="process-step">
+              <span class="process-index mono">02 / ISSUE</span>
+              <h3>批次发码与打印</h3>
+              <p>按 SKU 数量生成唯一溯源码，关联活动和批次；导出码值、下载 QR 图片或批量打印商品标签。</p>
+            </article>
+            <article class="process-step">
+              <span class="process-index mono">03 / REPORT</span>
+              <h3>店员报销售</h3>
+              <p>店员在企业小程序或 H5 中扫描溯源码，确认门店、商品和操作人后提交销售上报，并可按规则处理退货。</p>
+            </article>
+            <article class="process-step">
+              <span class="process-index mono">04 / TRACE</span>
+              <h3>顾客溯源与触达</h3>
+              <p>顾客用微信扫描二维码查看商品和品牌信息，按活动规则添加企业微信，建立可持续的顾客连接。</p>
+            </article>
+            <article class="process-step">
+              <span class="process-index mono">05 / REWARD</span>
+              <h3>红包发放与核对</h3>
+              <p>符合条件的溯源码进入领奖流程，系统按奖项池和预算分配奖励，记录领取、转账、失败与查单结果。</p>
+            </article>
+          </div>
+
+          <div class="code-clarify">
+            <div>
+              <h3>三种码，各司其职</h3>
+              <p>避免把商品条码、溯源码和企业内部单件码混为一谈。</p>
+            </div>
+            <div class="code-type">
+              <strong>BARCODE</strong>
+              <p><strong>厂家条码</strong><br />用于商品识别，可与 ERP / POS 和 SKU 对应。</p>
+            </div>
+            <div class="code-type">
+              <strong>TRACE CODE</strong>
+              <p><strong>溯源码</strong><br />全局唯一，只承载公开溯源 URL 与状态流转。</p>
+            </div>
+            <div class="code-type">
+              <strong>INTERNAL CODE</strong>
+              <p><strong>企业单件码</strong><br />按需生成，用于企业内部导出、补打和 Code128 识别。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="capabilities">
+        <div class="container">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">产品能力</p>
+              <h2>不止发码，更能管理门店执行与营销结果</h2>
+            </div>
+            <p>企业可以按自己的组织、商品和活动节奏配置系统，而不是让所有商家套用同一套流程。</p>
+          </div>
+
+          <div class="capability-grid">
+            <article class="capability-card">
+              <div class="card-symbol" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5v-9Z" />
+                  <path d="m4 7.5 8 4.5 8-4.5M12 12v9M8 5.3l8 4.5" />
+                </svg>
+              </div>
+              <h3>商品与条码管理</h3>
+              <p>按鞋服行业字段建立商品和 SKU，独立保存厂家条码、吊牌价、大类、年份、季节、系列与面料等信息。</p>
+              <div class="card-tags"><span>Excel 导入</span><span>SKU 条码</span><span>商品快照</span></div>
+            </article>
+
+            <article class="capability-card">
+              <div class="card-symbol" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <rect x="3" y="3" width="7" height="7" rx="1" />
+                  <rect x="14" y="3" width="7" height="7" rx="1" />
+                  <rect x="3" y="14" width="7" height="7" rx="1" />
+                  <path d="M14 14h3v3h-3zM20 14v7M14 20h3" />
+                </svg>
+              </div>
+              <h3>活动、批次与奖池</h3>
+              <p>一批生产对应一个活动和批次，支持领奖时间、商家范围、固定或随机奖励、阶梯概率、份数上限与保底奖项。</p>
+              <div class="card-tags"><span>概率奖项</span><span>预算控制</span><span>保底奖励</span></div>
+            </article>
+
+            <article class="capability-card">
+              <div class="card-symbol" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z" />
+                  <path d="M9 8h6M9 12h6M9 16h3" />
+                </svg>
+              </div>
+              <h3>标签设计与批量打印</h3>
+              <p>面向单列吊牌标签，组合二维码、货号、品名、颜色、尺码、价格和溯源码，支持模板调整、批量打印与图片导出。</p>
+              <div class="card-tags"><span>单列标签</span><span>QR 打包</span><span>码值 Excel</span></div>
+            </article>
+
+            <article class="capability-card">
+              <div class="card-symbol" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <path d="M4 17l5-5 4 4 7-8" />
+                  <path d="M15 8h5v5" />
+                </svg>
+              </div>
+              <h3>销售上报与退货审计</h3>
+              <p>记录上报门店、操作人、时间和商品快照；取消、作废或退货保留状态与操作痕迹，便于企业核对终端执行。</p>
+              <div class="card-tags"><span>门店归属</span><span>操作留痕</span><span>退货标记</span></div>
+            </article>
+
+            <article class="capability-card wide">
+              <div class="card-symbol" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+                </svg>
+              </div>
+              <h3>商家经营视图与组织权限</h3>
+              <p>企业统一管理商家，一个商家可拥有多个门店。老板查看名下门店汇总，店长管理本店作业；企业子账号可按角色勾选功能权限，并按商家分配数据范围。</p>
+              <div class="card-tags"><span>角色权限</span><span>商家数据范围</span><span>多门店汇总</span><span>平台 / 企业配置分离</span></div>
+            </article>
+
+            <article class="capability-card">
+              <div class="card-symbol" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <path d="M12 3l8 4v5c0 5-3.4 8-8 9-4.6-1-8-4-8-9V7l8-4Z" />
+                  <path d="m9 12 2 2 4-5" />
+                </svg>
+              </div>
+              <h3>扫码异常与领取记录</h3>
+              <p>正常与异常扫码都可查询，重复领取、状态不符、签名异常和发放失败均保留原因，方便客服核查与风控复盘。</p>
+              <div class="card-tags"><span>异常原因</span><span>领取记录</span><span>支付对账</span></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section roles-section" id="roles">
+        <div class="container">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">谁在使用</p>
+              <h2>不同角色，只看自己需要的内容</h2>
+            </div>
+            <p>从企业管理到门店现场，再到顾客领奖，每个身份对应明确的工作入口和数据边界。</p>
+          </div>
+
+          <div class="role-table">
+            <article class="role-row">
+              <strong>企业管理员</strong>
+              <span>管理商品、活动、批次、商家、门店、子账号、角色权限与企业经营数据。</span>
+              <span class="role-entry">企业管理后台</span>
+            </article>
+            <article class="role-row">
+              <strong>商家老板</strong>
+              <span>查看名下多个门店的销售上报、商品动销和领奖情况，不参与无关企业的数据。</span>
+              <span class="role-entry">商家端</span>
+            </article>
+            <article class="role-row">
+              <strong>门店店长</strong>
+              <span>管理本店店员和现场作业，查看本店上报记录，并可将自己作为店员参与报销售。</span>
+              <span class="role-entry">门店端</span>
+            </article>
+            <article class="role-row">
+              <strong>店员</strong>
+              <span>使用门店编码和个人身份登录，扫码完成销售上报、取消或退货相关操作。</span>
+              <span class="role-entry">店员小程序 / H5</span>
+            </article>
+            <article class="role-row">
+              <strong>门店顾客</strong>
+              <span>无需注册系统账号，通过微信扫码查看溯源信息，并按活动规则添加企业微信、领取奖励。</span>
+              <span class="role-entry">微信 H5</span>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section security-section" id="security">
+        <div class="container">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">安全与可信</p>
+              <h2>每一次领取和发放，都能找到依据</h2>
+            </div>
+            <p>从码值校验到资金结果，系统把风险控制和事后核查放进同一条业务链路。</p>
+          </div>
+
+          <div class="security-grid">
+            <article class="security-item">
+              <span class="mono">01 / TENANT ISOLATION</span>
+              <h3>租户数据隔离</h3>
+              <p>平台负责企业开户与平台级配置，企业管理自己的商品、活动、商家和凭证；账号权限与商家数据范围共同约束可见内容。</p>
+            </article>
+            <article class="security-item">
+              <span class="mono">02 / CODE VERIFICATION</span>
+              <h3>签名校验与状态流转</h3>
+              <p>公开溯源 URL 携带校验签名，未上报、已上报、已领奖等状态按规则推进；异常链接和不符合状态的操作会被记录。</p>
+            </article>
+            <article class="security-item">
+              <span class="mono">03 / IDEMPOTENT PAYMENT</span>
+              <h3>防重复领取与发放</h3>
+              <p>同一溯源码只能领取一次。支付请求使用原商户单号和幂等控制，结果未知时只查询原单，不盲目换单重试。</p>
+            </article>
+            <article class="security-item">
+              <span class="mono">04 / ENTERPRISE FUNDS</span>
+              <h3>企业资金与凭证归属</h3>
+              <p>微信支付商户号、证书、企业微信和活动配置按企业隔离，奖励由企业自己的商户号发放，平台不混用各企业资金。</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">开放协同</p>
+              <h2>连接已经在用的工具</h2>
+            </div>
+            <p>优先复用企业现有的微信生态、文件存储和 ERP / POS 系统，不改变门店真实开单方式。</p>
+          </div>
+
+          <div class="integration-grid">
+            <article class="integration-item">
+              <strong>企业微信</strong>
+              <span>客户添加、身份绑定、欢迎语与领奖触达。</span>
+            </article>
+            <article class="integration-item">
+              <strong>微信支付</strong>
+              <span>现金红包或商家转账，回调验签与原单查单。</span>
+            </article>
+            <article class="integration-item">
+              <strong>微信小程序</strong>
+              <span>企业品牌配置、员工报销售与代码代发布。</span>
+            </article>
+            <article class="integration-item">
+              <strong>阿里云 OSS</strong>
+              <span>商品图片、OCR 原图、标签和导出文件存储。</span>
+            </article>
+            <article class="integration-item">
+              <strong>ERP / POS</strong>
+              <span>通过适配器同步商品、门店或销售相关数据。</span>
+            </article>
+          </div>
+          <p class="integration-note">说明：门店 ERP / POS 仍负责真实销售开单；本系统的销售上报用于快速归集终端动销、溯源状态和后续营销记录。</p>
+        </div>
+      </section>
+
+      <section class="final-cta">
+        <div class="container final-cta-inner">
+          <div>
+            <h2>从一批溯源码开始，连接门店与顾客</h2>
+            <p>先导入商品，再创建活动和批次。企业可以按自己的节奏逐步启用报销售、溯源与红包营销。</p>
+          </div>
+          <div class="final-actions">
+            <a class="button button-primary" href="/login">进入管理后台</a>
+            <a class="button button-secondary" href="/h5/">打开门店端 H5</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <span>Copyright © 2026 博翔软件 All Rights Reserved.</span>
+        <div class="footer-links">
+          <a href="/login">管理登录</a>
+          <a href="/h5/">门店端</a>
+          <a href="#top">返回顶部</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

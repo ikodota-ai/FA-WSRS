@@ -25,7 +25,7 @@ yum install -y redis && systemctl enable --now redis
 # 2.3 RDS：建库 + 导入
 mysql -h rm-xxx.mysql.rds.aliyuncs.com -ufawrs -p --default-character-set=utf8mb4
   CREATE DATABASE fawrs DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
-# 推荐：OEM 种子一把导入（框架+全部 V1-V32 迁移+裁剪后干净基线，无演示账号/演示租户）
+# 推荐：OEM 种子一把导入（框架+全部 V1-V34 迁移+裁剪后干净基线，无演示账号/演示租户）
 mysql -h rm-xxx -ufawrs -p --default-character-set=utf8mb4 fawrs < server/script/sql/fawrs/fawrs-oem-seed.sql
 # 种子含 admin/admin123（框架默认），上线后第一件事改密；平台公司名在「企业管理/部门管理」改为自有公司
 
@@ -69,6 +69,7 @@ nginx -t && systemctl reload nginx
 
 - [ ] `curl https://域名/prod-api/` 返回欢迎语；admin 登录页可开
 - [ ] 平台 000000 admin 登录 → 配置中心确认六域 provider 与 Mock 状态
+- [ ] `/opt/fawrs/.env` 设置 `FAWRS_INTEGRATION_WECHAT_MOCK_ALLOWED=false`（`prod` 默认即 false）；禁止生产使用模拟加微、模拟出款、模拟代发和未验签 Mock 支付回调
 - [ ] 微信支付回调 `https://域名/fawrs/pay/notify` 公网可达（微信商户平台配置同地址）
 - [ ] 微信第三方平台事件 `https://域名/fawrs/wechatopen/notify` 已填到微信开放平台后台
 - [ ] crontab 配置 `deploy/backup.sh`（每日备份，保留 14 天）
@@ -82,12 +83,16 @@ nginx -t && systemctl reload nginx
 - [ ] `FAWRS_INTEGRATION_QRCODE_MIN_REDPACK_FEN=100`（默认最低 1 元；如调整须先确认微信红包规则与运营活动）
 - [ ] `FAWRS_QRCODE_PAYMENT_QUERY_ENABLED=true`，保证 `PROCESSING/UNKNOWN` 发放单按退避策略查询原商户单
 - [ ] 企微管理后台 → 客户联系回调配置：URL 填 `https://域名/fawrs/qrcode/wework/callback?tenantId=<企业租户号>`，Token/EncodingAESKey 自行生成 → 点保存前先把同值配入租户后台「企微凭证」页（否则 URL 验证不过）
-- [ ] 「企微凭证」页配齐消息五要素（corpid/自建应用 secret/agentid/回调Token/回调AESKey）→ 通道核查 `GET /fawrs/platform/integration/check?tenantId=X` 应显示「消息链路就绪」
+- [ ] 「企微凭证」页配齐消息五要素（corpid/自建应用 secret/agentid/回调Token/回调AESKey）和接待成员 → 点「检测已保存的 corpid/secret」验证基础连接；通道核查 `GET /fawrs/platform/integration/check?tenantId=X` 只有客户联系与出款要素均齐全才返回 OK，否则返回 501 和缺项
 - [ ] 企微可信域名：自建应用「网页授权及 JS-SDK 可信域名」+ 客户联系「可信域名」均登记 claim-base-url 的域（按企微指引下放校验文件到静态目录）
 - [ ] 服务器出口 IP 登记企微「企业可信 IP」（回调与 API 调用）
-- [ ] 领奖实测：已上报码打开 `/fawrs/qrcode/r` 能看到 SKU 溯源和首次查询提示；未上报码不能加微；处理中订单不显示领取按钮；伪造签名进入统一异常页
+- [ ] 领奖实测：已上报码打开 `/fawrs/qrcode/r` 能看到 SKU 溯源和首次查询提示；未上报码允许先加微，但提示“等待门店登记销售”，不能提前出款；处理中订单不显示重复领取按钮；伪造签名进入统一异常页
+- [ ] 同一顾客购买多件商品：完成企微 OAuth/欢迎语票据后，多枚已上报溯源码可分别领取；同一枚码重复领取和跨顾客领取均被拦截
 - [ ] 只有显式 Mock 活动可验证模拟成功/失败/未知；切 `wework` 但材料不全时必须报配置错误，不得显示 Mock 成功
+- [ ] 生产 `FAWRS_INTEGRATION_WECHAT_MOCK_ALLOWED=false`：Mock 加微、模拟出款、模拟代发、Mock 支付下单/查单/回调均应明确失败；不得出现“模拟成功”
 - [ ] 红包切真（商户号材料和书面付款许可到位后）：「企微凭证」页补支付应用、商户号、APIv2 密钥和 PKCS12 证书 → 最小金额实发并查询原 `mch_billno` → 核对账单、预算占用和码状态
+- [ ] 新版商家转账（可选）：先执行 V34，再在「企微凭证」页选择「新版微信商家转账」，配置 AppID、场景 ID、APIv3 密钥、商户私钥、证书序列号、微信支付公钥 ID/公钥与单笔上限；回调 `https://域名/fawrs/qrcode/wx-transfer/callback/{租户编号}` 必须公网可达并在微信商户平台登记
+- [ ] 新版转账真实小额验收：逐笔确认模式验证 1 元确认/回调/原单查单；免确认模式验证首次授权和第二笔自动转账。没有真实商户凭证时只能完成 Mock/HTTP 桩测试，不得宣称已完成真实资金联调
 
 ## 5.1 数据库每日备份（M14.4）
 
@@ -108,11 +113,11 @@ nginx -t && systemctl reload nginx
 
 1. 备份（backup.sh 手动跑一次）
 2. 按版本顺序执行增量 SQL（server/script/sql/fawrs/V*.sql，幂等性自行核对）
-   - 若 V26 尚未执行，先执行 `V26__fawrs_product_excel_import.sql`；随后按顺序核对并执行 `V27__fawrs_trace_sku_print.sql`、`V28__fawrs_qrcode_record_index.sql`、`V29__fawrs_wework_redpack_order.sql`、`V30__fawrs_label_designer.sql`、`V31__fawrs_item_code_production.sql`、`V32__qrcode_prize_pool.sql`。可先运行对应预检 SQL 核对已有对象及商品重复键。
+   - 若 V26 尚未执行，先执行 `V26__fawrs_product_excel_import.sql`；随后按顺序核对并执行 `V27__fawrs_trace_sku_print.sql`、`V28__fawrs_qrcode_record_index.sql`、`V29__fawrs_wework_redpack_order.sql`、`V30__fawrs_label_designer.sql`、`V31__fawrs_item_code_production.sql`、`V32__qrcode_prize_pool.sql`、`V33__qrcode_customer_return_identity.sql`、`V34__qrcode_wx_transfer.sql`。可先运行对应预检 SQL 核对已有对象及商品重复键。
    - V27 新增全局发号序列、批次 SKU 明细和打印模板；V28 补记录索引；V29 新增加微意图、红包发放单及企微支付字段，并给码和绑定表加发放锁/openid 等列。执行后重新登录。
-   - V27–V32 含 `ALTER TABLE`，低峰执行并评估锁表时间；每条迁移成功后记录版本，不要重复执行已成功的 `ADD COLUMN/ADD KEY`。V32 新增奖项表、支付单/领取记录奖项快照，并把旧 fixed/random 活动迁移为单保底奖项。执行前用预检 SQL 核对，已存在的列/索引不要重复添加。中途失败先停止发布并按具体错误处理。
-3. **V32 必须先执行数据库迁移，再替换新 jar**，随后 `systemctl restart fawrs-server`；最后替换 Admin dist 并强制刷新。新 jar 会读写 `qrcode_prize/prize_id/prize_name`，不要跳过 V32。详细验收与回退步骤见 `deploy/V32-PRIZE-POOL-UPGRADE.md`。
-4. 回滚：换回原 jar 和前端包；保留 V27–V32 新表/新列，旧版本代码可忽略。存在发放单和资金记录时不得直接删除 V29/V32 表；只有确认无资金数据并完成备份后才考虑回退数据库。
+   - V27–V34 含 `ALTER TABLE`，低峰执行并评估锁表时间；每条迁移成功后记录版本，不要重复执行已成功的 `ADD COLUMN/ADD KEY`。V32 新增奖项表、支付单/领取记录奖项快照，并把旧 fixed/random 活动迁移为单保底奖项；若生产尚未执行 V32，必须先核对并完成 V32，不能直接跳级执行 V33。V33 新增顾客表、身份/上报/退货字段和 `901303` 权限，执行前先运行 `deploy/qrcode-v33-preflight.sql`；若 `901303` 已被其他菜单占用，必须停止并人工更换菜单 ID，禁止覆盖。V34 新增转账授权/回调事件表和支付单、租户配置字段，执行前运行 `deploy/qrcode-v34-preflight.sql`，已存在的列或索引必须跳过对应 ALTER。中途失败先停止发布并按具体错误处理。
+3. **V32、V33、V34 必须先执行数据库迁移，再替换新 jar**，随后 `systemctl restart fawrs-server`；最后替换 Admin dist 并强制刷新。新 jar 会读写 `qrcode_prize/prize_id/prize_name`、V33 顾客/退货字段和 V34 转账字段，不要跳过迁移。V32 详细验收与回退步骤见 `deploy/V32-PRIZE-POOL-UPGRADE.md`。
+4. 回滚：换回原 jar 和前端包；保留 V27–V34 新表/新列，旧版本代码可忽略。存在发放单和资金记录时不得直接删除 V29/V32/V33/V34 表；只有确认无资金数据并完成备份后才考虑回退数据库。
 
 ### 7.1 存量 RDS 升级命令示例
 
@@ -131,7 +136,17 @@ mysql --default-character-set=utf8mb4 -h<RDS_HOST> -u<USER> -p <DB_NAME> \
   < server/script/sql/fawrs/V31__fawrs_item_code_production.sql
 mysql --default-character-set=utf8mb4 -h<RDS_HOST> -u<USER> -p <DB_NAME> \
   < server/script/sql/fawrs/V32__qrcode_prize_pool.sql
+mysql --default-character-set=utf8mb4 -h<RDS_HOST> -u<USER> -p <DB_NAME> \
+  < deploy/qrcode-v33-preflight.sql
+mysql --default-character-set=utf8mb4 -h<RDS_HOST> -u<USER> -p <DB_NAME> \
+  < server/script/sql/fawrs/V33__qrcode_customer_return_identity.sql
+mysql --default-character-set=utf8mb4 -h<RDS_HOST> -u<USER> -p <DB_NAME> \
+  < deploy/qrcode-v34-preflight.sql
+mysql --default-character-set=utf8mb4 -h<RDS_HOST> -u<USER> -p <DB_NAME> \
+  < server/script/sql/fawrs/V34__qrcode_wx_transfer.sql
 ```
+
+预检只读，不会修改数据；确认 V33/V34 的表、列、索引和菜单不存在或已是本版本后再执行对应迁移。若目标库曾部分执行，应从迁移中移除已成功的语句后再执行剩余部分，切勿重复 `ADD COLUMN/ADD KEY`。V34 预检会列出缺失对象；全部已存在时不要再次执行 V34 的 ALTER。
 
 生产使用 RDS 自动备份/快照时可不再部署 `backup.sh`，但发布前必须确认备份可用并记录当前 jar、Admin/H5/小程序版本。不要用 OEM 空库种子覆盖生产库。
 

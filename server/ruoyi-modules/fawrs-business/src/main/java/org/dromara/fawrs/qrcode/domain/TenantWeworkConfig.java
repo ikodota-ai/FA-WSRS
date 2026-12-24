@@ -19,12 +19,20 @@ public class TenantWeworkConfig {
     public static final String PROVIDER_MOCK = "mock";
     /** 通道：企业微信（企微红包，契约先行） */
     public static final String PROVIDER_WEWORK = "wework";
+    /** 通道：新版微信商家转账 */
+    public static final String PROVIDER_WX_TRANSFER = "wx_transfer";
+    /** 新版转账：每笔由用户确认收款 */
+    public static final String TRANSFER_MODE_CONFIRM = "confirm";
+    /** 新版转账：首次授权后免确认 */
+    public static final String TRANSFER_MODE_AUTO = "auto";
 
     @TableId(type = IdType.AUTO)
     private Long id;
     private String tenantId;
     /** 发放通道（mock模拟/wework企业微信） */
     private String provider;
+    /** 新版商家转账模式 confirm/auto */
+    private String transferMode;
     /** 企业微信 corpid */
     private String corpId;
     /** 企微应用 secret（AES 加密存储） */
@@ -33,8 +41,24 @@ public class TenantWeworkConfig {
     private String agentId;
     /** 企业支付商户号 */
     private String mchId;
+    /** 收款 openid 所属 AppID */
+    private String transferAppid;
+    /** 微信转账场景 ID */
+    private String transferSceneId;
+    /** 转账场景报备信息 JSON */
+    private String transferSceneReport;
     /** 微信支付 APIv3 密钥（AES 加密存储） */
     private String apiV3KeyEnc;
+    /** 商户 API 私钥（AES 加密存储） */
+    private String merchantPrivateKeyEnc;
+    /** 商户证书序列号 */
+    private String merchantCertSerial;
+    /** 微信支付公钥 ID */
+    private String wechatpayPublicKeyId;
+    /** 微信支付公钥（AES 加密存储） */
+    private String wechatpayPublicKeyEnc;
+    /** 本商户单笔转账上限（分） */
+    private Integer transferSingleMaxFen;
     private String apiV2KeyEnc;
     private byte[] payCertEnc;
     private String payCertPasswordEnc;

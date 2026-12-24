@@ -1,10 +1,11 @@
 import type { R, TableData } from './types';
+import { resolveApiBase } from '@/ext';
 
 /**
- * H5 开发：留空走 vite 代理（/store-api → localhost:8081）
- * 微信小程序/真机调试：改为 http://<电脑局域网IP>:8081 并在开发者工具勾选"不校验合法域名"
+ * H5：apiBase 为空时走同源 /store-api（开发环境由 Vite 代理）。
+ * 微信小程序：优先读取代发 ext.json 的 apiBase；普通小程序可用 VITE_API_BASE 注入完整 HTTPS 域名。
  */
-export const BASE_URL = '';
+export const BASE_URL = resolveApiBase();
 export const CLIENT_ID = 'fawrsapp';
 
 interface RequestOptions {

@@ -78,6 +78,14 @@
           <div class="record-subtext">{{ scope.row.channelOrderNo || '-' }}</div>
         </template>
       </el-table-column>
+      <el-table-column label="通道 / 渠道状态" min-width="180" show-overflow-tooltip>
+        <template #default="scope">
+          <div>{{ channelText(scope.row.channel) }}<span v-if="scope.row.transferMode"> · {{ transferModeText(scope.row.transferMode) }}</span></div>
+          <div class="record-subtext">{{ scope.row.channelStatus || '-' }}</div>
+          <div v-if="scope.row.packageInfoPresent" class="record-subtext">确认收款 package 已生成</div>
+          <div v-if="scope.row.appid" class="record-subtext mono-text">{{ scope.row.appid }}</div>
+        </template>
+      </el-table-column>
       <el-table-column label="失败码 / 原因" min-width="180" show-overflow-tooltip>
         <template #default="scope">
           <div v-if="scope.row.failCode">{{ scope.row.failCode }}</div>
@@ -96,7 +104,7 @@
           <div class="record-subtext">{{ scope.row.storeName || '-' }}</div>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="112" align="center" fixed="right">
+      <el-table-column label="操作" width="172" align="center" fixed="right">
         <template #default="scope">
           <el-button
             v-if="!isTerminal(scope.row.status)"
@@ -108,10 +116,14 @@
             >同步结果</el-button
           >
           <span v-else class="record-subtext">{{ scope.row.successTime || '已完结' }}</span>
+          <el-button v-hasPermi="['fawrs:qrcode:identity']" link type="primary" class="identity-button" @click="openIdentity(scope.row.id)"
+            >完整身份</el-button
+          >
         </template>
       </el-table-column>
     </el-table>
     <pagination v-show="total > 0" v-model:page="queryParams.pageNum" v-model:limit="queryParams.pageSize" :total="total" @pagination="getList" />
+    <CustomerIdentityDialog v-model="identityVisible" type="payment" :record-id="identityRecordId" />
   </div>
 </template>
 
@@ -125,6 +137,7 @@ import {
   QrcodePaymentRecordQuery,
   syncPaymentRecord
 } from '@/api/fawrs/qrcodeRecord';
+import CustomerIdentityDialog from './CustomerIdentityDialog.vue';
 
 const props = defineProps<{
   activityOptions: { id: number; name: string }[];
@@ -137,6 +150,8 @@ const loading = ref(false);
 const syncingId = ref<number>();
 const rows = ref<QrcodePaymentRecord[]>([]);
 const total = ref(0);
+const identityVisible = ref(false);
+const identityRecordId = ref<number>();
 const dateRange = ref<string[] | null>([]);
 const queryParams = reactive<{
   pageNum: number;
@@ -200,6 +215,11 @@ function handleExport() {
   proxy?.$download.zip(paymentRecordExportUrl(buildFilters()), `发放对账记录-${Date.now()}.xlsx`);
 }
 
+function openIdentity(recordId: number) {
+  identityRecordId.value = recordId;
+  identityVisible.value = true;
+}
+
 async function handleSync(row: QrcodePaymentRecord) {
   syncingId.value = row.id;
   try {
@@ -234,6 +254,19 @@ function paymentStatusType(status: string) {
   if (status === 'FAILED') return 'danger';
   if (status === 'PROCESSING') return 'primary';
   return 'warning';
+}
+
+function channelText(channel: string) {
+  if (channel === 'wx_transfer') return '新版商家转账';
+  if (channel === 'wework_redpack') return '旧企微红包';
+  if (channel === 'mock') return 'Mock';
+  return channel || '-';
+}
+
+function transferModeText(mode: string) {
+  if (mode === 'auto') return '免确认授权';
+  if (mode === 'confirm') return '逐笔确认';
+  return mode;
 }
 
 onMounted(getList);

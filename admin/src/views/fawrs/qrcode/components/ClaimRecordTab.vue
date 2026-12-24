@@ -83,14 +83,23 @@
         </template>
       </el-table-column>
       <el-table-column label="失败原因" prop="failReason" min-width="180" show-overflow-tooltip />
+      <el-table-column label="操作" width="104" align="center" fixed="right">
+        <template #default="scope">
+          <el-button v-hasPermi="['fawrs:qrcode:identity']" link type="primary" @click="openIdentity(scope.row.id)"
+            >完整身份</el-button
+          >
+        </template>
+      </el-table-column>
     </el-table>
     <pagination v-show="total > 0" v-model:page="queryParams.pageNum" v-model:limit="queryParams.pageSize" :total="total" @pagination="getList" />
+    <CustomerIdentityDialog v-model="identityVisible" type="claim" :record-id="identityRecordId" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, getCurrentInstance, onMounted, reactive, ref } from 'vue';
 import { claimRecordExportUrl, pageClaimRecords, QrcodeClaimRecord, QrcodeClaimRecordQuery } from '@/api/fawrs/qrcodeRecord';
+import CustomerIdentityDialog from './CustomerIdentityDialog.vue';
 
 const props = defineProps<{
   activityOptions: { id: number; name: string }[];
@@ -102,6 +111,8 @@ const { proxy } = getCurrentInstance() as any;
 const loading = ref(false);
 const rows = ref<QrcodeClaimRecord[]>([]);
 const total = ref(0);
+const identityVisible = ref(false);
+const identityRecordId = ref<number>();
 const dateRange = ref<string[] | null>([]);
 const queryParams = reactive<{
   pageNum: number;
@@ -162,6 +173,11 @@ function handleMerchantChange() {
 
 function handleExport() {
   proxy?.$download.zip(claimRecordExportUrl(buildFilters()), `领取发放记录-${Date.now()}.xlsx`);
+}
+
+function openIdentity(recordId: number) {
+  identityRecordId.value = recordId;
+  identityVisible.value = true;
 }
 
 function fenToYuan(fen?: number) {

@@ -121,7 +121,7 @@ class QrcodeClaimIntegrationTest {
         return result.getResponse().getContentAsString(StandardCharsets.UTF_8);
     }
 
-    /** 造活动（默认：启用/全年窗/fixed 100 分/限领 1/预算 0 不限） */
+    /** 造活动（默认：启用/全年窗/fixed 100 分/历史限领值 1/预算 0 不限） */
     private void seedActivity() {
         seedActivity(LocalDateTime.now().minusDays(1), LocalDateTime.now().plusDays(30), 0L);
     }
@@ -294,7 +294,7 @@ class QrcodeClaimIntegrationTest {
     }
 
     @Test
-    @DisplayName("落地页防伪与状态：篡改 sign/不存在码→谨防假冒+异常留痕；未上报→暂不能领取")
+    @DisplayName("落地页防伪与状态：篡改 sign→谨防假冒+异常留痕；未上报→可先加微等待销售登记")
     void landingGuard() throws Exception {
         seedActivity();
         seedCode(BARCODE1 + "0001", QrcodeUniqueCode.STATUS_UNREPORTED);
@@ -304,7 +304,8 @@ class QrcodeClaimIntegrationTest {
         assertTrue(forged.contains("无法验证的二维码，谨防假冒"), forged);
 
         String unreported = htmlGet("/fawrs/qrcode/r?c=" + BARCODE1 + "0001&s=" + s);
-        assertTrue(unreported.contains("尚未完成销售登记"), unreported);
+        assertTrue(unreported.contains("添加企业微信，等待销售登记"), unreported);
+        assertTrue(unreported.contains("门店登记销售后，再次扫码即可领取奖励"), unreported);
 
         TenantHelper.dynamic(TENANT_A, () -> {
             List<QrcodeScanLog> logs = scanLogMapper.selectList(new LambdaQueryWrapper<QrcodeScanLog>()
@@ -404,7 +405,7 @@ class QrcodeClaimIntegrationTest {
     }
 
     @Test
-    @DisplayName("领取校验：未加企微拒绝；同 uid 同活动第二码超限；活动窗外拒绝；预算耗尽拒绝")
+    @DisplayName("领取校验：未加企微拒绝；同一 uid 可分别领取多枚码")
     void claimRejects() throws Exception {
         seedActivity();
         seedCode(BARCODE1 + "0001", QrcodeUniqueCode.STATUS_UNREPORTED);
@@ -425,11 +426,14 @@ class QrcodeClaimIntegrationTest {
         String ok = htmlPost("/fawrs/qrcode/claim/do", BARCODE1 + "0001", s1, "wmockuser01");
         assertTrue(ok.contains("领取成功"), ok);
 
-        // 同 uid 同活动第二码：超限
+        // 取消每用户限领后，同 uid 可领取第二枚码，但每枚码仍只能领取一次
         bind(BARCODE1 + "0002", "wmockuser01");
-        String overLimit = htmlPost("/fawrs/qrcode/claim/do", BARCODE1 + "0002", s2, "wmockuser01");
-        assertTrue(overLimit.contains("领取次数已达上限"), overLimit);
-        assertEquals(QrcodeUniqueCode.STATUS_REPORTED, codeOf(BARCODE1 + "0002").getStatus(), "超限不翻码");
+        String second = htmlPost("/fawrs/qrcode/claim/do", BARCODE1 + "0002", s2, "wmockuser01");
+        assertTrue(second.contains("领取成功"), second);
+        assertEquals(QrcodeUniqueCode.STATUS_CLAIMED, codeOf(BARCODE1 + "0002").getStatus(), "第二枚码正常翻已领奖");
+        assertEquals(2, claimLogs().stream()
+            .filter(log -> QrcodeClaimLog.STATUS_SUCCESS.equals(log.getStatus())).count(),
+            "两枚码各有一条成功领取记录；未加微尝试仅保留失败留痕");
     }
 
     @Test

@@ -57,6 +57,9 @@ public class PayNotifyController {
         if (!"mock".equals(integrationProperties.getPay().getProvider())) {
             throw new ServiceException("仅 mock 模式可用", 403);
         }
+        if (!integrationProperties.isWechatMockAllowed()) {
+            throw new ServiceException("模拟支付回调已禁用，请使用真实微信支付回调", 501);
+        }
         String orderNo = (String) body.get("orderNo");
         if (orderNo == null || orderNo.isBlank()) {
             throw new ServiceException("orderNo 不能为空");

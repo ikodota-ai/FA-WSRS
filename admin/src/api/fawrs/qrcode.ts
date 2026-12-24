@@ -138,6 +138,8 @@ export type QrcodeLabelFieldType =
   | 'itemCode'
   | 'footer';
 
+export type QrcodeErrorCorrectionLevel = 'L' | 'M' | 'Q' | 'H';
+
 export interface QrcodeLabelElement {
   id: string;
   type: QrcodeLabelFieldType;
@@ -149,6 +151,7 @@ export interface QrcodeLabelElement {
   bold: boolean;
   align: 'left' | 'center' | 'right';
   showLabel: boolean;
+  errorCorrectionLevel?: QrcodeErrorCorrectionLevel;
 }
 
 export interface QrcodeLabelDesign {

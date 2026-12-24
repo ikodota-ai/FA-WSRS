@@ -3,9 +3,7 @@ package org.dromara.fawrs.qrcode.service;
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.google.zxing.BarcodeFormat;
 import com.google.zxing.client.j2se.MatrixToImageWriter;
-import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.exception.ServiceException;
@@ -421,7 +419,7 @@ public class QrcodePrintService {
         QRCodeWriter writer = new QRCodeWriter();
         for (LabelData label : labels) {
             html.append("<div class=\"label\"><img class=\"qr\" alt=\"溯源码\" src=\"data:image/png;base64,")
-                .append(qrBase64(writer, label.code()))
+                .append(qrBase64(writer, label.code(), null))
                 .append("\"><div class=\"info\">");
             for (String field : showFields) {
                 String value = label.fields().get(field);
@@ -468,7 +466,7 @@ public class QrcodePrintService {
                 if ("qrcode".equals(element.getType())) {
                     html.append("<img class=\"element qr\" alt=\"溯源码\" style=\"").append(position)
                         .append("\" src=\"data:image/png;base64,")
-                        .append(qrBase64(writer, label.code())).append("\">");
+                        .append(qrBase64(writer, label.code(), element.getErrorCorrectionLevel())).append("\">");
                     continue;
                 }
                 if (QrcodeLabelDesign.TYPE_ITEM_BARCODE.equals(element.getType())) {
@@ -513,12 +511,12 @@ public class QrcodePrintService {
         return fields.getOrDefault(type, "");
     }
 
-    private String qrBase64(QRCodeWriter writer, QrcodeUniqueCode code) {
+    private String qrBase64(QRCodeWriter writer, QrcodeUniqueCode code, String errorCorrectionLevel) {
         try {
             String content = signService.qrContent(code.getTenantId(), code.getUniqueValue(), code.getActivityId());
-            BitMatrix matrix = writer.encode(content, BarcodeFormat.QR_CODE, QR_PIXEL_SIZE, QR_PIXEL_SIZE);
             ByteArrayOutputStream output = new ByteArrayOutputStream();
-            MatrixToImageWriter.writeToStream(matrix, "PNG", output);
+            MatrixToImageWriter.writeToStream(
+                QrcodeQrEncoder.encode(writer, content, QR_PIXEL_SIZE, errorCorrectionLevel), "PNG", output);
             return Base64.getEncoder().encodeToString(output.toByteArray());
         } catch (Exception exception) {
             throw new ServiceException("生成溯源二维码失败：" + code.getUniqueValue());

@@ -18,6 +18,14 @@ export function saveWeworkConfig(data: any): AxiosPromise {
   });
 }
 
+// 检测已保存的企微 corpid/secret（只验证 access_token，不做付款）
+export function testWeworkConnection(): AxiosPromise {
+  return request({
+    url: '/fawrs/wework-config/test-connection',
+    method: 'post'
+  });
+}
+
 export function uploadWeworkPayCert(file: File, password: string): AxiosPromise {
   const data = new FormData();
   data.append('file', file);

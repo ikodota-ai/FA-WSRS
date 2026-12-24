@@ -103,7 +103,8 @@ public class QrcodeReportService {
      * 已领奖码不回滚（状态机 2 无回滚边）；行保留作历史。
      */
     @Transactional(rollbackFor = Exception.class)
-    public void rollback(String tenantId, List<SaleReturnAssembler.ReturnLine> lines) {
+    public void rollback(String tenantId, String returnOrderNo,
+                         List<SaleReturnAssembler.ReturnLine> lines) {
         for (SaleReturnAssembler.ReturnLine line : lines) {
             List<SaleOrderQrcode> links = orderQrcodeMapper.selectList(new LambdaQueryWrapper<SaleOrderQrcode>()
                 .eq(SaleOrderQrcode::getItemId, line.item().getId())
@@ -125,6 +126,8 @@ public class QrcodeReportService {
                 .isNull(QrcodeUniqueCode::getClaimInflightNo)
                 .orderByAsc(QrcodeUniqueCode::getId)
                 .last("limit " + line.qty()));
+            int processed = 0;
+            LocalDateTime now = LocalDateTime.now();
             for (QrcodeUniqueCode code : reported) {
                 int updated = uniqueCodeMapper.update(null, new LambdaUpdateWrapper<QrcodeUniqueCode>()
                     .eq(QrcodeUniqueCode::getId, code.getId())
@@ -133,12 +136,40 @@ public class QrcodeReportService {
                     .set(QrcodeUniqueCode::getStatus, QrcodeUniqueCode.STATUS_UNREPORTED)
                     .set(QrcodeUniqueCode::getReportOrderNo, null)
                     .set(QrcodeUniqueCode::getReportTime, null)
-                    .set(QrcodeUniqueCode::getUpdateTime, LocalDateTime.now()));
+                    .set(QrcodeUniqueCode::getReturnFlag, "1")
+                    .set(QrcodeUniqueCode::getReturnTime, now)
+                    .set(QrcodeUniqueCode::getReturnOrderNo, returnOrderNo)
+                    .set(QrcodeUniqueCode::getUpdateTime, now));
                 if (updated == 0) {
                     QrcodeUniqueCode current = uniqueCodeMapper.selectById(code.getId());
                     if (current != null && QrcodeUniqueCode.STATUS_REPORTED.equals(current.getStatus())
                         && StringUtils.isNotBlank(current.getClaimInflightNo())) {
                         throw new ServiceException("溯源码奖励正在发放处理中，暂不能退货或作废");
+                    }
+                    throw new ServiceException("溯源码状态已变化，请刷新后重试");
+                }
+                processed++;
+            }
+
+            int remaining = line.qty() - processed;
+            if (remaining > 0) {
+                List<QrcodeUniqueCode> claimed = uniqueCodeMapper.selectList(new LambdaQueryWrapper<QrcodeUniqueCode>()
+                    .in(QrcodeUniqueCode::getId, codeIds)
+                    .eq(QrcodeUniqueCode::getStatus, QrcodeUniqueCode.STATUS_CLAIMED)
+                    .eq(QrcodeUniqueCode::getReturnFlag, "0")
+                    .orderByAsc(QrcodeUniqueCode::getId)
+                    .last("limit " + remaining));
+                for (QrcodeUniqueCode code : claimed) {
+                    int updated = uniqueCodeMapper.update(null, new LambdaUpdateWrapper<QrcodeUniqueCode>()
+                        .eq(QrcodeUniqueCode::getId, code.getId())
+                        .eq(QrcodeUniqueCode::getStatus, QrcodeUniqueCode.STATUS_CLAIMED)
+                        .eq(QrcodeUniqueCode::getReturnFlag, "0")
+                        .set(QrcodeUniqueCode::getReturnFlag, "1")
+                        .set(QrcodeUniqueCode::getReturnTime, now)
+                        .set(QrcodeUniqueCode::getReturnOrderNo, returnOrderNo)
+                        .set(QrcodeUniqueCode::getUpdateTime, now));
+                    if (updated == 0) {
+                        throw new ServiceException("已领奖溯源码状态已变化，请刷新后重试");
                     }
                 }
             }
@@ -166,6 +197,15 @@ public class QrcodeReportService {
             .set(QrcodeUniqueCode::getStatus, QrcodeUniqueCode.STATUS_REPORTED)
             .set(QrcodeUniqueCode::getReportOrderNo, order.getOrderNo())
             .set(QrcodeUniqueCode::getReportTime, now)
+            .set(QrcodeUniqueCode::getReportMerchantId, order.getMerchantId())
+            .set(QrcodeUniqueCode::getReportStoreId, order.getStoreId())
+            .set(QrcodeUniqueCode::getReportOperatorType, user.getIdentity())
+            .set(QrcodeUniqueCode::getReportOperatorId, "staff".equals(user.getIdentity())
+                ? user.getSalespersonId() : user.getUserId())
+            .set(QrcodeUniqueCode::getReportOperatorName, user.getDisplayName())
+            .set(QrcodeUniqueCode::getReturnFlag, "0")
+            .set(QrcodeUniqueCode::getReturnTime, null)
+            .set(QrcodeUniqueCode::getReturnOrderNo, null)
             .set(QrcodeUniqueCode::getUpdateTime, now));
         if (updated == 0) {
             if (QrcodeUniqueCode.STATUS_CLAIMED.equals(code.getStatus())) {

@@ -124,7 +124,7 @@
 
     <el-dialog v-model="templateVisible" title="平台模板库核对" width="560px">
       <el-descriptions :column="1" border size="small">
-        <el-descriptions-item label="代发通道">{{ templateInfo.codemgmtReady ? '真实（templateId 已配）' : 'Mock 降级' }}</el-descriptions-item>
+        <el-descriptions-item label="代发通道">{{ templateInfo.codemgmtReady ? '真实（templateId 已配）' : (openMode === 'wechat' ? '真实通道未就绪（缺 templateId）' : 'Mock 模拟') }}</el-descriptions-item>
         <el-descriptions-item label="配置的模板 ID">{{ templateInfo.configuredTemplateId || '未配置' }}</el-descriptions-item>
       </el-descriptions>
       <template v-if="templateInfo.codemgmtReady">

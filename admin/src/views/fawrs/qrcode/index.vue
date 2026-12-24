@@ -53,7 +53,6 @@
         <el-table-column label="红包规则" min-width="130">
           <template #default="scope">{{ claimEnabled(scope.row) ? rewardText(scope.row.rewardRule) : '纯溯源展示' }}</template>
         </el-table-column>
-        <el-table-column label="限领/人" prop="perUserLimit" width="80" align="center" />
         <el-table-column label="预算占用/上限" min-width="130" align="center">
           <template #default="scope">
             {{ fenToYuan(scope.row.budgetUsedFen) }} / {{ scope.row.budgetLimitFen > 0 ? fenToYuan(scope.row.budgetLimitFen) : '不限' }}
@@ -113,7 +112,7 @@
           type="info"
           :closable="false"
           class="mb-4"
-          title="时间窗、每人限领、预算和适用商家调整仅影响新发起的领取，不会改变已有发放单的金额与商户单号。"
+          title="时间窗、预算和适用商家调整仅影响新发起的领取，不会改变已有发放单的金额与商户单号；每枚溯源码限领一次，同一顾客可领取多枚码。"
         />
         <el-form-item label="活动名称" prop="name">
           <el-input v-model="form.name" placeholder="如：夏季扫码领红包" maxlength="100" />
@@ -142,9 +141,6 @@
               :min-redpack-fen="minRedpackFen"
               style="width: 100%"
             />
-          </el-form-item>
-          <el-form-item label="每人限领(次)">
-            <el-input-number v-model="form.perUserLimit" :min="1" :max="99" />
           </el-form-item>
           <el-form-item label="预算上限(元)">
             <el-input-number v-model="form.budgetYuan" :min="0" :precision="2" :step="100" />
@@ -317,7 +313,6 @@ const form = reactive({
   quantityMode: 'auto' as QrcodePrizeQuantityMode,
   prizes: [] as QrcodePrize[],
   codeTotal: 0,
-  perUserLimit: 1,
   budgetYuan: 0,
   merchantIds: [] as number[],
   traceBrand: true,
@@ -400,7 +395,6 @@ function resetForm() {
   form.quantityMode = 'auto';
   form.prizes = [];
   form.codeTotal = 0;
-  form.perUserLimit = 1;
   form.budgetYuan = 0;
   form.merchantIds = [];
   form.traceBrand = true;
@@ -423,7 +417,6 @@ async function handleUpdate(row: any) {
   form.name = data.name;
   form.claimEnabled = data.claimEnabled !== '0';
   form.timeRange = data.claimStartTime ? [data.claimStartTime, data.claimEndTime] : [];
-  form.perUserLimit = data.perUserLimit;
   form.budgetYuan = (data.budgetLimitFen || 0) / 100;
   form.merchantIds = parseMerchantScope(data.merchantScope);
   form.remark = data.remark || '';
@@ -472,7 +465,7 @@ function buildPayload() {
     claimEndTime: form.claimEnabled ? form.timeRange?.[1] || null : null,
     rewardRule: form.claimEnabled ? JSON.stringify(rewardRule) : null,
     prizes: form.claimEnabled ? form.prizes : undefined,
-    perUserLimit: form.perUserLimit,
+    perUserLimit: 0,
     budgetLimitFen: Math.round(form.budgetYuan * 100),
     merchantScope: form.merchantIds.length ? form.merchantIds.join(',') : null,
     traceConfig: JSON.stringify({ brand: form.traceBrand, merchant: form.traceMerchant, store: form.traceStore, reportTime: form.traceReportTime }),

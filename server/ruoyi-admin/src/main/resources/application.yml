@@ -119,6 +119,7 @@ security:
     - /store-api/auth/brand
     - /fawrs/pay/notify
     - /fawrs/wechatopen/notify
+    - /fawrs/wechatopen/notify/**
     - /fawrs/wechatopen/landing
     - /fawrs/mp/oauth/callback
     - /fawrs/mp/oauth/mock-callback
@@ -126,9 +127,12 @@ security:
     - /fawrs/qrcode/claim
     - /fawrs/qrcode/claim/ticket
     - /fawrs/qrcode/claim/do
+    - /fawrs/qrcode/claim/result
+    - /fawrs/qrcode/prizes
     - /fawrs/qrcode/wework/mock-add
     - /fawrs/qrcode/wework/callback
     - /fawrs/qrcode/wework/oauth
+    - /fawrs/qrcode/wx-transfer/callback/**
 
 # 多租户配置
 tenant:
@@ -165,6 +169,8 @@ fawrs:
     logo:
     service-phone:
   integration:
+    # 微信/企微/代发/资金演示通道总开关；prod 默认 false，测试环境保持 true
+    wechat-mock-allowed: ${FAWRS_INTEGRATION_WECHAT_MOCK_ALLOWED:true}
     ocr:
       provider: mock   # mock / disabled / baidu
       baidu:

@@ -1,16 +1,33 @@
 package org.dromara.fawrs.qrcode.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.dromara.common.core.exception.ServiceException;
+import org.dromara.common.core.utils.StringUtils;
+import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
+import org.dromara.fawrs.qrcode.dto.CustomerPrizeView;
+import org.dromara.fawrs.qrcode.service.QrcodeClaimTicketService;
+import org.dromara.fawrs.qrcode.service.QrcodeCustomerSessionService;
 import org.dromara.fawrs.qrcode.service.LandingModel;
+import org.dromara.fawrs.qrcode.service.QrcodeCustomerPrizeService;
 import org.dromara.fawrs.qrcode.service.QrcodeLandingService;
+import org.dromara.fawrs.qrcode.service.QrcodePrizeListRenderer;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseCookie;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 领奖落地 H5（免登录，PRD §18.7；微信/企业微信内置浏览器打开）：
@@ -24,14 +41,26 @@ import java.util.List;
 public class QrcodeLandingController {
 
     private final QrcodeLandingService landingService;
+    private final QrcodeCustomerSessionService customerSessionService;
+    private final QrcodeCustomerPrizeService customerPrizeService;
+    private final QrcodeClaimTicketService claimTicketService;
+    private final QrcodePrizeListRenderer prizeListRenderer;
 
     /**
      * 落地页：顾客微信内扫活码进入
      */
     @GetMapping(value = "/r", produces = "text/html;charset=UTF-8")
     public String landing(@RequestParam(required = false) String c, @RequestParam(required = false) String s,
-                          HttpServletRequest request) {
-        return page(landingService.landing(c, s, request.getRemoteAddr(), request.getHeader("User-Agent")));
+                          @CookieValue(value = QrcodeCustomerSessionService.SESSION_COOKIE, required = false)
+                          String sessionId,
+                          HttpServletRequest request, HttpServletResponse response) throws java.io.IOException {
+        String oauthUrl = landingService.oauthStartUrl(c, s, sessionId);
+        if (oauthUrl != null) {
+            response.sendRedirect(oauthUrl);
+            return null;
+        }
+        return page(landingService.landing(c, s, sessionId,
+            request.getRemoteAddr(), request.getHeader("User-Agent")));
     }
 
     /**
@@ -56,13 +85,78 @@ public class QrcodeLandingController {
      */
     @GetMapping(value = "/claim", produces = "text/html;charset=UTF-8")
     public String claim(@RequestParam(required = false) String c, @RequestParam(required = false) String s,
-                        @RequestParam(required = false) String uid, HttpServletRequest request) {
-        return page(landingService.claimPage(c, s, uid, request.getRemoteAddr(), request.getHeader("User-Agent")));
+                        @RequestParam(required = false) String uid,
+                        @CookieValue(value = QrcodeCustomerSessionService.SESSION_COOKIE, required = false)
+                        String sessionId,
+                        HttpServletRequest request) {
+        return page(landingService.claimPage(c, s, uid, sessionId,
+            request.getRemoteAddr(), request.getHeader("User-Agent")));
     }
 
     @GetMapping(value = "/claim/ticket", produces = "text/html;charset=UTF-8")
     public String claimTicket(@RequestParam(required = false) String token, HttpServletRequest request) {
         return page(landingService.ticketPage(token, request.getRemoteAddr(), request.getHeader("User-Agent")));
+    }
+
+    @GetMapping(value = "/prizes", produces = "text/html;charset=UTF-8")
+    public String prizes(@RequestParam(required = false) String c,
+                         @RequestParam(required = false) String s,
+                         @RequestParam(required = false) String status,
+                         @CookieValue(value = QrcodeCustomerSessionService.SESSION_COOKIE, required = false)
+                         String sessionId,
+                         HttpServletResponse response) throws IOException {
+        var customer = customerSessionService.currentCustomer(sessionId).orElse(null);
+        if (customer == null) {
+            String oauthUrl = landingService.oauthStartUrl(c, s, sessionId);
+            if (oauthUrl != null) {
+                response.sendRedirect(oauthUrl);
+                return null;
+            }
+            return page(LandingModel.of("warn", "请先扫码识别身份",
+                "请扫描商品溯源码，完成企业微信授权后查看我的奖品", List.of(), LandingModel.Brand.fallback()));
+        }
+        List<CustomerPrizeView> prizes = customerPrizeService.listForCustomer(
+            customer.getTenantId(), customer.getId());
+        if (StringUtils.isNotBlank(status)) {
+            prizes = prizes.stream().filter(prize -> {
+                if ("CLAIMED".equals(status)) {
+                    return "CLAIMED".equals(prize.displayStatus())
+                        || "CLAIMED_RETURNED".equals(prize.displayStatus());
+                }
+                return status.equals(prize.displayStatus());
+            }).toList();
+        }
+        return prizeListRenderer.render(landingService.brandForTenant(customer.getTenantId()), prizes, status);
+    }
+
+    @GetMapping(value = "/claim/result", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<?> claimResult(@RequestParam(required = false) Long codeId,
+                                          @RequestParam(required = false) String token,
+                                          @CookieValue(value = QrcodeCustomerSessionService.SESSION_COOKIE,
+                                              required = false) String sessionId) {
+        try {
+            if (StringUtils.isNotBlank(token)) {
+                var ticket = claimTicketService.parse(token);
+                QrcodeUniqueCode code = claimTicketService.codeByIdGlobal(ticket.codeId());
+                if (code == null) {
+                    throw new ServiceException("溯源码不存在", 404);
+                }
+                return ResponseEntity.ok(customerPrizeService.resultForBind(
+                    code.getTenantId(), ticket.codeId(), ticket.bindId()));
+            }
+            var customer = customerSessionService.currentCustomer(sessionId)
+                .orElseThrow(() -> new ServiceException("会话已失效，请重新扫码", 403));
+            return ResponseEntity.ok(customerPrizeService.resultForCustomer(
+                customer.getTenantId(), customer.getId(), codeId));
+        } catch (ServiceException ex) {
+            int httpStatus = Integer.valueOf(404).equals(ex.getCode()) ? 404 : 403;
+            return ResponseEntity.status(httpStatus).contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("code", httpStatus, "msg", StringUtils.defaultIfBlank(
+                    ex.getMessage(), "无权查看该奖品")));
+        } catch (Exception ex) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("code", 403, "msg", "领取凭证无效或已过期"));
+        }
     }
 
     /**
@@ -71,9 +165,22 @@ public class QrcodeLandingController {
     @GetMapping(value = "/wework/oauth", produces = "text/html;charset=UTF-8")
     public String oauthCallback(@RequestParam(required = false) String code,
                                 @RequestParam(required = false) String state,
-                                HttpServletRequest request) {
-        return page(landingService.oauthCallback(code, state, request.getRemoteAddr(),
-            request.getHeader("User-Agent")));
+                                HttpServletRequest request, HttpServletResponse response) throws java.io.IOException {
+        QrcodeLandingService.OAuthCallbackResult result = landingService.oauthCallback(
+            code, state, request.getRemoteAddr(), request.getHeader("User-Agent"));
+        if (result.errorModel() != null) {
+            return page(result.errorModel());
+        }
+        ResponseCookie cookie = ResponseCookie.from(QrcodeCustomerSessionService.SESSION_COOKIE, result.sessionId())
+            .httpOnly(true)
+            .sameSite("Lax")
+            .secure(request.isSecure())
+            .path("/fawrs/qrcode")
+            .maxAge(QrcodeCustomerSessionService.SESSION_TTL)
+            .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+        response.sendRedirect(result.redirectUrl());
+        return null;
     }
 
     /**
@@ -90,6 +197,10 @@ public class QrcodeLandingController {
             landingService.recordSendFail(c, uid, e.getMessage());
             return page(LandingModel.of("error", "红包发放失败，请稍后再试", null, List.of(),
                 LandingModel.Brand.fallback()));
+        } catch (ServiceException e) {
+            return page(LandingModel.of("warn", "暂时无法领取",
+                StringUtils.defaultIfBlank(e.getMessage(), "请稍后再试或联系购买门店"),
+                List.of(), LandingModel.Brand.fallback()));
         } catch (Exception e) {
             return page(LandingModel.of("error", "系统繁忙，请稍后再试", null, List.of(), LandingModel.Brand.fallback()));
         }
@@ -130,6 +241,26 @@ public class QrcodeLandingController {
             html.append("<div style=\"margin-top:10px;font-size:14px;color:#606266;line-height:1.7\">")
                 .append(escape(model.detail())).append("</div>");
         }
+        if (model.transferPackageInfo() != null && !model.transferPackageInfo().isBlank()) {
+            String statusUrl = model.actionUrl() == null ? "" : model.actionUrl();
+            html.append("<button id=\"transfer-confirm\" type=\"button\" style=\"margin-top:22px;width:100%;height:46px;border:none;border-radius:23px;background:")
+                .append(color).append(";color:#fff;font-size:16px;font-weight:600\">确认收款</button>")
+                .append("<div style=\"margin-top:10px;font-size:12px;color:#909399\">如未自动拉起微信确认页，请点击上方按钮</div>")
+                .append("<script>(function(){")
+                .append("var statusUrl='").append(jsEscape(statusUrl)).append("';")
+                .append("function refreshResult(){setTimeout(function(){")
+                .append("if(statusUrl){window.location.href=statusUrl;}else{window.location.reload();}")
+                .append("},1500);}")
+                .append("function invokeTransfer(){")
+                .append("if(!window.WeixinJSBridge){document.addEventListener('WeixinJSBridgeReady',invokeTransfer,false);return;}")
+                .append("WeixinJSBridge.invoke('requestMerchantTransfer',{")
+                .append("mchId:'").append(jsEscape(model.transferMchId())).append("',")
+                .append("appId:'").append(jsEscape(model.transferAppId())).append("',")
+                .append("package:'").append(jsEscape(model.transferPackageInfo())).append("'")
+                .append("},function(){refreshResult();});}")
+                .append("document.getElementById('transfer-confirm').addEventListener('click',invokeTransfer);")
+                .append("invokeTransfer();})();</script>");
+        }
         if (model.contactQrUrl() != null && !model.contactQrUrl().isBlank()) {
             html.append("<div style=\"margin-top:18px\"><img src=\"").append(escape(model.contactQrUrl()))
                 .append("\" style=\"width:180px;height:180px;border-radius:12px\" alt=\"\"></div>")
@@ -161,6 +292,8 @@ public class QrcodeLandingController {
             }
             html.append("</div>");
         }
+        html.append("<div style=\"text-align:center;margin:0 16px 14px\"><a href=\"/fawrs/qrcode/prizes\" ")
+            .append("style=\"color:").append(color).append(";font-size:13px;text-decoration:none\">我的奖品</a></div>");
         html.append("<div style=\"text-align:center;font-size:12px;color:#a0a4ab;padding-bottom:24px\">一物一码 · 正品保障</div>")
             .append("</body></html>");
         return html.toString();
@@ -172,5 +305,16 @@ public class QrcodeLandingController {
         }
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             .replace("\"", "&quot;").replace("'", "&#39;");
+    }
+
+    private String jsEscape(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text.replace("\\", "\\\\")
+            .replace("'", "\\'")
+            .replace("\r", "")
+            .replace("\n", "\\n")
+            .replace("</", "<\\/");
     }
 }

@@ -6,29 +6,50 @@
  * H5 开发期覆盖：URL query ?tenant=100001（写入 storage 后持久生效，?tenant= 空串清除）
  */
 const ext = {
-  tenantId: '',
-  apiBase: ''
+  tenantId: readExtValue('tenantId'),
+  apiBase: readExtValue('apiBase')
 };
+
+function readExtValue(key: string): string {
+  try {
+    if (typeof uni !== 'undefined' && typeof uni.getExtConfigSync === 'function') {
+      const config = uni.getExtConfigSync();
+      const value = config?.[key];
+      return typeof value === 'string' ? value.trim() : '';
+    }
+  } catch {
+    // 普通小程序或 H5 无 ext 配置时按空值处理
+  }
+  return '';
+}
 
 /** 解析当前生效的租户标识（ext 注入 > URL query > storage） */
 export function resolveExtTenantId(): string {
   // #ifdef H5
-  const query = new URLSearchParams(window.location.search);
-  if (query.has('tenant')) {
-    const value = query.get('tenant') || '';
-    if (value) {
-      uni.setStorageSync('ext_tenant_id', value);
-    } else {
-      uni.removeStorageSync('ext_tenant_id');
+  if (typeof window !== 'undefined') {
+    const query = new URLSearchParams(window.location.search);
+    if (query.has('tenant')) {
+      const value = query.get('tenant') || '';
+      if (value) {
+        uni.setStorageSync('ext_tenant_id', value);
+      } else {
+        uni.removeStorageSync('ext_tenant_id');
+      }
+      return value;
     }
-    return value;
-  }
-  const cached = uni.getStorageSync('ext_tenant_id');
-  if (cached) {
-    return cached;
+    const cached = uni.getStorageSync('ext_tenant_id');
+    if (cached) {
+      return cached;
+    }
   }
   // #endif
   return ext.tenantId;
+}
+
+/** 小程序必须是完整 HTTPS 域名；H5 留空时走同源 /store-api 反代 */
+export function resolveApiBase(): string {
+  const configured = ext.apiBase || (import.meta.env?.VITE_API_BASE as string | undefined) || '';
+  return configured.trim().replace(/\/+$/, '');
 }
 
 export default ext;

@@ -4,13 +4,18 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.redis.utils.RedisUtils;
 import org.dromara.common.tenant.helper.TenantHelper;
+import org.dromara.fawrs.billing.domain.FawrsPlatformConfig;
+import org.dromara.fawrs.billing.mapper.FawrsPlatformConfigMapper;
 import org.dromara.fawrs.qrcode.domain.QrcodeActivity;
 import org.dromara.fawrs.qrcode.domain.QrcodeClaimTicket;
+import org.dromara.fawrs.qrcode.domain.QrcodeClaimLog;
 import org.dromara.fawrs.qrcode.domain.QrcodePaymentOrder;
 import org.dromara.fawrs.qrcode.domain.QrcodePrize;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.domain.QrcodeWeworkBind;
+import org.dromara.fawrs.qrcode.domain.QrcodeTransferAuth;
 import org.dromara.fawrs.qrcode.domain.TenantWeworkConfig;
+import org.dromara.fawrs.qrcode.dto.WeworkConfigBody;
 import org.dromara.fawrs.qrcode.gateway.RedpackCommand;
 import org.dromara.fawrs.qrcode.gateway.RedpackResult;
 import org.dromara.fawrs.qrcode.gateway.RedpackService;
@@ -29,6 +34,7 @@ import org.dromara.fawrs.qrcode.service.QrcodePaymentService;
 import org.dromara.fawrs.qrcode.service.QrcodePrizeService;
 import org.dromara.fawrs.qrcode.service.QrcodeReportService;
 import org.dromara.fawrs.qrcode.service.QrcodeSignService;
+import org.dromara.fawrs.qrcode.service.QrcodeTransferAuthService;
 import org.dromara.fawrs.qrcode.service.TenantWeworkConfigService;
 import org.dromara.fawrs.qrcode.service.WeworkApiClient;
 import org.dromara.fawrs.sales.domain.SaleOrder;
@@ -41,6 +47,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -65,6 +72,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -103,6 +111,8 @@ class QrcodeClaimOrderIntegrationTest {
     @Autowired
     private QrcodePaymentService paymentService;
     @Autowired
+    private QrcodeTransferAuthService transferAuthService;
+    @Autowired
     private QrcodeActivityService activityService;
     @Autowired
     private QrcodeReportService reportService;
@@ -114,6 +124,8 @@ class QrcodeClaimOrderIntegrationTest {
     private SaleOrderMapper saleOrderMapper;
     @Autowired
     private SaleOrderQrcodeMapper saleOrderQrcodeMapper;
+    @Autowired
+    private FawrsPlatformConfigMapper platformConfigMapper;
 
     @MockitoBean
     private RedpackService redpackService;
@@ -228,7 +240,7 @@ class QrcodeClaimOrderIntegrationTest {
     }
 
     @Test
-    void perUserLimitCountsOnlyActiveOrders() {
+    void sameCustomerCanClaimMultipleCodes() {
         seedActivity(0L, 1, null);
         CodeFixture first = seedReportedCode("SYORDER0005", UID);
         CodeFixture second = seedReportedCode("SYORDER0006", UID);
@@ -237,10 +249,45 @@ class QrcodeClaimOrderIntegrationTest {
         when(redpackService.send(any())).thenReturn(success());
 
         assertTrue(paymentService.claimByTicket(firstToken, null, null).title().contains("领取成功"));
-        LandingModel limited = paymentService.claimByTicket(secondToken, null, null);
-        assertTrue(limited.title().contains("次数已达上限"), limited.title());
-        assertTrue(paymentOrders(second.codeId()).isEmpty());
-        assertNull(code(second.codeId()).getClaimInflightNo());
+        LandingModel secondResult = paymentService.claimByTicket(secondToken, null, null);
+        assertTrue(secondResult.title().contains("领取成功"), secondResult.title());
+        assertEquals(1, paymentOrders(first.codeId()).size());
+        assertEquals(1, paymentOrders(second.codeId()).size());
+        assertEquals(QrcodeUniqueCode.STATUS_CLAIMED, code(second.codeId()).getStatus());
+    }
+
+    @Test
+    void platformMinimumConfigControlsActivityValidation() {
+        final String key = "qrcode.claim.min_amount_fen";
+        FawrsPlatformConfig original = TenantHelper.ignore(() -> platformConfigMapper.selectById(key));
+        try {
+            TenantHelper.ignore(() -> {
+                FawrsPlatformConfig config = original == null ? new FawrsPlatformConfig() : original;
+                config.setConfigKey(key);
+                config.setConfigValue("150");
+                config.setUpdateTime(LocalDateTime.now());
+                if (original == null) {
+                    platformConfigMapper.insert(config);
+                } else {
+                    platformConfigMapper.updateById(config);
+                }
+            });
+
+            ServiceException error = assertThrows(ServiceException.class,
+                () -> activityService.validateRewardRule("{\"type\":\"fixed\",\"amountFen\":100}"));
+            assertTrue(error.getMessage().contains("150"), error.getMessage());
+
+            TenantHelper.ignore(() -> platformConfigMapper.deleteById(key));
+            activityService.validateRewardRule("{\"type\":\"fixed\",\"amountFen\":100}");
+        } finally {
+            TenantHelper.ignore(() -> {
+                if (original == null) {
+                    platformConfigMapper.deleteById(key);
+                } else {
+                    platformConfigMapper.updateById(original);
+                }
+            });
+        }
     }
 
     @Test
@@ -294,6 +341,184 @@ class QrcodeClaimOrderIntegrationTest {
     }
 
     @Test
+    void wxTransferConfigRequiresCredentialsAndNeverReturnsSecrets() {
+        WeworkConfigBody incomplete = wxTransferBody("", "", "", "", "", "");
+        ServiceException error = assertThrows(ServiceException.class,
+            () -> weworkConfigService.save(TENANT_A, incomplete));
+        assertTrue(error.getMessage().contains("transferAppid"), error.getMessage());
+        assertTrue(error.getMessage().contains("apiV3Key"), error.getMessage());
+        assertTrue(error.getMessage().contains("merchantPrivateKey"), error.getMessage());
+        assertTrue(error.getMessage().contains("merchantCertSerial"), error.getMessage());
+        assertTrue(error.getMessage().contains("wechatpayPublicKeyId"), error.getMessage());
+        assertTrue(error.getMessage().contains("wechatpayPublicKey"), error.getMessage());
+
+        weworkConfigService.save(TENANT_A, wxTransferBody("wx-transfer-app", "SCENE-001",
+            "0123456789abcdef0123456789abcdef", "private-key-content",
+            "cert-serial-001", "public-key-content"));
+        var view = weworkConfigService.maskedView(TENANT_A);
+        assertEquals(TenantWeworkConfig.PROVIDER_WX_TRANSFER, view.get("provider"));
+        assertEquals(TenantWeworkConfig.TRANSFER_MODE_CONFIRM, view.get("transferMode"));
+        assertEquals(Boolean.TRUE, view.get("hasMerchantPrivateKey"));
+        assertEquals(Boolean.TRUE, view.get("hasWechatpayPublicKey"));
+        assertEquals(Boolean.TRUE, view.get("redpackReady"));
+        assertFalse(view.containsKey("merchantPrivateKey"));
+        assertFalse(view.containsKey("wechatpayPublicKey"));
+        assertFalse(view.containsKey("apiV3Key"));
+    }
+
+    @Test
+    void wxTransferOrderPersistsChannelMerchantAppAndMode() {
+        weworkConfigService.save(TENANT_A, wxTransferBody("wx-transfer-app", "SCENE-001",
+            "0123456789abcdef0123456789abcdef", "private-key-content",
+            "cert-serial-001", "public-key-content"));
+        seedActivity(0L, 1, null);
+        CodeFixture fixture = seedReportedCode("SYORDERWX0001", UID);
+
+        QrcodePaymentOrder order = createOrder(fixture);
+
+        assertEquals(QrcodeClaimLog.CHANNEL_WX_TRANSFER, order.getChannel());
+        assertEquals(TenantWeworkConfig.TRANSFER_MODE_CONFIRM, order.getTransferMode());
+        assertEquals("wx-transfer-app", order.getAppid());
+        assertEquals("1900000000", order.getMchId());
+        assertNotNull(order.getCustomerId());
+    }
+
+    @Test
+    void waitUserConfirmReturnsTransferPackageToTicketPage() {
+        weworkConfigService.save(TENANT_A, wxTransferBody("wx-transfer-app", "SCENE-001",
+            "0123456789abcdef0123456789abcdef", "private-key-content",
+            "cert-serial-001", "public-key-content"));
+        seedActivity(0L, 1, null);
+        CodeFixture fixture = seedReportedCode("SYORDERWX0003", UID);
+        when(weworkApiClient.convertToOpenid(any(), eq(UID))).thenReturn("openid-001");
+        when(redpackService.send(any())).thenReturn(new RedpackResult(RedpackStatus.PENDING,
+            "WX-PENDING-001", null, null, "WAIT_USER_CONFIRM", "package-value", null));
+        String token = ticketService.issue(fixture.bindId(), fixture.codeId()).token();
+
+        LandingModel model = paymentService.claimByTicket(token, null, null);
+
+        assertEquals("请确认收款", model.title());
+        assertEquals("1900000000", model.transferMchId());
+        assertEquals("wx-transfer-app", model.transferAppId());
+        assertEquals("package-value", model.transferPackageInfo());
+        assertEquals("WAIT_USER_CONFIRM", model.channelStatus());
+        assertTrue(model.actionUrl().contains("/claim/ticket?token="));
+        QrcodePaymentOrder order = paymentOrders(fixture.codeId()).get(0);
+        assertEquals(QrcodePaymentOrder.STATUS_PROCESSING, order.getStatus());
+        assertEquals("package-value", order.getPackageInfo());
+    }
+
+    @Test
+    void wxTransferSingleAmountLimitAppliesToActivityAndOrder() {
+        weworkConfigService.save(TENANT_A, wxTransferBody("wx-transfer-app", "SCENE-001",
+            "0123456789abcdef0123456789abcdef", "private-key-content",
+            "cert-serial-001", "public-key-content", 150));
+        seedActivity(0L, 1, null);
+        TenantHelper.dynamic(TENANT_A, () -> {
+            QrcodeActivity activity = activityMapper.selectById(ACTIVITY_ID);
+            activity.setRewardRule("{\"type\":\"fixed\",\"amountFen\":200}");
+            activityMapper.updateById(activity);
+            return null;
+        });
+
+        ServiceException activityError = assertThrows(ServiceException.class,
+            () -> TenantHelper.dynamic(TENANT_A, () -> {
+                activityService.validateRewardRule("{\"type\":\"fixed\",\"amountFen\":200}");
+                return null;
+            }));
+        assertTrue(activityError.getMessage().contains("150"), activityError.getMessage());
+
+        CodeFixture fixture = seedReportedCode("SYORDERWX0002", UID);
+        ServiceException orderError = assertThrows(ServiceException.class,
+            () -> createOrder(fixture));
+        assertTrue(orderError.getMessage().contains("单笔上限"), orderError.getMessage());
+        assertTrue(paymentOrders(fixture.codeId()).isEmpty());
+        assertEquals(0L, activity().getBudgetUsedFen());
+    }
+
+    @Test
+    void transferAuthorizationIsReusedOnlyAfterSuccessfulAuthorization() {
+        weworkConfigService.save(TENANT_A, wxTransferBody("wx-transfer-app", "SCENE-001",
+            "0123456789abcdef0123456789abcdef", "private-key-content",
+            "cert-serial-001", "public-key-content", 20000));
+        seedActivity(0L, 1, null);
+        CodeFixture fixture = seedReportedCode("SYORDERWXAUTH1", UID);
+        QrcodePaymentOrder order = createOrder(fixture);
+
+        QrcodeTransferAuth first = transferAuthService.beginOrReuse(order);
+        assertNotNull(first.getOutAuthorizationNo());
+        transferAuthService.applyAuthorizationResult(first.getOutAuthorizationNo(),
+            new RedpackResult(RedpackStatus.PENDING, null, null, null,
+                "WAIT_USER_CONFIRM", "package", null));
+        assertTrue(transferAuthService.findValid(TENANT_A, order.getMchId(), order.getAppid(),
+            order.getUserHash(), "SCENE-001").isEmpty());
+
+        transferAuthService.applyAuthorizationResult(first.getOutAuthorizationNo(),
+            new RedpackResult(RedpackStatus.FAILED, null, "CANCELLED", "用户取消",
+                "CANCELLED", null, null));
+        assertTrue(transferAuthService.findValid(TENANT_A, order.getMchId(), order.getAppid(),
+            order.getUserHash(), "SCENE-001").isEmpty());
+        QrcodeTransferAuth second = transferAuthService.beginOrReuse(order);
+        assertFalse(first.getId().equals(second.getId()));
+
+        transferAuthService.applyAuthorizationResult(second.getOutAuthorizationNo(),
+            new RedpackResult(RedpackStatus.SUCCESS, "WX001", null, null,
+                "SUCCESS", null, "AUTH-ID-001"));
+        QrcodeTransferAuth reused = transferAuthService.beginOrReuse(order);
+        assertEquals(second.getId(), reused.getId());
+        assertEquals("AUTH-ID-001", reused.getAuthorizationId());
+        assertTrue(transferAuthService.findValid(TENANT_A, order.getMchId(), order.getAppid(),
+            order.getUserHash(), "SCENE-001").isPresent());
+    }
+
+    @Test
+    void autoClaimAttachesAuthorizationAndLaterClaimReusesIt() {
+        weworkConfigService.save(TENANT_A, wxTransferBody("wx-transfer-app", "SCENE-001",
+            "0123456789abcdef0123456789abcdef", "private-key-content",
+            "cert-serial-001", "public-key-content", 20000,
+            TenantWeworkConfig.TRANSFER_MODE_AUTO));
+        seedActivity(0L, 10, null);
+        CodeFixture first = seedReportedCode("SYORDERWXAUTH2", UID);
+        CodeFixture second = seedReportedCode("SYORDERWXAUTH3", UID);
+        when(weworkApiClient.convertToOpenid(any(), eq(UID))).thenReturn("openid-001");
+        when(redpackService.send(any()))
+            .thenReturn(new RedpackResult(RedpackStatus.PENDING, "WX-AUTH-PENDING", null, null,
+                "WAIT_USER_CONFIRM", "package-value", null))
+            .thenReturn(success());
+
+        LandingModel firstModel = paymentService.claimByTicket(
+            ticketService.issue(first.bindId(), first.codeId()).token(), null, null);
+        assertTrue(firstModel.title().contains("请确认收款"), firstModel.title());
+        QrcodePaymentOrder firstOrder = paymentOrders(first.codeId()).get(0);
+
+        ArgumentCaptor<RedpackCommand> captor = ArgumentCaptor.forClass(RedpackCommand.class);
+        verify(redpackService).send(captor.capture());
+        RedpackCommand firstCommand = captor.getValue();
+        assertNotNull(firstCommand.outAuthorizationNo());
+        assertFalse(firstCommand.authorizationConfirmed());
+
+        transferAuthService.applyAuthorizationResult(firstCommand.outAuthorizationNo(),
+            new RedpackResult(RedpackStatus.SUCCESS, "WX-AUTH-SUCCESS", null, null,
+                "SUCCESS", null, "AUTH-ID-002"));
+        orderService.markSuccess(firstOrder.getId(), "WX-AUTH-SUCCESS");
+        QrcodePaymentOrder finishedFirst = paymentOrders(first.codeId()).get(0);
+        assertTrue(transferAuthService.findRelated(finishedFirst).isPresent(),
+            "支付单应能关联授权：" + finishedFirst.getAuthorizationId());
+        assertTrue(transferAuthService.findValid(TENANT_A, firstOrder.getMchId(), firstOrder.getAppid(),
+            firstOrder.getUserHash(), "SCENE-001").isPresent(), "成功授权应可复用");
+
+        LandingModel secondModel = paymentService.claimByTicket(
+            ticketService.issue(second.bindId(), second.codeId()).token(), null, null);
+        assertTrue(secondModel.title().contains("领取成功"), secondModel.title());
+        verify(redpackService, times(2)).send(captor.capture());
+        List<RedpackCommand> commands = captor.getAllValues();
+        RedpackCommand secondCommand = commands.get(commands.size() - 1);
+        assertEquals(firstCommand.outAuthorizationNo(), secondCommand.outAuthorizationNo(),
+            "第二笔应复用同一授权单号；confirmed=" + secondCommand.authorizationConfirmed());
+        assertTrue(secondCommand.authorizationConfirmed(), "第二笔应走已授权转账");
+    }
+
+    @Test
     void inflightClaimBlocksSaleReturnRollback() {
         seedActivity(0L, 1, null);
         CodeFixture fixture = seedReportedCode("SYORDER0011", UID);
@@ -307,7 +532,8 @@ class QrcodeClaimOrderIntegrationTest {
         item.setId(900001L);
 
         ServiceException error = assertThrows(ServiceException.class, () -> reportService.rollback(
-            TENANT_A, List.of(new SaleReturnAssembler.ReturnLine(item, 1))));
+            TENANT_A, "RETURN-INFLIGHT-001",
+            List.of(new SaleReturnAssembler.ReturnLine(item, 1))));
         assertTrue(error.getMessage().contains("发放"), error.getMessage());
         QrcodeUniqueCode after = code(fixture.codeId());
         assertEquals(QrcodeUniqueCode.STATUS_REPORTED, after.getStatus());
@@ -622,6 +848,29 @@ class QrcodeClaimOrderIntegrationTest {
             config.setCreateTime(LocalDateTime.now());
             configMapper.insert(config);
         });
+    }
+
+    private WeworkConfigBody wxTransferBody(String appid, String sceneId, String apiV3Key,
+                                            String privateKey, String certSerial, String publicKey) {
+        return wxTransferBody(appid, sceneId, apiV3Key, privateKey, certSerial, publicKey, 20000);
+    }
+
+    private WeworkConfigBody wxTransferBody(String appid, String sceneId, String apiV3Key,
+                                            String privateKey, String certSerial, String publicKey,
+                                            int singleMaxFen) {
+        return wxTransferBody(appid, sceneId, apiV3Key, privateKey, certSerial, publicKey,
+            singleMaxFen, TenantWeworkConfig.TRANSFER_MODE_CONFIRM);
+    }
+
+    private WeworkConfigBody wxTransferBody(String appid, String sceneId, String apiV3Key,
+                                            String privateKey, String certSerial, String publicKey,
+                                            int singleMaxFen, String transferMode) {
+        return new WeworkConfigBody(TenantWeworkConfig.PROVIDER_WX_TRANSFER, "wx-corp-id",
+            "wx-corp-secret", "1900000000", apiV3Key, "contact-config", "https://example.com/qr.png",
+            "test", "1000001", "callback-token", null, null, "pay-agent", "pay-secret",
+            null, null, transferMode, appid, sceneId, null,
+            privateKey, certSerial, publicKey == null || publicKey.isBlank() ? null : "PUB_KEY_ID",
+            publicKey, singleMaxFen);
     }
 
     private void seedActivity(long budgetLimitFen, int perUserLimit, String merchantScope) {

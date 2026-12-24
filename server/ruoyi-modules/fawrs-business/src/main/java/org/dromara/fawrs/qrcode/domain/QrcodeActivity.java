@@ -40,7 +40,7 @@ public class QrcodeActivity {
     private LocalDateTime claimEndTime;
     /** 红包规则JSON（V32：type=pool、quantityMode=auto/manual；旧 fixed/random 仅作兼容） */
     private String rewardRule;
-    /** 每用户每活动限领次数 */
+    /** 已停用：单码维度领奖，固定为 0 */
     private Integer perUserLimit;
     /** 预算上限（分，0=不限） */
     private Long budgetLimitFen;

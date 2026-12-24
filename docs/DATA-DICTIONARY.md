@@ -644,12 +644,19 @@
 | unique_value | varchar(64) | NO |  |  | 系统溯源码 |
 | activity_id | bigint(20) | NO | MUL |  | 活动 ID |
 | bind_id | bigint(20) | NO |  |  | 企微绑定 ID |
-| user_hash | char(64) | NO | MUL |  | external_userid 稳定哈希，用于限领 |
+| user_hash | char(64) | NO | MUL |  | external_userid 稳定哈希，用于顾客身份和支付查询；不按人限领 |
 | mch_billno | varchar(32) | YES | UNI |  | 原商户单号；发放/查询始终使用此单，不得换单重付 |
 | amount_fen | int(11) | NO |  |  | 发放金额（分） |
 | prize_id | bigint(20) | YES | MUL |  | 奖项 ID 快照（V32） |
 | prize_name | varchar(64) | YES |  |  | 奖项名称快照（V32） |
-| channel | varchar(20) | NO |  | wework_redpack | 通道（wework_redpack/mock） |
+| channel | varchar(20) | NO |  | wework_redpack | 通道（wework_redpack/wx_transfer/mock；V34） |
+| mch_id | varchar(32) | YES |  |  | 支付单固化商户号（V34） |
+| appid | varchar(64) | YES |  |  | 支付单固化收款 openid AppID（V34） |
+| transfer_mode | varchar(20) | YES |  |  | confirm/auto，支付单固化（V34） |
+| channel_status | varchar(40) | YES |  |  | 微信原始转账/授权状态（V34） |
+| package_info | varchar(1024) | YES |  |  | 逐笔确认 package，仅对当前顾客返回；后台只显示是否已生成（V34） |
+| customer_id | bigint(20) | YES | MUL |  | 领取顾客身份 ID（V33/V34） |
+| authorization_id | varchar(128) | YES |  |  | 免确认授权关联标识；首次发送时暂存商户授权单号，成功后可存微信授权 ID（V34） |
 | status | varchar(16) | NO | MUL |  | PROCESSING/UNKNOWN/SUCCESS/FAILED |
 | channel_order_no | varchar(128) | YES |  |  | 企业微信/微信支付通道单号 |
 | fail_code | varchar(64) | YES |  |  | 明确失败码或 UNKNOWN 原因码 |
@@ -697,10 +704,38 @@
 | code_id | bigint(20) | NO | MUL |  | 唯一码id |
 | unique_value | varchar(64) | NO |  |  | 唯一值（冗余便于排查） |
 | external_userid | varchar(64) | NO | MUL |  | 企微外部联系人id |
-| external_userid_hash | char(64) | YES | MUL |  | external_userid 的 SHA-256，用于限领/查询（V29） |
+| external_userid_hash | char(64) | YES | MUL |  | external_userid 的 SHA-256，用于稳定顾客识别/查询（V29；V33 补索引） |
 | openid_enc | varchar(500) | YES |  |  | convert_to_openid 得到的微信 openid，AES 加密（V29） |
 | openid_error | varchar(200) | YES |  |  | openid 转换失败原因（V29） |
 | create_time | datetime | YES |  |  | 创建时间 |
+
+### V33 顾客、上报快照与退货审计增量
+
+V33 适用于已执行到 V32 的存量库；执行前必须运行 `deploy/qrcode-v33-preflight.sql`，已存在的列/索引不得重复执行。
+
+**新表 `qrcode_wework_customer`**：`id`、`tenant_id`、`external_userid`、`external_userid_hash`、`openid_enc`、`openid_error`、`nickname`、`remark`、`contact_userid`、`relation_status`、`first_bind_time`、`last_seen_time`、`create_time`、`update_time`；唯一键 `(tenant_id, external_userid_hash)`，普通索引 `(tenant_id, external_userid)`。完整 external_userid/openid 不得出现在普通列表、导出或顾客 H5。
+
+**`qrcode_wework_bind` 新增**：`customer_id`、`bind_source`、`verified`、`contact_userid`、`last_seen_time`，以及索引 `(tenant_id, code_id, external_userid_hash)`。历史绑定按租户和 hash 归并到顾客。
+
+**`qrcode_scan_log` 新增**：`customer_id`（已识别顾客；匿名扫码为空）。
+
+**`qrcode_claim_log` 新增**：`bind_id`、`customer_id`、`external_userid_hash`，以及 `(tenant_id, external_userid_hash)`、`bind_id` 索引。`external_userid` 列继续只保存脱敏值。
+
+**`qrcode_unique_code` 新增**：`report_merchant_id`、`report_store_id`、`report_operator_type`、`report_operator_id`、`report_operator_name`、`return_flag`、`return_time`、`return_order_no`。状态 `0/1/2` 不变；派生展示状态另见 `WAIT_REPORT/RETURNED/WAIT_CLAIM/CLAIMING/CLAIMED/CLAIMED_RETURNED`，不新增数据库状态枚举。
+
+**菜单与配置**：新增按钮权限 `901303 / fawrs:qrcode:identity`，加入企业套餐并只自动授予租户 `admin` 角色；平台配置新增 `qrcode.claim.min_amount_fen=100` 和 `qrcode.claim.ticket_hours=24`。`qrcode_activity.per_user_limit` 保留历史列但不再参与业务校验，V33 将现有值置为 `0`。
+
+### V34 新版商家转账、授权与回调事件增量
+
+V34 适用于已执行 V33 的库；执行前必须运行 `deploy/qrcode-v34-preflight.sql`，已有列/索引跳过对应 ALTER，不得重复执行。
+
+**`tenant_wework_config` 新增**：`transfer_mode`、`transfer_appid`、`transfer_scene_id`、`transfer_scene_report`、`merchant_private_key_enc`、`merchant_cert_serial`、`wechatpay_public_key_id`、`wechatpay_public_key_enc`、`transfer_single_max_fen`；`provider` 扩展为 `mock/wework/wx_transfer`。私钥、公钥和 APIv3 密钥均 AES 加密保存，Admin 只返回 `hasMerchantPrivateKey/hasWechatpayPublicKey` 等布尔状态。
+
+**`qrcode_payment_order` 新增**：上述支付单固化字段及 `(tenant_id, channel_status, next_query_time)` 索引。`PROCESSING/UNKNOWN` 不释放码锁、奖项和预算；只有明确 `FAILED` 释放，`SUCCESS` 转为已领奖。
+
+**新表 `qrcode_transfer_auth`**：`id`、`tenant_id`、`customer_id`、`external_userid_hash`、`mch_id`、`appid`、`scene_id`、`out_authorization_no`、`authorization_id`、`channel_status`、`request_time`、`success_time`、`expire_time`、`create_time`、`update_time`；`out_authorization_no` 全局唯一，有效授权查询索引为 `(tenant_id, mch_id, appid, external_userid_hash, scene_id, channel_status)`。
+
+**新表 `qrcode_payment_event`**：`id`、`tenant_id`、`event_id`、`event_type`、`mch_bill_no`、`channel_status`、`process_status`、`create_time`、`update_time`；唯一键 `(tenant_id, event_id)`，`process_status=RECEIVED/PROCESSED`。回调原始密文和密钥不写入业务日志。
 
 ### `tenant_wework_config` 租户级微信凭证
 
@@ -708,7 +743,7 @@
 |---|---|---|---|---|---|
 | id | bigint(20) | NO | PRI |  | 主键 |
 | tenant_id | varchar(20) | NO | UNI |  | 租户id（行属主企业） |
-| provider | varchar(10) | NO |  | mock | 发放通道（mock模拟/wework企业微信） |
+| provider | varchar(20) | NO |  | mock | 发放通道（mock/wework/wx_transfer，V34） |
 | corp_id | varchar(64) | YES |  |  | 企业微信 corpid |
 | corp_secret_enc | varchar(500) | YES |  |  | 企微应用 secret（AES 加密存储） |
 | mch_id | varchar(32) | YES |  |  | 企业支付商户号（企微绑定的微信支付商户号） |

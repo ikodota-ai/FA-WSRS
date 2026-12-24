@@ -254,17 +254,18 @@ class WechatOpenReleaseRealIntegrationTest {
     }
 
     private void postAuditEvent(boolean success, String reason) throws Exception {
-        String inner = "<xml><AppId><![CDATA[" + APP_ID + "]]></AppId><CreateTime>1760000100</CreateTime>"
-            + "<InfoType><![CDATA[" + (success ? "weapp_audit_success" : "weapp_audit_fail") + "]]></InfoType>"
-            + "<appid><![CDATA[" + AUTHZ_APPID + "]]></appid>"
-            + (reason == null ? "" : "<reason><![CDATA[" + reason + "]]></reason>") + "</xml>";
+        String inner = "<xml><ToUserName><![CDATA[gh_authorizer]]></ToUserName>"
+            + "<FromUserName><![CDATA[system]]></FromUserName><CreateTime>1760000100</CreateTime>"
+            + "<MsgType><![CDATA[event]]></MsgType>"
+            + "<Event><![CDATA[" + (success ? "weapp_audit_success" : "weapp_audit_fail") + "]]></Event>"
+            + (reason == null ? "" : "<Reason><![CDATA[" + reason + "]]></Reason>") + "</xml>";
         WXBizMsgCrypt crypt = new WXBizMsgCrypt(MSG_TOKEN, AES_KEY, APP_ID);
         String cipher = crypt.encrypt(WXBizMsgCrypt.genRandomStr(), inner);
         String ts = "1760000100";
         String nonce = "auditEvt";
         String signature = WXBizMsgCrypt.signature(MSG_TOKEN, ts, nonce, cipher);
         String outer = "<xml><AppId><![CDATA[" + APP_ID + "]]></AppId><Encrypt><![CDATA[" + cipher + "]]></Encrypt></xml>";
-        mockMvc.perform(post("/fawrs/wechatopen/notify")
+        mockMvc.perform(post("/fawrs/wechatopen/notify/" + AUTHZ_APPID)
                 .queryParam("msg_signature", signature).queryParam("timestamp", ts).queryParam("nonce", nonce)
                 .contentType(MediaType.TEXT_XML).content(outer.getBytes(StandardCharsets.UTF_8)))
             .andExpect(status().isOk()).andExpect(content().string("success"));

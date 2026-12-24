@@ -76,7 +76,7 @@ class IntegrationCheckIntegrationTest {
     }
 
     @Test
-    @DisplayName("租户级企微核查：留空=Mock OK；假 wework 全要素=OK 分级消息（消息链路就绪+红包降级Mock）")
+    @DisplayName("租户级企微核查：留空=Mock OK；真实通道缺出款/接待要素=501 且不降级")
     void tenantWeworkCheck() throws Exception {
         String platformToken = login("000000", "admin", "admin123");
         org.dromara.common.tenant.helper.TenantHelper.ignore(() -> tenantWeworkConfigMapper.delete(
@@ -90,15 +90,15 @@ class IntegrationCheckIntegrationTest {
             assertEquals("mock", mockChannel.get("provider").asText());
             assertTrue(mockChannel.get("message").asText().contains("模拟"), mockChannel.toString());
 
-            // 假 wework 消息五要素+红包四要素齐全 → OK 分级消息
+            // 仅保存基础字段，接待成员与旧版红包出款要素不全 → 501，不能显示 Mock 降级
             tenantWeworkConfigService.save("100001", "wework", "wwcheck", "secret-check", "1600000001",
                 "v3key-check", null, null, null, "1000002", "cb-token-check", "cb-aeskey-check-43bytes-abcdefghijklmnopqrs");
             JsonNode wework = call(platformToken, "/fawrs/platform/integration/check?tenantId=100001");
             JsonNode weworkChannel = findChannel(wework, "tenant-wework[100001]");
-            assertEquals("OK", weworkChannel.get("status").asText(), weworkChannel.toString());
+            assertEquals("501", weworkChannel.get("status").asText(), weworkChannel.toString());
             assertEquals("wework", weworkChannel.get("provider").asText());
-            assertTrue(weworkChannel.get("message").asText().contains("消息链路就绪"), weworkChannel.toString());
-            assertTrue(weworkChannel.get("message").asText().contains("红包通道凭证齐全"), weworkChannel.toString());
+            assertTrue(weworkChannel.get("message").asText().contains("不会自动降级 Mock"), weworkChannel.toString());
+            assertTrue(weworkChannel.get("message").asText().contains("payAgentId"), weworkChannel.toString());
         } finally {
             org.dromara.common.tenant.helper.TenantHelper.ignore(() -> tenantWeworkConfigMapper.delete(
                 new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<org.dromara.fawrs.qrcode.domain.TenantWeworkConfig>()

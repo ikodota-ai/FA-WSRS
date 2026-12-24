@@ -5,7 +5,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-MYSQL_BIN="${MYSQL_BIN:-$(command -v mysqldump >/dev/null 2>&1 && echo mysqldump || echo /usr/local/mysql/bin/mysql)}"
+MYSQL_BIN="${MYSQL_BIN:-$(command -v mysqldump >/dev/null 2>&1 && command -v mysqldump || echo /usr/local/mysql/bin/mysqldump)}"
 MYSQL="${MYSQL:-$(dirname "$MYSQL_BIN")/mysql}"
 MYSQLDUMP="${MYSQLDUMP:-$(dirname "$MYSQL_BIN")/mysqldump}"
 MYSQL_HOST="${MYSQL_HOST:-localhost}"

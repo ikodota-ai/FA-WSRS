@@ -28,6 +28,7 @@ public class QrcodeScanLog {
     private String tenantId;
     /** 匹配的唯一码id（非法码为空） */
     private Long codeId;
+    private Long customerId;
     /** 唯一值（解析成功时） */
     private String uniqueValue;
     /** 扫码原始串 */

@@ -291,6 +291,66 @@ class QrcodeRecordIntegrationTest {
         assertEquals(404, crossTenant.get("code").asInt(), crossTenant.toString());
     }
 
+    @Test
+    void fullIdentityUsesIndependentPermissionAndStoreScopeButListsStayMasked() throws Exception {
+        seedRecordFixture(false);
+        seedAbnormalScanAndClaims();
+        seedPaymentOrders(false);
+        jdbcTemplate.update("insert into qrcode_wework_customer (id, tenant_id, external_userid, "
+            + "external_userid_hash, nickname, remark, contact_userid, relation_status, create_time, update_time) "
+            + "values (930001, '100001', 'wm-test-external-0001', repeat('a', 64), '测试顾客', '测试备注', "
+            + "'wm-staff-001', 'ADDED', now(), now())");
+        jdbcTemplate.update("update qrcode_wework_bind set customer_id = 930001 where id = 910001");
+        Long claimId1 = jdbcTemplate.queryForObject(
+            "select id from qrcode_claim_log where code_id = 910001 and status = '0' limit 1", Long.class);
+        Long claimId2 = jdbcTemplate.queryForObject(
+            "select id from qrcode_claim_log where code_id = 910002 and status = '1' limit 1", Long.class);
+        jdbcTemplate.update("update qrcode_claim_log set bind_id = 910001, customer_id = 930001 where id = ?",
+            claimId1);
+        jdbcTemplate.update("insert into sys_role_menu (role_id, menu_id) "
+            + "select 900001, 901303 from dual where not exists "
+            + "(select 1 from sys_role_menu where role_id = 900001 and menu_id = 901303)");
+
+        String adminToken = login(TENANT_A, "csa");
+        JsonNode claimPage = getJson(adminToken,
+            "/fawrs/qrcode/record/claim/page?pageNum=1&pageSize=50");
+        assertEquals(200, claimPage.get("code").asInt(), claimPage.toString());
+        assertTrue(!claimPage.toString().contains("wm-test-external-0001"), claimPage.toString());
+
+        JsonNode claimIdentity = getJson(adminToken,
+            "/fawrs/qrcode/record/identity?type=claim&recordId=" + claimId1);
+        assertEquals(200, claimIdentity.get("code").asInt(), claimIdentity.toString());
+        assertEquals("wm-test-external-0001", claimIdentity.at("/data/externalUserid").asText(),
+            claimIdentity.toString());
+        assertEquals("测试顾客", claimIdentity.at("/data/nickname").asText(), claimIdentity.toString());
+
+        JsonNode paymentIdentity = getJson(adminToken,
+            "/fawrs/qrcode/record/identity?type=payment&recordId=920001");
+        assertEquals(200, paymentIdentity.get("code").asInt(), paymentIdentity.toString());
+        assertEquals("wm-test-external-0001", paymentIdentity.at("/data/externalUserid").asText(),
+            paymentIdentity.toString());
+
+        JsonNode bindIdentity = getJson(adminToken,
+            "/fawrs/qrcode/record/identity?type=bind&recordId=910001");
+        assertEquals(200, bindIdentity.get("code").asInt(), bindIdentity.toString());
+        assertEquals("wm-staff-001", bindIdentity.at("/data/contactUserid").asText(), bindIdentity.toString());
+
+        seedScopedUser();
+        String scopedToken = login(TENANT_A, "itrecord");
+        JsonNode withoutPermission = getJson(scopedToken,
+            "/fawrs/qrcode/record/identity?type=claim&recordId=" + claimId1);
+        assertEquals(403, withoutPermission.get("code").asInt(), withoutPermission.toString());
+
+        jdbcTemplate.update("insert into sys_role_menu (role_id, menu_id) values (900901, 901303)");
+        String permittedToken = login(TENANT_A, "itrecord");
+        JsonNode otherStore = getJson(permittedToken,
+            "/fawrs/qrcode/record/identity?type=claim&recordId=" + claimId2);
+        assertEquals(403, otherStore.get("code").asInt(), otherStore.toString());
+        JsonNode ownStore = getJson(permittedToken,
+            "/fawrs/qrcode/record/identity?type=claim&recordId=" + claimId1);
+        assertEquals(200, ownStore.get("code").asInt(), ownStore.toString());
+    }
+
     private boolean containsTimelineEvent(JsonNode timeline, String event) {
         for (JsonNode node : timeline) {
             if (event.equals(node.path("event").asText())) {

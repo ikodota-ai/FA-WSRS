@@ -31,7 +31,14 @@ public class QrcodePaymentOrder {
     private Long prizeId;
     private String prizeName;
     private String channel;
+    private String mchId;
+    private String appid;
+    private String transferMode;
     private String status;
+    private String channelStatus;
+    private String packageInfo;
+    private Long customerId;
+    private String authorizationId;
     private String channelOrderNo;
     private String failCode;
     private String failReason;

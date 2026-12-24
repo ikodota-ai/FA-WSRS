@@ -29,6 +29,7 @@ import org.dromara.fawrs.qrcode.domain.QrcodePaymentOrder;
 import org.dromara.fawrs.qrcode.domain.QrcodeScanLog;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.domain.QrcodeWeworkBind;
+import org.dromara.fawrs.qrcode.domain.QrcodeWeworkCustomer;
 import org.dromara.fawrs.qrcode.dto.QrcodeClaimExportRow;
 import org.dromara.fawrs.qrcode.dto.QrcodeClaimLogView;
 import org.dromara.fawrs.qrcode.dto.QrcodeClaimQuery;
@@ -36,6 +37,7 @@ import org.dromara.fawrs.qrcode.dto.QrcodeCodeExportRow;
 import org.dromara.fawrs.qrcode.dto.QrcodeCodeDetailView;
 import org.dromara.fawrs.qrcode.dto.QrcodeCodeQuery;
 import org.dromara.fawrs.qrcode.dto.QrcodeCodeView;
+import org.dromara.fawrs.qrcode.dto.QrcodeCustomerIdentityView;
 import org.dromara.fawrs.qrcode.dto.QrcodePaymentExportRow;
 import org.dromara.fawrs.qrcode.dto.QrcodePaymentQuery;
 import org.dromara.fawrs.qrcode.dto.QrcodePaymentView;
@@ -51,6 +53,7 @@ import org.dromara.fawrs.qrcode.mapper.QrcodePaymentOrderMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeScanLogMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeWeworkBindMapper;
+import org.dromara.fawrs.qrcode.mapper.QrcodeWeworkCustomerMapper;
 import org.dromara.fawrs.sales.domain.SaleOrder;
 import org.dromara.fawrs.sales.domain.SaleOrderQrcode;
 import org.dromara.fawrs.sales.mapper.SaleOrderMapper;
@@ -94,6 +97,7 @@ public class QrcodeRecordService {
     private final QrcodeClaimLogMapper claimLogMapper;
     private final QrcodePaymentOrderMapper paymentOrderMapper;
     private final QrcodeWeworkBindMapper bindMapper;
+    private final QrcodeWeworkCustomerMapper customerMapper;
     private final ProductMapper productMapper;
     private final ProductSkuMapper productSkuMapper;
     private final ProductService productService;
@@ -102,6 +106,7 @@ public class QrcodeRecordService {
     private final MerchantMapper merchantMapper;
     private final StoreMapper storeMapper;
     private final UserScopeService userScopeService;
+    private final QrcodeCodeStatusResolver statusResolver;
 
     public TableDataInfo<QrcodeCodeView> codePage(QrcodeCodeQuery query, PageQuery pageQuery) {
         Page<QrcodeUniqueCode> page = codeMapper.selectPage(pageQuery.build(),
@@ -194,6 +199,11 @@ public class QrcodeRecordService {
         List<QrcodeWeworkBind> bindings = bindMapper.selectList(new LambdaQueryWrapper<QrcodeWeworkBind>()
             .eq(QrcodeWeworkBind::getCodeId, codeId).orderByAsc(QrcodeWeworkBind::getId));
         bindings.forEach(item -> item.setExternalUserid(maskExternal(item.getExternalUserid())));
+        bindings.forEach(item -> {
+            item.setExternalUseridHash(null);
+            item.setOpenidEnc(null);
+            item.setOpenidError(null);
+        });
         List<QrcodeClaimLog> claimLogs = claimLogMapper.selectList(new LambdaQueryWrapper<QrcodeClaimLog>()
             .eq(QrcodeClaimLog::getCodeId, codeId).orderByAsc(QrcodeClaimLog::getId));
         claimLogs.forEach(item -> item.setExternalUserid(maskExternal(item.getExternalUserid())));
@@ -213,6 +223,85 @@ public class QrcodeRecordService {
         detail.setPaymentOrders(enrichPayments(paymentOrders));
         detail.setTimeline(buildTimeline(code, scanLogs, bindings, claimLogs));
         return detail;
+    }
+
+    public QrcodeCustomerIdentityView customerIdentity(String type, Long recordId) {
+        if (recordId == null) {
+            throw new ServiceException("记录ID不能为空", 400);
+        }
+        String normalizedType = StringUtils.lowerCase(StringUtils.trimToEmpty(type));
+        Long codeId;
+        Long customerId = null;
+        Long bindId = null;
+        if ("claim".equals(normalizedType)) {
+            QrcodeClaimLog claim = claimLogMapper.selectById(recordId);
+            requireTenantRecord(claim == null ? null : claim.getTenantId(), "领取记录");
+            codeId = claim.getCodeId();
+            customerId = claim.getCustomerId();
+            bindId = claim.getBindId();
+        } else if ("payment".equals(normalizedType)) {
+            QrcodePaymentOrder payment = paymentOrderMapper.selectById(recordId);
+            requireTenantRecord(payment == null ? null : payment.getTenantId(), "发放单");
+            codeId = payment.getCodeId();
+            bindId = payment.getBindId();
+        } else if ("bind".equals(normalizedType)) {
+            QrcodeWeworkBind bind = bindMapper.selectById(recordId);
+            requireTenantRecord(bind == null ? null : bind.getTenantId(), "企微绑定记录");
+            codeId = bind.getCodeId();
+            customerId = bind.getCustomerId();
+            bindId = bind.getId();
+        } else {
+            throw new ServiceException("身份记录类型不合法", 400);
+        }
+        assertCodeVisible(codeId);
+
+        QrcodeWeworkBind bind = bindId == null ? null : bindMapper.selectById(bindId);
+        if (bind != null && !TenantHelper.getTenantId().equals(bind.getTenantId())) {
+            throw new ServiceException("企微绑定记录不存在", 404);
+        }
+        if (customerId == null && bind != null) {
+            customerId = bind.getCustomerId();
+        }
+        QrcodeWeworkCustomer customer = customerId == null ? null : customerMapper.selectById(customerId);
+        if (customer != null && !TenantHelper.getTenantId().equals(customer.getTenantId())) {
+            customer = null;
+        }
+        if (customer == null && bind != null && StringUtils.isNotBlank(bind.getExternalUseridHash())) {
+            customer = customerMapper.selectOne(new LambdaQueryWrapper<QrcodeWeworkCustomer>()
+                .eq(QrcodeWeworkCustomer::getTenantId, TenantHelper.getTenantId())
+                .eq(QrcodeWeworkCustomer::getExternalUseridHash, bind.getExternalUseridHash())
+                .last("limit 1"));
+        }
+        if (customer != null) {
+            return new QrcodeCustomerIdentityView(customer.getExternalUserid(), customer.getNickname(),
+                customer.getRemark(), StringUtils.defaultIfBlank(customer.getContactUserid(),
+                    bind == null ? null : bind.getContactUserid()), customer.getRelationStatus(),
+                customer.getLastSeenTime(), true, null);
+        }
+        if (bind != null && StringUtils.isNotBlank(bind.getExternalUserid())) {
+            return new QrcodeCustomerIdentityView(bind.getExternalUserid(), null, null,
+                bind.getContactUserid(), "LEGACY_BIND", bind.getLastSeenTime(), true, null);
+        }
+        return new QrcodeCustomerIdentityView(null, null, null, null, null, null, false,
+            "该历史记录未保存完整企微身份，仅可查看脱敏信息");
+    }
+
+    private void requireTenantRecord(String recordTenantId, String label) {
+        if (!TenantHelper.getTenantId().equals(recordTenantId)) {
+            throw new ServiceException(label + "不存在", 404);
+        }
+    }
+
+    private void assertCodeVisible(Long codeId) {
+        QrcodeUniqueCode code = requireCode(codeId);
+        UserScope scope = userScopeService.current();
+        if (!scope.all()) {
+            Long visible = codeMapper.selectCount(buildCodeWrapper(new QrcodeCodeQuery())
+                .eq(QrcodeUniqueCode::getId, code.getId()));
+            if (visible == null || visible == 0) {
+                throw new ServiceException("无权查看该溯源码对应的顾客身份", 403);
+            }
+        }
     }
 
     LambdaQueryWrapper<QrcodeUniqueCode> buildCodeWrapper(QrcodeCodeQuery query) {
@@ -428,6 +517,10 @@ public class QrcodeRecordService {
             .filter(java.util.Objects::nonNull).collect(Collectors.toSet());
         Set<Long> storeIds = orders.values().stream().map(SaleOrder::getStoreId)
             .filter(java.util.Objects::nonNull).collect(Collectors.toSet());
+        merchantIds.addAll(codes.stream().map(QrcodeUniqueCode::getReportMerchantId)
+            .filter(java.util.Objects::nonNull).toList());
+        storeIds.addAll(codes.stream().map(QrcodeUniqueCode::getReportStoreId)
+            .filter(java.util.Objects::nonNull).toList());
         Map<Long, Merchant> merchants = merchantIds.isEmpty() ? Map.of()
             : merchantMapper.selectBatchIds(merchantIds).stream()
             .collect(Collectors.toMap(Merchant::getId, Function.identity()));
@@ -435,6 +528,15 @@ public class QrcodeRecordService {
             : storeMapper.selectBatchIds(storeIds).stream()
             .collect(Collectors.toMap(Store::getId, Function.identity()));
         Map<Long, String> claimOrderNos = latestClaimOrderNos(codes);
+        Set<Long> codeIds = codes.stream().map(QrcodeUniqueCode::getId).collect(Collectors.toSet());
+        Map<Long, QrcodePaymentOrder> activeOrders = paymentOrderMapper.selectList(
+                new LambdaQueryWrapper<QrcodePaymentOrder>()
+                    .in(QrcodePaymentOrder::getCodeId, codeIds)
+                    .in(QrcodePaymentOrder::getStatus, QrcodePaymentOrder.STATUS_PROCESSING,
+                        QrcodePaymentOrder.STATUS_UNKNOWN)
+                    .orderByDesc(QrcodePaymentOrder::getId)).stream()
+            .collect(Collectors.toMap(QrcodePaymentOrder::getCodeId, Function.identity(),
+                (first, second) -> first));
 
         List<QrcodeCodeView> rows = new ArrayList<>();
         for (QrcodeUniqueCode code : codes) {
@@ -443,8 +545,14 @@ public class QrcodeRecordService {
             ProductSku sku = code.getSkuId() == null ? null : skus.get(code.getSkuId());
             Product product = code.getProductId() == null ? null : products.get(code.getProductId());
             SaleOrder order = orders.get(code.getId());
-            Merchant merchant = order == null ? null : merchants.get(order.getMerchantId());
-            Store store = order == null ? null : stores.get(order.getStoreId());
+            Long merchantId = code.getReportMerchantId() != null ? code.getReportMerchantId()
+                : order == null ? null : order.getMerchantId();
+            Long storeId = code.getReportStoreId() != null ? code.getReportStoreId()
+                : order == null ? null : order.getStoreId();
+            Merchant merchant = merchantId == null ? null : merchants.get(merchantId);
+            Store store = storeId == null ? null : stores.get(storeId);
+            QrcodeCodeStatusResolver.ClaimStatusView statusView = statusResolver.resolve(
+                code, activeOrders.get(code.getId()));
 
             QrcodeCodeView view = new QrcodeCodeView();
             view.setId(code.getId());
@@ -466,15 +574,24 @@ public class QrcodeRecordService {
             QrcodeBatch batch = batches.get(code.getBatchId());
             view.setBatchName(batch == null ? null : batch.getBatchName());
             view.setStatus(code.getStatus());
-            if (order != null) {
-                view.setMerchantId(order.getMerchantId());
-                view.setStoreId(order.getStoreId());
+            view.setDisplayStatus(statusView.status().name());
+            view.setDisplayStatusText(statusView.reason());
+            view.setMerchantId(merchantId);
+            view.setStoreId(storeId);
+            if (QrcodeUniqueCode.STATUS_UNREPORTED.equals(code.getStatus())) {
+                view.setReportOrderNo(code.getReportOrderNo());
+                view.setReportTime(code.getReportTime());
+            } else if (order != null) {
                 view.setReportOrderNo(order.getOrderNo());
                 view.setReportTime(code.getReportTime() == null ? order.getCreateTime() : code.getReportTime());
             } else {
                 view.setReportOrderNo(code.getReportOrderNo());
                 view.setReportTime(code.getReportTime());
             }
+            view.setReportOperatorName(code.getReportOperatorName());
+            view.setReturnFlag(code.getReturnFlag());
+            view.setReturnTime(code.getReturnTime());
+            view.setReturnOrderNo(code.getReturnOrderNo());
             view.setMerchantName(merchant == null ? null : merchant.getName());
             view.setStoreName(store == null ? null : store.getName());
             view.setClaimAmount(code.getClaimAmount());
@@ -621,6 +738,11 @@ public class QrcodeRecordService {
             view.setPrizeId(payment.getPrizeId());
             view.setPrizeName(payment.getPrizeName());
             view.setChannel(payment.getChannel());
+            view.setMchId(payment.getMchId());
+            view.setAppid(payment.getAppid());
+            view.setTransferMode(payment.getTransferMode());
+            view.setChannelStatus(payment.getChannelStatus());
+            view.setPackageInfoPresent(StringUtils.isNotBlank(payment.getPackageInfo()));
             view.setStatus(payment.getStatus());
             view.setStatusText(paymentStatusText(payment.getStatus()));
             view.setChannelOrderNo(payment.getChannelOrderNo());
@@ -837,10 +959,15 @@ public class QrcodeRecordService {
         row.setSku(String.join(" / ", skuParts));
         row.setBatchName(view.getBatchName());
         row.setStatus(codeStatusText(view.getStatus()));
+        row.setDisplayStatus(view.getDisplayStatusText());
         row.setMerchantName(view.getMerchantName());
         row.setStoreName(view.getStoreName());
         row.setReportOrderNo(view.getReportOrderNo());
         row.setReportTime(formatTime(view.getReportTime()));
+        row.setReportOperatorName(view.getReportOperatorName());
+        row.setReturnFlag("1".equals(view.getReturnFlag()) ? "是" : "否");
+        row.setReturnTime(formatTime(view.getReturnTime()));
+        row.setReturnOrderNo(view.getReturnOrderNo());
         row.setClaimAmount(formatFen(view.getClaimAmount()));
         row.setClaimTime(formatTime(view.getClaimTime()));
         row.setChannelOrderNo(view.getChannelOrderNo());

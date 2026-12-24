@@ -46,6 +46,11 @@ public class QrcodeUniqueCode {
     private String status;
     /** 上报销售单号 */
     private String reportOrderNo;
+    private Long reportMerchantId;
+    private Long reportStoreId;
+    private String reportOperatorType;
+    private Long reportOperatorId;
+    private String reportOperatorName;
     /** 上报时间 */
     private LocalDateTime reportTime;
     /** 领奖人标识（脱敏） */
@@ -56,6 +61,9 @@ public class QrcodeUniqueCode {
     private LocalDateTime claimTime;
     private String claimInflightNo;
     private Long claimBindId;
+    private String returnFlag;
+    private LocalDateTime returnTime;
+    private String returnOrderNo;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 }

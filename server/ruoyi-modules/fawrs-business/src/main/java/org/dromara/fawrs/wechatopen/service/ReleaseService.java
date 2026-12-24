@@ -20,7 +20,7 @@ import java.util.UUID;
 
 /**
  * 小程序代发布流水线：品牌配置 → ext.json 渲染 → 模板上传代码 → 提交审核 → 发布
- * codemgmtReady（provider=wechat 且 templateId 已配）→ 真实代码管理 API；否则 Mock 状态机降级
+ * codemgmtReady（provider=wechat 且 templateId 已配）→ 真实代码管理 API；仅显式启用的 Mock 通道使用模拟状态机
  */
 @Slf4j
 @Service
@@ -62,6 +62,7 @@ public class ReleaseService {
      * ext.json 渲染（品牌 + 授权方 appid → 代发配置；纯函数可单测）
      */
     public String renderExtJson(String tenantId) {
+        requireReleaseApiBaseForRealProvider();
         WechatOpenAuthorizer authorizer = wechatOpenService.requireAuthorized(tenantId);
         TenantBrand brand = brandService.get(tenantId);
         if (brand == null || StringUtils.isBlank(brand.getBrandName())) {
@@ -85,6 +86,7 @@ public class ReleaseService {
      * 提交草稿（模板库模板 + ext.json → 草稿箱；生成新版本号）
      */
     public WechatOpenRelease commitDraft(String tenantId) {
+        requirePipelineReady();
         String extJson = renderExtJson(tenantId);
         return TenantHelper.ignore(() -> {
             WechatOpenRelease latest = latestRelease(tenantId);
@@ -115,6 +117,7 @@ public class ReleaseService {
      * 提交审核（draft/rejected → auditing）
      */
     public WechatOpenRelease submitAudit(String tenantId) {
+        requirePipelineReady();
         return TenantHelper.ignore(() -> {
             WechatOpenRelease latest = requireLatest(tenantId);
             if (!WechatOpenRelease.STATUS_DRAFT.equals(latest.getStatus())
@@ -139,13 +142,25 @@ public class ReleaseService {
      * 发布（auditing → released；真实流程由微信审核通过回调驱动，Mock 直接放行）
      */
     public WechatOpenRelease publish(String tenantId) {
+        requirePipelineReady();
         return TenantHelper.ignore(() -> {
             WechatOpenRelease latest = requireLatest(tenantId);
             if (!WechatOpenRelease.STATUS_AUDITING.equals(latest.getStatus())) {
                 throw new ServiceException("仅审核中状态可发布（当前：" + latest.getStatus() + "）");
             }
             if (codemgmtReady()) {
-                apiClient.release(wechatOpenService.authorizerAccessToken(tenantId));
+                String token = wechatOpenService.authorizerAccessToken(tenantId);
+                if (StringUtils.isBlank(latest.getAuditId())) {
+                    throw new ServiceException("当前版本缺少微信审核单 ID，不能发布");
+                }
+                cn.hutool.json.JSONObject audit = apiClient.getAuditStatus(token, Long.valueOf(latest.getAuditId()));
+                Integer auditStatus = audit.getInt("status");
+                if (auditStatus == null || auditStatus != 0) {
+                    String reason = audit.getStr("reason");
+                    throw new ServiceException("微信审核尚未通过（status=" + auditStatus + "），不能发布"
+                        + (StringUtils.isBlank(reason) ? "" : "：" + reason));
+                }
+                apiClient.release(token);
             }
             latest.setStatus(WechatOpenRelease.STATUS_RELEASED);
             latest.setReleaseTime(LocalDateTime.now());
@@ -160,6 +175,10 @@ public class ReleaseService {
      * 审核驳回注入（联调/测试；auditing → rejected）
      */
     public WechatOpenRelease reject(String tenantId, String reason) {
+        if ("wechat".equals(wechatOpenService.provider())) {
+            throw new ServiceException("真实微信通道不支持人工注入审核驳回，请以微信审核结果为准", 501);
+        }
+        requirePipelineReady();
         return TenantHelper.ignore(() -> {
             WechatOpenRelease latest = requireLatest(tenantId);
             if (!WechatOpenRelease.STATUS_AUDITING.equals(latest.getStatus())) {
@@ -178,6 +197,7 @@ public class ReleaseService {
      * 撤销审核（auditing → draft；真实通道调 undocodeaudit，微信限制每月 1 次/每天 1 次）
      */
     public WechatOpenRelease undoAudit(String tenantId) {
+        requirePipelineReady();
         return TenantHelper.ignore(() -> {
             WechatOpenRelease latest = requireLatest(tenantId);
             if (!WechatOpenRelease.STATUS_AUDITING.equals(latest.getStatus())) {
@@ -300,6 +320,34 @@ public class ReleaseService {
             throw new ServiceException("尚未提交草稿，请先提交草稿");
         }
         return latest;
+    }
+
+    private void requirePipelineReady() {
+        String provider = wechatOpenService.provider();
+        if ("wechat".equals(provider)) {
+            if (StringUtils.isBlank(properties.getMp().getWechat().getTemplateId())) {
+                throw new ServiceException("第三方平台代发 templateId 未配置，请先在平台模板库添加模板并配置 FAWRS_INTEGRATION_MP_WECHAT_TEMPLATE_ID", 501);
+            }
+            requireReleaseApiBaseForRealProvider();
+            return;
+        }
+        if ("mock".equals(provider)) {
+            if (!properties.isWechatMockAllowed()) {
+                throw new ServiceException("微信小程序代发演示通道已禁用，请配置真实第三方平台凭证", 501);
+            }
+            return;
+        }
+        throw new ServiceException("微信第三方平台通道已关闭（provider=" + provider + "）", 501);
+    }
+
+    private void requireReleaseApiBaseForRealProvider() {
+        if (!"wechat".equals(wechatOpenService.provider())) {
+            return;
+        }
+        String base = properties.getMp().getWechat().getReleaseApiBase();
+        if (StringUtils.isBlank(base) || DEFAULT_API_BASE.equals(base)) {
+            throw new ServiceException("代发 releaseApiBase 未配置为真实 HTTPS 域名，请设置 FAWRS_INTEGRATION_MP_WECHAT_RELEASE_API_BASE", 501);
+        }
     }
 
     /**

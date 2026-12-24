@@ -6,6 +6,7 @@ import org.dromara.common.core.domain.R;
 import org.dromara.common.satoken.utils.LoginHelper;
 import org.dromara.fawrs.qrcode.dto.WeworkConfigBody;
 import org.dromara.fawrs.qrcode.service.TenantWeworkConfigService;
+import org.dromara.fawrs.qrcode.service.WeworkConnectionService;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,6 +30,7 @@ import java.util.Map;
 public class WeworkConfigController {
 
     private final TenantWeworkConfigService configService;
+    private final WeworkConnectionService connectionService;
 
     /**
      * 凭证详情（脱敏：密钥只回 hasXxx 布尔）
@@ -45,6 +47,14 @@ public class WeworkConfigController {
     public R<Void> save(@RequestBody WeworkConfigBody body) {
         configService.save(LoginHelper.getTenantId(), body);
         return R.ok();
+    }
+
+    /**
+     * 检测已保存的 corpid/secret 是否可换取 access_token；不返回令牌，不做真实付款。
+     */
+    @PostMapping("/test-connection")
+    public R<Map<String, Object>> testConnection() {
+        return R.ok(connectionService.testConnection(LoginHelper.getTenantId()));
     }
 
     @PostMapping(value = "/pay-cert", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

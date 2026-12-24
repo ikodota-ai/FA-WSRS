@@ -1,11 +1,14 @@
 -- FA-WSRS 活码扫码上报集成测试清理
 delete from qrcode_claim_log;
 delete from qrcode_payment_order;
+delete from qrcode_payment_event;
+delete from qrcode_transfer_auth;
 delete from qrcode_prize;
 delete from qrcode_add_intent;
 delete from qrcode_print_template;
 delete from tenant_wework_config;
 delete from qrcode_wework_bind;
+delete from qrcode_wework_customer;
 delete from qrcode_scan_log;
 delete from sale_order_qrcode;
 delete from qrcode_unique_code;

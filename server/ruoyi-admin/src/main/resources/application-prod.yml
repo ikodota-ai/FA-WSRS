@@ -270,3 +270,9 @@ justauth:
       client-id: 10**********6
       client-secret: 1f7d08**********5b7**********29e
       redirect-uri: ${justauth.address}/social-callback?source=gitea
+
+--- # FA-WSRS 微信与资金链路生产安全基线
+fawrs:
+  integration:
+    # 生产禁止模拟加微、模拟付款、模拟第三方发布和未验签 Mock 支付回调；仅应急联调可临时置 true
+    wechat-mock-allowed: ${FAWRS_INTEGRATION_WECHAT_MOCK_ALLOWED:false}

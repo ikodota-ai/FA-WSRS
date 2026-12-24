@@ -13,6 +13,9 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "fawrs.integration")
 public class IntegrationProperties {
 
+    /** 是否允许微信/企微/代发/资金链路使用演示通道；生产环境必须关闭 */
+    private boolean wechatMockAllowed = true;
+
     private Ocr ocr = new Ocr();
     private Sms sms = new Sms();
     private Pay pay = new Pay();

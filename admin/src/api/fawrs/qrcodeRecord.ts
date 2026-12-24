@@ -50,12 +50,18 @@ export interface QrcodeCodeRecord {
   batchId?: number;
   batchName?: string;
   status: string;
+  displayStatus?: string;
+  displayStatusText?: string;
   merchantId?: number;
   merchantName?: string;
   storeId?: number;
   storeName?: string;
   reportOrderNo?: string;
   reportTime?: string;
+  reportOperatorName?: string;
+  returnFlag?: string;
+  returnTime?: string;
+  returnOrderNo?: string;
   claimAmount?: number;
   claimTime?: string;
   channelOrderNo?: string;
@@ -116,6 +122,11 @@ export interface QrcodePaymentRecord {
   prizeId?: number;
   prizeName?: string;
   channel: string;
+  mchId?: string;
+  appid?: string;
+  transferMode?: string;
+  channelStatus?: string;
+  packageInfoPresent?: boolean;
   status: 'PROCESSING' | 'UNKNOWN' | 'SUCCESS' | 'FAILED' | string;
   statusText?: string;
   channelOrderNo?: string;
@@ -146,6 +157,19 @@ export interface QrcodeCodeDetail {
   paymentOrders: QrcodePaymentRecord[];
 }
 
+export type QrcodeIdentityType = 'claim' | 'payment' | 'bind';
+
+export interface QrcodeCustomerIdentity {
+  externalUserid?: string;
+  nickname?: string;
+  remark?: string;
+  contactUserid?: string;
+  relationStatus?: string;
+  lastSeenTime?: string;
+  identitySaved: boolean;
+  message?: string;
+}
+
 export function pageCodeRecords(query: QrcodeCodeRecordQuery & PageQuery) {
   return request({ url: '/fawrs/qrcode/record/code/page', method: 'get', params: query });
 }
@@ -168,6 +192,10 @@ export function syncPaymentRecord(id: number): AxiosPromise<QrcodePaymentRecord>
 
 export function getCodeRecord(id: number): AxiosPromise<QrcodeCodeDetail> {
   return request({ url: `/fawrs/qrcode/record/code/${id}`, method: 'get' });
+}
+
+export function getCustomerIdentity(type: QrcodeIdentityType, recordId: number): AxiosPromise<QrcodeCustomerIdentity> {
+  return request({ url: '/fawrs/qrcode/record/identity', method: 'get', params: { type, recordId } });
 }
 
 export function codeRecordExportUrl(query: QrcodeCodeRecordQuery): string {

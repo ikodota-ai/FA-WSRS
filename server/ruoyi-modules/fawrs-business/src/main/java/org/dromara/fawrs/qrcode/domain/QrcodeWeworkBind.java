@@ -17,6 +17,7 @@ public class QrcodeWeworkBind {
     @TableId(type = IdType.AUTO)
     private Long id;
     private Long intentId;
+    private Long customerId;
     private String tenantId;
     private Long codeId;
     /** 唯一值（冗余便于排查） */
@@ -24,7 +25,11 @@ public class QrcodeWeworkBind {
     /** 企微外部联系人id */
     private String externalUserid;
     private String externalUseridHash;
+    private String bindSource;
+    private String verified;
+    private String contactUserid;
     private String openidEnc;
     private String openidError;
     private LocalDateTime createTime;
+    private LocalDateTime lastSeenTime;
 }
