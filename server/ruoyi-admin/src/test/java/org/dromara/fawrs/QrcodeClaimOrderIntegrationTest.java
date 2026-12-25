@@ -422,16 +422,14 @@ class QrcodeClaimOrderIntegrationTest {
     }
 
     @Test
-    void wxTransferConfigRequiresCredentialsAndNeverReturnsSecrets() {
+    void wxTransferDraftCanBeSavedAndCompleteConfigNeverReturnsSecrets() {
         WeworkConfigBody incomplete = wxTransferBody("", "", "", "", "", "");
-        ServiceException error = assertThrows(ServiceException.class,
-            () -> weworkConfigService.save(TENANT_A, incomplete));
-        assertTrue(error.getMessage().contains("transferAppid"), error.getMessage());
-        assertTrue(error.getMessage().contains("apiV3Key"), error.getMessage());
-        assertTrue(error.getMessage().contains("merchantPrivateKey"), error.getMessage());
-        assertTrue(error.getMessage().contains("merchantCertSerial"), error.getMessage());
-        assertTrue(error.getMessage().contains("wechatpayPublicKeyId"), error.getMessage());
-        assertTrue(error.getMessage().contains("wechatpayPublicKey"), error.getMessage());
+        weworkConfigService.save(TENANT_A, incomplete);
+        var draft = weworkConfigService.maskedView(TENANT_A);
+        assertEquals(Boolean.FALSE, draft.get("redpackReady"));
+        assertTrue(String.valueOf(draft.get("missingRedpackFields")).contains("transferAppid"));
+        assertTrue(String.valueOf(draft.get("missingRedpackFields")).contains("apiV3Key"));
+        assertTrue(String.valueOf(draft.get("missingRedpackFields")).contains("merchantPrivateKey"));
 
         weworkConfigService.save(TENANT_A, wxTransferBody("wx-transfer-app", "SCENE-001",
             "0123456789abcdef0123456789abcdef", "private-key-content",
@@ -647,6 +645,8 @@ class QrcodeClaimOrderIntegrationTest {
             TenantWeworkConfig config = new TenantWeworkConfig();
             config.setTenantId(TENANT_A);
             config.setProvider(TenantWeworkConfig.PROVIDER_WEWORK);
+            config.setCorpId("ww-test-corp");
+            config.setCorpSecretEnc("test-corp-secret");
             config.setCreateTime(LocalDateTime.now());
             configMapper.insert(config);
         });
@@ -926,6 +926,8 @@ class QrcodeClaimOrderIntegrationTest {
             TenantWeworkConfig config = new TenantWeworkConfig();
             config.setTenantId(TENANT_A);
             config.setProvider(TenantWeworkConfig.PROVIDER_WEWORK);
+            config.setCorpId("ww-test-corp");
+            config.setCorpSecretEnc("test-corp-secret");
             config.setCreateTime(LocalDateTime.now());
             configMapper.insert(config);
         });

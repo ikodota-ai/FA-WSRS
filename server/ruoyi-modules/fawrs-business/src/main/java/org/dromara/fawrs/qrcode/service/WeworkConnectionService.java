@@ -22,7 +22,7 @@ public class WeworkConnectionService {
     public Map<String, Object> testConnection(String tenantId) {
         TenantWeworkConfig config = configService.getByTenant(tenantId);
         if (config == null || !configService.supportsWeworkIdentity(config)) {
-            throw new ServiceException("请先保存真实企业微信通道（wework 或 wx_transfer）", 501);
+            throw new ServiceException("请先在“企业微信基础应用”中保存 corpid 与应用 secret", 501);
         }
         if (StringUtils.isBlank(config.getCorpId()) || StringUtils.isBlank(config.getCorpSecretEnc())) {
             throw new ServiceException("企业微信 corpid 或应用 secret 未配置", 501);

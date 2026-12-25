@@ -101,15 +101,19 @@ public class TenantWeworkConfigService {
     }
 
     /**
-     * 保存（upsert）：corpSecret/apiV3Key 传空表示保持不变；provider=wework 校验必填（已有密钥视同已填）
+     * 兼容旧版整表保存；密钥传空表示保持不变。
      */
     public void save(String tenantId, WeworkConfigBody body) {
-        String provider = body.provider();
-        if (!TenantWeworkConfig.PROVIDER_MOCK.equals(provider)
-            && !TenantWeworkConfig.PROVIDER_WEWORK.equals(provider)
-            && !TenantWeworkConfig.PROVIDER_WX_TRANSFER.equals(provider)) {
-            throw new ServiceException("不支持的发放通道：" + provider
-                + "（可选 mock/wework/wx_transfer）");
+        save(tenantId, body, null);
+    }
+
+    public void save(String tenantId, WeworkConfigBody body, String section) {
+        boolean all = StringUtils.isBlank(section) || "all".equals(section);
+        boolean basic = all || "basic".equals(section);
+        boolean contact = all || "contact".equals(section);
+        boolean payout = all || "payout".equals(section);
+        if (!basic && !contact && !payout) {
+            throw new ServiceException("不支持的凭证保存分区：" + section);
         }
         TenantWeworkConfig config = getByTenant(tenantId);
         boolean insert = config == null;
@@ -117,115 +121,133 @@ public class TenantWeworkConfigService {
             config = new TenantWeworkConfig();
             config.setTenantId(tenantId);
             config.setCreateTime(LocalDateTime.now());
+            config.setProvider(TenantWeworkConfig.PROVIDER_MOCK);
         }
-        String requestedMchId = body.mchId() == null ? config.getMchId() : StringUtils.trimToNull(body.mchId());
-        String requestedMode = body.transferMode() == null
-            ? config.getTransferMode() : StringUtils.trimToNull(body.transferMode());
-        boolean routeChanged = !insert && (!Objects.equals(config.getProvider(), provider)
-            || !Objects.equals(config.getMchId(), requestedMchId)
-            || !Objects.equals(config.getTransferMode(), requestedMode));
-        if (routeChanged && hasNonTerminalPaymentOrders(tenantId)) {
-            throw new ServiceException("存在处理中或结果未知的支付单，暂不能切换收款模式、商户号或转账模式；请先同步并终态化原支付单");
-        }
-        if (TenantWeworkConfig.PROVIDER_WEWORK.equals(provider)
-            || TenantWeworkConfig.PROVIDER_WX_TRANSFER.equals(provider)) {
-            boolean secretOk = StringUtils.isNotBlank(body.corpSecret()) || StringUtils.isNotBlank(config.getCorpSecretEnc());
-            if (StringUtils.isBlank(body.corpId()) || !secretOk || StringUtils.isBlank(body.mchId())) {
-                throw new ServiceException("企业微信身份链路必须填写 corpid、应用 secret 与商户号");
-            }
-        }
-        if (TenantWeworkConfig.PROVIDER_WX_TRANSFER.equals(provider)) {
-            if (!TenantWeworkConfig.TRANSFER_MODE_CONFIRM.equals(requestedMode)
-                && !TenantWeworkConfig.TRANSFER_MODE_AUTO.equals(requestedMode)) {
-                throw new ServiceException("新版商家转账模式只支持 confirm/auto");
-            }
-            if (StringUtils.isNotBlank(body.transferSceneReport())) {
-                try {
-                    JSONUtil.parse(body.transferSceneReport());
-                } catch (Exception e) {
-                    throw new ServiceException("转账场景报备信息必须是合法 JSON");
-                }
-            }
-            int requestedMax = body.transferSingleMaxFen() == null
-                ? (config.getTransferSingleMaxFen() == null
-                    ? DEFAULT_TRANSFER_SINGLE_MAX_FEN : config.getTransferSingleMaxFen())
-                : body.transferSingleMaxFen();
-            validateSingleMax(requestedMax);
-            config.setTransferSingleMaxFen(requestedMax);
-        } else if (body.transferSingleMaxFen() != null) {
-            validateSingleMax(body.transferSingleMaxFen());
-            config.setTransferSingleMaxFen(body.transferSingleMaxFen());
-        } else if (config.getTransferSingleMaxFen() == null) {
+        if (config.getTransferSingleMaxFen() == null) {
             config.setTransferSingleMaxFen(DEFAULT_TRANSFER_SINGLE_MAX_FEN);
         }
-        if (body.transferMode() != null) {
-            config.setTransferMode(StringUtils.trimToNull(body.transferMode()));
+        if (payout) {
+            String provider = body.provider() == null ? config.getProvider() : body.provider();
+            if (!TenantWeworkConfig.PROVIDER_MOCK.equals(provider)
+                && !TenantWeworkConfig.PROVIDER_WEWORK.equals(provider)
+                && !TenantWeworkConfig.PROVIDER_WX_TRANSFER.equals(provider)) {
+                throw new ServiceException("不支持的发放通道：" + provider
+                    + "（可选 mock/wework/wx_transfer）");
+            }
+            String requestedMchId = body.mchId() == null
+                ? config.getMchId() : StringUtils.trimToNull(body.mchId());
+            String requestedMode = body.transferMode() == null
+                ? config.getTransferMode() : StringUtils.trimToNull(body.transferMode());
+            boolean routeChanged = !insert && (!Objects.equals(config.getProvider(), provider)
+                || !Objects.equals(config.getMchId(), requestedMchId)
+                || !Objects.equals(config.getTransferMode(), requestedMode));
+            if (routeChanged && hasNonTerminalPaymentOrders(tenantId)) {
+                throw new ServiceException("存在处理中或结果未知的支付单，暂不能切换收款模式、商户号或转账模式；请先同步并终态化原支付单");
+            }
+            if (TenantWeworkConfig.PROVIDER_WX_TRANSFER.equals(provider)) {
+                if (StringUtils.isNotBlank(requestedMode)
+                    && !TenantWeworkConfig.TRANSFER_MODE_CONFIRM.equals(requestedMode)
+                    && !TenantWeworkConfig.TRANSFER_MODE_AUTO.equals(requestedMode)) {
+                    throw new ServiceException("新版商家转账模式只支持 confirm/auto");
+                }
+                if (StringUtils.isNotBlank(body.transferSceneReport())) {
+                    try {
+                        JSONUtil.parse(body.transferSceneReport());
+                    } catch (Exception e) {
+                        throw new ServiceException("转账场景报备信息必须是合法 JSON");
+                    }
+                }
+                int requestedMax = body.transferSingleMaxFen() == null
+                    ? config.getTransferSingleMaxFen() : body.transferSingleMaxFen();
+                validateSingleMax(requestedMax);
+                config.setTransferSingleMaxFen(requestedMax);
+            } else if (body.transferSingleMaxFen() != null) {
+                validateSingleMax(body.transferSingleMaxFen());
+                config.setTransferSingleMaxFen(body.transferSingleMaxFen());
+            }
+            if (body.transferMode() != null) {
+                config.setTransferMode(StringUtils.trimToNull(body.transferMode()));
+            }
+            if (body.transferAppid() != null) {
+                config.setTransferAppid(StringUtils.trimToNull(body.transferAppid()));
+            }
+            if (body.transferSceneId() != null) {
+                config.setTransferSceneId(StringUtils.trimToNull(body.transferSceneId()));
+            }
+            if (body.transferSceneReport() != null) {
+                config.setTransferSceneReport(StringUtils.trimToNull(body.transferSceneReport()));
+            }
+            if (body.merchantCertSerial() != null) {
+                config.setMerchantCertSerial(StringUtils.trimToNull(body.merchantCertSerial()));
+            }
+            if (body.wechatpayPublicKeyId() != null) {
+                config.setWechatpayPublicKeyId(StringUtils.trimToNull(body.wechatpayPublicKeyId()));
+            }
+            if (body.mchId() != null) {
+                config.setMchId(StringUtils.trimToNull(body.mchId()));
+            }
+            if (body.payAgentId() != null) {
+                config.setPayAgentId(StringUtils.trimToNull(body.payAgentId()));
+            }
+            config.setProvider(provider);
         }
-        if (body.transferAppid() != null) {
-            config.setTransferAppid(StringUtils.trimToNull(body.transferAppid()));
-        }
-        if (body.transferSceneId() != null) {
-            config.setTransferSceneId(StringUtils.trimToNull(body.transferSceneId()));
-        }
-        if (body.transferSceneReport() != null) {
-            config.setTransferSceneReport(StringUtils.trimToNull(body.transferSceneReport()));
-        }
-        if (body.merchantCertSerial() != null) {
-            config.setMerchantCertSerial(StringUtils.trimToNull(body.merchantCertSerial()));
-        }
-        if (body.wechatpayPublicKeyId() != null) {
-            config.setWechatpayPublicKeyId(StringUtils.trimToNull(body.wechatpayPublicKeyId()));
-        }
-        config.setProvider(provider);
-        config.setMchId(StringUtils.trimToNull(body.mchId()));
-        if (TenantWeworkConfig.PROVIDER_WX_TRANSFER.equals(provider)) {
-            List<String> missing = missingWxTransferFields(config, body);
-            if (!missing.isEmpty()) {
-                throw new ServiceException("新版商家转账配置不完整：" + String.join(",", missing));
+        if (basic) {
+            if (body.corpId() != null) {
+                config.setCorpId(StringUtils.trimToNull(body.corpId()));
+            }
+            if (body.openPlatformAppid() != null) {
+                config.setOpenPlatformAppid(StringUtils.trimToNull(body.openPlatformAppid()));
+            }
+            if (body.agentId() != null) {
+                config.setAgentId(StringUtils.trimToNull(body.agentId()));
+            }
+            if (body.callbackToken() != null) {
+                config.setCallbackToken(StringUtils.trimToNull(body.callbackToken()));
+            }
+            if (body.remark() != null) {
+                config.setRemark(body.remark());
+            }
+            if (StringUtils.isNotBlank(body.callbackAesKey())) {
+                String trimmedAesKey = body.callbackAesKey().trim();
+                if (trimmedAesKey.length() != 43) {
+                    throw new ServiceException("回调 EncodingAESKey 必须为 43 位字符（企微管理后台回调配置页生成）");
+                }
+                config.setCallbackAesKeyEnc(encrypt(trimmedAesKey));
+            }
+            if (StringUtils.isNotBlank(body.corpSecret())) {
+                config.setCorpSecretEnc(encrypt(body.corpSecret().trim()));
             }
         }
-        config.setCorpId(StringUtils.trimToNull(body.corpId()));
-        if (body.openPlatformAppid() != null) {
-            config.setOpenPlatformAppid(StringUtils.trimToNull(body.openPlatformAppid()));
-        }
-        config.setContactConfigId(StringUtils.trimToNull(body.contactConfigId()));
-        config.setContactQrUrl(StringUtils.trimToNull(body.contactQrUrl()));
-        config.setAgentId(StringUtils.trimToNull(body.agentId()));
-        config.setCallbackToken(StringUtils.trimToNull(body.callbackToken()));
-        config.setRemark(body.remark());
-        if (body.contactUserids() != null) {
-            config.setContactUserids(StringUtils.trimToNull(body.contactUserids()));
-        }
-        if (body.payAgentId() != null) {
-            config.setPayAgentId(StringUtils.trimToNull(body.payAgentId()));
-        }
-        if (StringUtils.isNotBlank(body.callbackAesKey())) {
-            String trimmedAesKey = body.callbackAesKey().trim();
-            if (trimmedAesKey.length() != 43) {
-                throw new ServiceException("回调 EncodingAESKey 必须为 43 位字符（企微管理后台回调配置页生成）");
+        if (contact) {
+            if (body.contactConfigId() != null) {
+                config.setContactConfigId(StringUtils.trimToNull(body.contactConfigId()));
             }
-            config.setCallbackAesKeyEnc(encrypt(trimmedAesKey));
+            if (body.contactQrUrl() != null) {
+                config.setContactQrUrl(StringUtils.trimToNull(body.contactQrUrl()));
+            }
+            if (body.contactUserids() != null) {
+                config.setContactUserids(StringUtils.trimToNull(body.contactUserids()));
+            }
         }
-        if (StringUtils.isNotBlank(body.corpSecret())) {
-            config.setCorpSecretEnc(encrypt(body.corpSecret().trim()));
-        }
-        if (StringUtils.isNotBlank(body.apiV3Key())) {
-            config.setApiV3KeyEnc(encrypt(body.apiV3Key().trim()));
-        }
-        if (StringUtils.isNotBlank(body.merchantPrivateKey())) {
-            config.setMerchantPrivateKeyEnc(encrypt(body.merchantPrivateKey().trim()));
-        }
-        if (StringUtils.isNotBlank(body.wechatpayPublicKey())) {
-            config.setWechatpayPublicKeyEnc(encrypt(body.wechatpayPublicKey().trim()));
-        }
-        if (StringUtils.isNotBlank(body.paySecret())) {
-            config.setPaySecretEnc(encrypt(body.paySecret().trim()));
-        }
-        if (StringUtils.isNotBlank(body.apiV2Key())) {
-            config.setApiV2KeyEnc(encrypt(body.apiV2Key().trim()));
-        }
-        if (StringUtils.isNotBlank(body.payCertPassword())) {
-            config.setPayCertPasswordEnc(encrypt(body.payCertPassword().trim()));
+        if (payout) {
+            if (StringUtils.isNotBlank(body.apiV3Key())) {
+                config.setApiV3KeyEnc(encrypt(body.apiV3Key().trim()));
+            }
+            if (StringUtils.isNotBlank(body.merchantPrivateKey())) {
+                config.setMerchantPrivateKeyEnc(encrypt(body.merchantPrivateKey().trim()));
+            }
+            if (StringUtils.isNotBlank(body.wechatpayPublicKey())) {
+                config.setWechatpayPublicKeyEnc(encrypt(body.wechatpayPublicKey().trim()));
+            }
+            if (StringUtils.isNotBlank(body.paySecret())) {
+                config.setPaySecretEnc(encrypt(body.paySecret().trim()));
+            }
+            if (StringUtils.isNotBlank(body.apiV2Key())) {
+                config.setApiV2KeyEnc(encrypt(body.apiV2Key().trim()));
+            }
+            if (StringUtils.isNotBlank(body.payCertPassword())) {
+                config.setPayCertPasswordEnc(encrypt(body.payCertPassword().trim()));
+            }
         }
         config.setUpdateTime(LocalDateTime.now());
         if (insert) {
@@ -430,8 +452,8 @@ public class TenantWeworkConfigService {
     }
 
     public boolean supportsWeworkIdentity(TenantWeworkConfig config) {
-        return config != null && (TenantWeworkConfig.PROVIDER_WEWORK.equals(config.getProvider())
-            || TenantWeworkConfig.PROVIDER_WX_TRANSFER.equals(config.getProvider()));
+        return config != null && StringUtils.isNotBlank(config.getCorpId())
+            && StringUtils.isNotBlank(config.getCorpSecretEnc());
     }
 
     /**

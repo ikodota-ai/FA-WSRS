@@ -41,11 +41,12 @@ public class WeworkConfigController {
     }
 
     /**
-     * 保存凭证（upsert；corpSecret/apiV3Key 传空保持不变；wework 通道四要素必填）
+     * 分区保存凭证：section=basic/contact/payout；为空时兼容旧版整表保存。
      */
     @PutMapping
-    public R<Void> save(@RequestBody WeworkConfigBody body) {
-        configService.save(LoginHelper.getTenantId(), body);
+    public R<Void> save(@RequestParam(required = false) String section,
+                        @RequestBody WeworkConfigBody body) {
+        configService.save(LoginHelper.getTenantId(), body, section);
         return R.ok();
     }
 

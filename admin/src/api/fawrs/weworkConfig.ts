@@ -9,11 +9,12 @@ export function getWeworkConfig(): AxiosPromise {
   });
 }
 
-// 保存租户级微信凭证（secret 传空保持不变）
-export function saveWeworkConfig(data: any): AxiosPromise {
+// 分区保存租户级微信凭证（secret 传空保持不变）
+export function saveWeworkConfig(data: any, section?: 'basic' | 'contact' | 'payout'): AxiosPromise {
   return request({
     url: '/fawrs/wework-config',
     method: 'put',
+    params: section ? { section } : undefined,
     data
   });
 }

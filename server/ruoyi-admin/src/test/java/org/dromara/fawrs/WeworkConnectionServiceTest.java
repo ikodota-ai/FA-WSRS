@@ -40,7 +40,7 @@ class WeworkConnectionServiceTest {
         ServiceException error = assertThrows(ServiceException.class,
             () -> connectionService.testConnection("100001"));
 
-        assertTrue(error.getMessage().contains("请先保存真实企业微信通道"));
+        assertTrue(error.getMessage().contains("请先在“企业微信基础应用”中保存"));
         verify(apiClient, never()).accessToken(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean());
     }
 
