@@ -187,6 +187,8 @@ fawrs:
         merchant-serial-no:
         private-key:
         platform-cert:
+        platform-public-key:
+        platform-public-key-id:
         notify-url:
     mp:
       provider: mock   # mock / disabled / wechat（公众号 + 第三方平台代发）

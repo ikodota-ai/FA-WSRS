@@ -74,6 +74,10 @@ public class IntegrationProperties {
             private String privateKey;
             /** 微信支付平台证书（验签用，PEM 内容或文件路径） */
             private String platformCert;
+            /** 微信支付公钥（新版公钥模式，PEM 内容或文件路径） */
+            private String platformPublicKey;
+            /** 微信支付公钥 ID（对应回调 Wechatpay-Serial） */
+            private String platformPublicKeyId;
             /** 支付结果回调地址（公网可达） */
             private String notifyUrl;
         }

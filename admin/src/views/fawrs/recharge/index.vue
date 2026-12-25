@@ -17,7 +17,9 @@
         <div v-for="pkg in packages" :key="pkg.id" class="pkg-item" @click="openRecharge(pkg)">
           <div class="pkg-main">
             <div class="pkg-name">{{ pkg.name }}</div>
-            <div class="pkg-qty">{{ pkg.buyQty }} 件<span v-if="pkg.giftQty" class="pkg-gift">送 {{ pkg.giftQty }} 件</span></div>
+            <div class="pkg-qty">
+              {{ pkg.buyQty }} 件<span v-if="pkg.giftQty" class="pkg-gift">送 {{ pkg.giftQty }} 件</span>
+            </div>
           </div>
           <div class="pkg-right">
             <div class="pkg-price">¥{{ pkg.price }}</div>
@@ -31,12 +33,16 @@
     <div class="record-list">
       <div v-for="order in payRows" :key="order.orderNo" class="record-item">
         <div class="r-main">
-          <div class="r-name">{{ order.packageName }}（{{ order.buyQty }}<span v-if="order.giftQty">+{{ order.giftQty }}</span> 件）</div>
+          <div class="r-name">
+            {{ order.packageName }}（{{ order.buyQty }}<span v-if="order.giftQty">+{{ order.giftQty }}</span> 件）
+          </div>
           <div class="r-time">{{ order.createTime }}</div>
         </div>
         <div class="r-right">
           <div class="r-amount">¥{{ (order.amount / 100).toFixed(2) }}</div>
-          <div class="r-status" :class="order.status">{{ order.status === 'paid' ? '已支付' : order.status === 'pending' ? '待支付' : '已关闭' }}</div>
+          <div class="r-status" :class="order.status">
+            {{ order.status === 'paid' ? '已支付' : order.status === 'pending' ? '待支付' : '已关闭' }}
+          </div>
         </div>
       </div>
       <div v-if="!payRows.length" class="empty">暂无充值记录</div>
@@ -50,11 +56,25 @@
         </div>
         <div class="sheet-amount" v-if="currentOrder">¥{{ (currentOrder.amount / 100).toFixed(2) }}</div>
         <div class="sheet-qr" v-if="currentOrder">
-          <div class="qr-mock">{{ currentOrder.codeUrl }}</div>
-          <div class="qr-tip">开发期 Mock 支付凭证（真实环境为微信 Native 二维码）</div>
+          <img v-if="currentOrder.qrDataUrl" :src="currentOrder.qrDataUrl" class="pay-qr-image" alt="微信支付二维码" />
+          <div v-else class="qr-mock">{{ currentOrder.codeUrl }}</div>
+          <div class="qr-tip">
+            {{
+              payProvider === 'wechat'
+                ? '请使用微信扫一扫完成支付，支付成功后自动到账'
+                : mockPayEnabled
+                  ? '开发期 Mock 支付凭证，仅用于本地或专项联调'
+                  : '在线支付通道未启用，请联系平台管理员'
+            }}
+          </div>
         </div>
         <div v-if="payStatus === 'paid'" class="sheet-paid">✅ 支付成功，件数已到账</div>
-        <button v-else class="sheet-mock-btn" :disabled="mockPaying" @click="simulatePay">{{ mockPaying ? '支付中…' : '模拟支付成功' }}</button>
+        <button v-if="payStatus !== 'paid' && mockPayEnabled" class="sheet-mock-btn" :disabled="mockPaying" @click="simulatePay">
+          {{ mockPaying ? '支付中…' : '模拟支付成功' }}
+        </button>
+        <button v-if="payStatus !== 'paid'" class="sheet-refresh-btn" :disabled="checkingPay" @click="refreshPayStatus()">
+          {{ checkingPay ? '查询中…' : '我已支付，刷新状态' }}
+        </button>
         <button class="sheet-close" @click="closePay">关闭</button>
       </div>
     </div>
@@ -62,15 +82,9 @@
 </template>
 
 <script setup name="FawrsRechargeH5" lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
-import {
-  createRechargeOrder,
-  getBillingOverview,
-  getBillingPackages,
-  getPayOrder,
-  getPayOrders,
-  mockPayNotify
-} from '@/api/fawrs/billing';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { ElMessage } from 'element-plus';
+import { createRechargeOrder, getBillingOverview, getBillingPackages, getPayOrder, getPayOrders, mockPayNotify } from '@/api/fawrs/billing';
 
 const overview = ref<any>({ balance: 0, alertThreshold: 100 });
 const packages = ref<any[]>([]);
@@ -79,6 +93,10 @@ const payDialog = ref(false);
 const currentOrder = ref<any>(null);
 const payStatus = ref('pending');
 const mockPaying = ref(false);
+const checkingPay = ref(false);
+const payProvider = ref('');
+const mockPayEnabled = ref(false);
+const canPayOnline = computed(() => payProvider.value === 'wechat' || mockPayEnabled.value);
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
 async function loadAll() {
@@ -88,11 +106,17 @@ async function loadAll() {
     getPayOrders({ pageNum: 1, pageSize: 20 })
   ]);
   overview.value = ov;
+  payProvider.value = ov.payProvider || '';
+  mockPayEnabled.value = ov.mockPayEnabled === true;
   packages.value = pkgs;
   payRows.value = rows;
 }
 
 async function openRecharge(pkg: any) {
+  if (payProvider.value && !canPayOnline.value) {
+    ElMessage.warning('在线充值尚未开通，请联系平台管理员');
+    return;
+  }
   const { data } = await createRechargeOrder(pkg.id);
   currentOrder.value = data;
   payStatus.value = 'pending';
@@ -102,18 +126,7 @@ async function openRecharge(pkg: any) {
 
 function startPoll(orderNo: string) {
   stopPoll();
-  pollTimer = setInterval(async () => {
-    try {
-      const { data } = await getPayOrder(orderNo);
-      if (data.status === 'paid') {
-        payStatus.value = 'paid';
-        stopPoll();
-        loadAll();
-      }
-    } catch (e) {
-      // 轮询静默
-    }
-  }, 3000);
+  pollTimer = setInterval(() => refreshPayStatus(true), 3000);
 }
 
 function stopPoll() {
@@ -133,14 +146,30 @@ async function simulatePay() {
   mockPaying.value = true;
   try {
     await mockPayNotify(currentOrder.value.orderNo);
+    await refreshPayStatus(true);
+  } finally {
+    mockPaying.value = false;
+  }
+}
+
+async function refreshPayStatus(silent = false) {
+  if (!currentOrder.value || checkingPay.value) return;
+  checkingPay.value = true;
+  try {
     const { data } = await getPayOrder(currentOrder.value.orderNo);
     if (data.status === 'paid') {
       payStatus.value = 'paid';
       stopPoll();
       loadAll();
+    } else if (!silent) {
+      ElMessage.info('暂未收到支付结果，请完成支付后稍后再刷新');
+    }
+  } catch (e) {
+    if (!silent) {
+      ElMessage.error('支付状态查询失败，请稍后重试');
     }
   } finally {
-    mockPaying.value = false;
+    checkingPay.value = false;
   }
 }
 
@@ -334,6 +363,13 @@ onBeforeUnmount(stopPoll);
   color: #2b6cb0;
   margin-bottom: 6px;
 }
+.pay-qr-image {
+  display: block;
+  width: 240px;
+  height: 240px;
+  max-width: 100%;
+  margin: 0 auto 10px;
+}
 .qr-tip {
   color: #909399;
   font-size: 12px;
@@ -353,6 +389,20 @@ onBeforeUnmount(stopPoll);
   font-size: 15px;
   font-weight: 600;
   margin-bottom: 10px;
+}
+.sheet-refresh-btn {
+  width: 100%;
+  height: 44px;
+  background: #2b6cb0;
+  color: #fff;
+  border: none;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+.sheet-refresh-btn:disabled {
+  opacity: 0.65;
 }
 .sheet-close {
   width: 100%;

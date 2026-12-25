@@ -28,11 +28,13 @@ import java.security.Signature;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.security.spec.PKCS8EncodedKeySpec;
+import java.security.spec.X509EncodedKeySpec;
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Base64;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -160,8 +162,10 @@ public class WechatPayService implements PayService {
         if (StringUtils.isBlank(timestamp) || StringUtils.isBlank(nonce) || StringUtils.isBlank(signature)) {
             throw new ServiceException("微信回调缺少签名头", 401);
         }
+        verifyTimestamp(timestamp);
         String message = timestamp + "\n" + nonce + "\n" + rawBody + "\n";
-        if (!verifySignature(message, signature)) {
+        String serial = headerIgnoreCase(headers, "Wechatpay-Serial");
+        if (!verifySignature(message, signature, serial)) {
             throw new ServiceException("微信回调验签失败", 401);
         }
         // 2) AES-GCM 解密 resource.ciphertext
@@ -175,11 +179,29 @@ public class WechatPayService implements PayService {
             resource.getStr("nonce"),
             resource.getStr("associated_data"));
         JSONObject data = JSONUtil.parseObj(plaintext);
+        if (!Objects.equals(config().getAppId(), data.getStr("appid"))) {
+            throw new ServiceException("微信回调 AppID 与平台支付配置不一致", 401);
+        }
+        if (!Objects.equals(config().getMchId(), data.getStr("mchid"))) {
+            throw new ServiceException("微信回调商户号与平台支付配置不一致", 401);
+        }
         return new PayNotifyResult(
             data.getStr("out_trade_no"),
             data.getStr("transaction_id"),
             data.getStr("trade_state"),
             data.getJSONObject("amount") == null ? 0 : data.getJSONObject("amount").getInt("total", 0));
+    }
+
+    private void verifyTimestamp(String timestamp) {
+        try {
+            long callbackTime = Long.parseLong(timestamp);
+            long now = System.currentTimeMillis() / 1000;
+            if (Math.abs(now - callbackTime) > 300) {
+                throw new ServiceException("微信回调时间戳已过期", 401);
+            }
+        } catch (NumberFormatException e) {
+            throw new ServiceException("微信回调时间戳不合法", 401);
+        }
     }
 
     /**
@@ -200,15 +222,27 @@ public class WechatPayService implements PayService {
             + "serial_no=\"" + config().getMerchantSerialNo() + "\"";
     }
 
-    private boolean verifySignature(String message, String signature) {
+    private boolean verifySignature(String message, String signature, String serial) {
         try {
-            if (StringUtils.isBlank(config().getPlatformCert())) {
-                throw new ServiceException("微信支付平台证书未配置（platformCert），无法验签", 501);
+            String pem = verificationPem(serial);
+            if (StringUtils.isBlank(pem)) {
+                throw new ServiceException("微信支付验签公钥未配置（platformCert 或 platformPublicKey）", 501);
             }
-            CertificateFactory factory = CertificateFactory.getInstance("X.509");
-            X509Certificate cert = (X509Certificate) factory.generateCertificate(
-                new ByteArrayInputStream(readPem(config().getPlatformCert())));
-            PublicKey publicKey = cert.getPublicKey();
+            String normalized = new String(readPem(pem), StandardCharsets.UTF_8).replace("\\n", "\n");
+            PublicKey publicKey;
+            if (normalized.contains("BEGIN CERTIFICATE")) {
+                CertificateFactory factory = CertificateFactory.getInstance("X.509");
+                X509Certificate cert = (X509Certificate) factory.generateCertificate(
+                    new ByteArrayInputStream(normalized.getBytes(StandardCharsets.UTF_8)));
+                publicKey = cert.getPublicKey();
+            } else {
+                String keyContent = normalized
+                    .replace("-----BEGIN PUBLIC KEY-----", "")
+                    .replace("-----END PUBLIC KEY-----", "")
+                    .replaceAll("\\s", "");
+                publicKey = KeyFactory.getInstance("RSA").generatePublic(
+                    new X509EncodedKeySpec(Base64.getDecoder().decode(keyContent)));
+            }
             Signature verifier = Signature.getInstance("SHA256withRSA");
             verifier.initVerify(publicKey);
             verifier.update(message.getBytes(StandardCharsets.UTF_8));
@@ -218,6 +252,16 @@ public class WechatPayService implements PayService {
         } catch (Exception e) {
             throw new ServiceException("微信回调验签异常：" + e.getMessage(), 401);
         }
+    }
+
+    private String verificationPem(String serial) {
+        if (StringUtils.isNotBlank(config().getPlatformPublicKey())
+            && (StringUtils.isBlank(config().getPlatformCert())
+            || StringUtils.isBlank(config().getPlatformPublicKeyId())
+            || config().getPlatformPublicKeyId().equals(serial))) {
+            return config().getPlatformPublicKey();
+        }
+        return config().getPlatformCert();
     }
 
     private String decryptResource(String ciphertext, String nonce, String associatedData) {

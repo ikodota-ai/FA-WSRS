@@ -10,7 +10,9 @@ import org.dromara.fawrs.billing.domain.PayOrder;
 import org.dromara.fawrs.billing.domain.RechargePackage;
 import org.dromara.fawrs.billing.service.BillingParamService;
 import org.dromara.fawrs.billing.service.BillingService;
+import org.dromara.fawrs.billing.service.PayQrCodeRenderer;
 import org.dromara.fawrs.billing.service.RechargeService;
+import org.dromara.fawrs.integration.IntegrationProperties;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -37,6 +39,7 @@ public class BillingController {
     private final BillingService billingService;
     private final BillingParamService billingParamService;
     private final RechargeService rechargeService;
+    private final IntegrationProperties integrationProperties;
 
     /**
      * 计费总览：余额 + 生效参数
@@ -53,6 +56,9 @@ public class BillingController {
         data.put("thresholdMax", params.thresholdMax());
         data.put("overdraftLimit", params.overdraftLimit());
         data.put("blockOnOverdraft", params.blockOnOverdraft());
+        data.put("payProvider", integrationProperties.getPay().getProvider());
+        data.put("mockPayEnabled", "mock".equals(integrationProperties.getPay().getProvider())
+            && integrationProperties.isWechatMockAllowed());
         return R.ok(data);
     }
 
@@ -82,6 +88,7 @@ public class BillingController {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("orderNo", order.getOrderNo());
         data.put("codeUrl", order.getCodeUrl());
+        data.put("qrDataUrl", PayQrCodeRenderer.toPngDataUrl(order.getCodeUrl()));
         data.put("amount", order.getAmount());
         data.put("packageName", order.getPackageName());
         data.put("buyQty", order.getBuyQty());

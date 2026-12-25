@@ -10,19 +10,21 @@
 - **主体资质**：企业营业执照 + 对公账户 + 法人身份证；个体工商户亦可。费率按行业约 0.6%。
 - **需要领取的材料**：
   - 商户号 mchId（账户中心 → 商户信息）
-  - 公众号/小程序 appId（产品中心 → AppID 账号管理绑定）
+  - 公众号/小程序 appId（产品中心 → AppID 账号管理绑定；必须与当前商户号存在绑定关系）
   - APIv3 密钥（账户中心 → API 安全 → APIv3 密钥，自行设置 32 位）
   - 商户 API 证书私钥 `apiclient_key.pem` + 证书序列号（账户中心 → API 安全 → 申请 API 证书）
 - **配置键**（`fawrs.integration.pay.*`）：
   - `FAWRS_INTEGRATION_PAY_PROVIDER=wechat`
   - `FAWRS_INTEGRATION_PAY_WECHAT_MCH_ID` / `_APP_ID` / `_API_V3_KEY` / `_MERCHANT_SERIAL_NO`
   - `FAWRS_INTEGRATION_PAY_WECHAT_PRIVATE_KEY`（私钥 PEM 内容或文件路径）
-  - `FAWRS_INTEGRATION_PAY_WECHAT_PLATFORM_CERT`（平台证书 PEM 内容或文件路径，回调验签用）
+  - 回调验签二选一：`FAWRS_INTEGRATION_PAY_WECHAT_PLATFORM_PUBLIC_KEY` + `_PUBLIC_KEY_ID`（新版微信支付公钥，推荐），或 `FAWRS_INTEGRATION_PAY_WECHAT_PLATFORM_CERT`（旧版平台证书）
   - `FAWRS_INTEGRATION_PAY_WECHAT_NOTIFY_URL=https://<域名>/fawrs/pay/notify`
 - **回调登记**：无需在商户平台登记（下单时逐单传 notify_url）；但要求**公网可达 + HTTPS**。
 - **常见坑**：
   - APIv3 密钥 ≠ API 密钥（v2）；回调资源 AES-GCM 解密用的是 **APIv3 密钥**。
   - 平台证书会轮换：验签失败优先用 `GET /v3/certificates` 重新拉取（channel-check 的支付项即调此接口验证凭证）。
+  - 新版微信支付公钥模式不需要下载平台证书；公钥 ID 必须与回调头 `Wechatpay-Serial` 一致，公钥文件使用 `BEGIN PUBLIC KEY` 格式。
+  - 回调会校验时间戳（前后 5 分钟）、AppID、商户号、金额和商户订单号；切换商户号或 AppID 后必须同步修改全部配置。
   - 私钥内容含换行：写 .env 时用文件路径更稳（`FAWRS_INTEGRATION_PAY_WECHAT_PRIVATE_KEY=/opt/fawrs/cert/apiclient_key.pem`）。
   - 沙箱：微信支付 v3 无公开沙箱，联调用 0.01 元真实下单后原路退款。
 
