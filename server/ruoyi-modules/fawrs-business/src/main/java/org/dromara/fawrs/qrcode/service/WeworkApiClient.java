@@ -1,6 +1,7 @@
 package org.dromara.fawrs.qrcode.service;
 
 import cn.hutool.json.JSONObject;
+import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -12,9 +13,13 @@ import org.dromara.fawrs.qrcode.domain.TenantWeworkConfig;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 
 /**
  * 企业微信真实 API 客户端（WECHAT-COM-MAPPING.md §3/§4）
@@ -92,6 +97,29 @@ public class WeworkApiClient {
         body.put("remark", "溯源码领奖");
         body.put("skip_verify", true);
         return postWithToken(config, "/cgi-bin/externalcontact/add_contact_way", body);
+    }
+
+    public WeworkExternalContact getExternalContact(TenantWeworkConfig config, String externalUserid) {
+        if (StringUtils.isBlank(externalUserid)) {
+            throw new ServiceException("企微外部联系人不能为空");
+        }
+        String path = "/cgi-bin/externalcontact/get?external_userid="
+            + URLEncoder.encode(externalUserid, StandardCharsets.UTF_8);
+        JSONObject json = getWithToken(config, path);
+        JSONObject externalContact = json.getJSONObject("external_contact");
+        String unionid = externalContact == null ? null : externalContact.getStr("unionid");
+        Set<String> followUserIds = new LinkedHashSet<>();
+        JSONArray followUsers = json.getJSONArray("follow_user");
+        if (followUsers != null) {
+            for (int index = 0; index < followUsers.size(); index++) {
+                JSONObject followUser = followUsers.getJSONObject(index);
+                String userid = followUser == null ? null : followUser.getStr("userid");
+                if (StringUtils.isNotBlank(userid)) {
+                    followUserIds.add(userid);
+                }
+            }
+        }
+        return new WeworkExternalContact(externalUserid, unionid, followUserIds);
     }
 
     /**

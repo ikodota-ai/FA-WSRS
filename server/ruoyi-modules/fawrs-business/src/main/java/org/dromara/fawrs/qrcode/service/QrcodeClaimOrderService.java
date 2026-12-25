@@ -372,6 +372,11 @@ public class QrcodeClaimOrderService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void recordReject(Long codeId, String externalUserid, String reason) {
+        recordReject(codeId, externalUserid, reason, null);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+    public void recordReject(Long codeId, String externalUserid, String reason, String staffResult) {
         if (codeId == null || StringUtils.isBlank(reason)) {
             return;
         }
@@ -386,6 +391,7 @@ public class QrcodeClaimOrderService {
             }
             QrcodeClaimLog log = baseLog(code, activity, externalUserid, null,
                 QrcodeClaimLog.STATUS_FAIL, StrUtil.maxLength(reason, 255));
+            log.setWecomStaffResult(staffResult);
             claimLogMapper.insert(log);
             return null;
         });
@@ -650,6 +656,7 @@ public class QrcodeClaimOrderService {
         log.setCodeId(code.getId());
         log.setUniqueValue(code.getUniqueValue());
         log.setActivityId(activity.getId());
+        log.setClaimSalespersonId(code.getClaimSalespersonId());
         log.setExternalUserid(mask(externalUid));
         log.setAmountFen(amountFen);
         log.setStatus(status);

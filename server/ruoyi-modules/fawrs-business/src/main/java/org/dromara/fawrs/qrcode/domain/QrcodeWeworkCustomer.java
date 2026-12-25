@@ -19,6 +19,10 @@ public class QrcodeWeworkCustomer {
     private String tenantId;
     private String externalUserid;
     private String externalUseridHash;
+    private String unionidEnc;
+    private String unionidHash;
+    private String unionidAppid;
+    private LocalDateTime unionidFetchTime;
     private String openidEnc;
     private String openidError;
     private String nickname;

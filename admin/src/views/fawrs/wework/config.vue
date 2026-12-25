@@ -46,6 +46,10 @@
             <el-input v-model="form.corpSecret" type="password" show-password
               :placeholder="form.hasCorpSecret ? '已配置（留空保持不变）' : '企业微信应用 Secret'" />
           </el-form-item>
+          <el-form-item label="微信开放平台 AppID">
+            <el-input v-model="form.openPlatformAppid" placeholder="可选；保存顾客 unionid 所属开放平台应用 AppID" maxlength="64" />
+            <span class="form-tip">须与员工上报小程序、商城小程序绑定在同一微信开放平台账号；仅用于身份关联，不是支付 AppID。</span>
+          </el-form-item>
           <el-form-item label="自建应用 agentid" prop="agentId">
             <el-input v-model="form.agentId" placeholder="用于 OAuth 与欢迎语的自建应用 AgentId" />
           </el-form-item>
@@ -197,6 +201,7 @@ const fieldLabels: Record<string, string> = {
 const form = reactive({
   provider: 'mock',
   corpId: '',
+  openPlatformAppid: '',
   corpSecret: '',
   mchId: '',
   apiV3Key: '',
@@ -258,6 +263,7 @@ async function load() {
   Object.assign(form, {
     provider: data.provider || 'mock',
     corpId: data.corpId || '',
+    openPlatformAppid: data.openPlatformAppid || '',
     mchId: data.mchId || '',
     transferMode: data.transferMode || 'confirm',
     transferAppid: data.transferAppid || '',
@@ -316,6 +322,7 @@ async function handleSave() {
     await saveWeworkConfig({
       provider: form.provider,
       corpId: form.corpId,
+      openPlatformAppid: form.openPlatformAppid,
       corpSecret: form.corpSecret || undefined,
       mchId: form.mchId,
       apiV3Key: form.apiV3Key || undefined,

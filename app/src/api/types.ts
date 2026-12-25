@@ -129,5 +129,16 @@ export interface Salesperson {
   name: string;
   status: string;
   isDefault: string;
+  wecomUserId?: string;
+  wecomQrUrl?: string;
   createTime: string;
+}
+
+export interface StoreOption {
+  id: number;
+  merchantId: number;
+  code: string;
+  name: string;
+  status: string;
+  accountSalespersonId?: number;
 }

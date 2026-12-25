@@ -122,6 +122,10 @@
           <div class="el-upload__tip">关闭后，顾客扫码只查看商品与溯源信息，不展示加微或领奖步骤。</div>
         </el-form-item>
         <template v-if="form.claimEnabled">
+          <el-form-item label="校验领奖员工">
+            <el-switch v-model="form.wecomStaffCheck" active-text="必须添加本单归属员工" inactive-text="不单独校验员工" />
+            <div class="el-upload__tip">开启后，顾客必须添加本单领奖归属员工的企业微信；关闭后仍执行原有企微付款身份校验。</div>
+          </el-form-item>
           <el-form-item label="领奖时间窗" prop="timeRange">
             <el-date-picker
               v-model="form.timeRange"
@@ -309,6 +313,7 @@ const form = reactive({
   id: null as number | null,
   name: '',
   claimEnabled: true,
+  wecomStaffCheck: false,
   timeRange: [] as string[],
   quantityMode: 'auto' as QrcodePrizeQuantityMode,
   prizes: [] as QrcodePrize[],
@@ -391,6 +396,7 @@ function resetForm() {
   form.id = null;
   form.name = '';
   form.claimEnabled = true;
+  form.wecomStaffCheck = false;
   form.timeRange = [];
   form.quantityMode = 'auto';
   form.prizes = [];
@@ -416,6 +422,7 @@ async function handleUpdate(row: any) {
   form.id = data.id;
   form.name = data.name;
   form.claimEnabled = data.claimEnabled !== '0';
+  form.wecomStaffCheck = data.wecomStaffCheck === '1';
   form.timeRange = data.claimStartTime ? [data.claimStartTime, data.claimEndTime] : [];
   form.budgetYuan = (data.budgetLimitFen || 0) / 100;
   form.merchantIds = parseMerchantScope(data.merchantScope);
@@ -461,6 +468,8 @@ function buildPayload() {
   return {
     name: form.name,
     claimEnabled: form.claimEnabled ? '1' : '0',
+    wecomStaffCheck: form.wecomStaffCheck ? '1' : '0',
+    mallMode: 'OFF',
     claimStartTime: form.claimEnabled ? form.timeRange?.[0] || null : null,
     claimEndTime: form.claimEnabled ? form.timeRange?.[1] || null : null,
     rewardRule: form.claimEnabled ? JSON.stringify(rewardRule) : null,

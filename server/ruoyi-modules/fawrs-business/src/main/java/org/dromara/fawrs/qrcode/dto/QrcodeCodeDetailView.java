@@ -2,6 +2,7 @@ package org.dromara.fawrs.qrcode.dto;
 
 import lombok.Data;
 import org.dromara.fawrs.qrcode.domain.QrcodeClaimLog;
+import org.dromara.fawrs.qrcode.domain.QrcodeClaimOwnerLog;
 import org.dromara.fawrs.qrcode.domain.QrcodeScanLog;
 import org.dromara.fawrs.qrcode.domain.QrcodeWeworkBind;
 import org.dromara.fawrs.sales.domain.SaleOrder;
@@ -21,6 +22,7 @@ public class QrcodeCodeDetailView {
     private List<QrcodeScanLog> scanLogs = new ArrayList<>();
     private List<QrcodeWeworkBind> bindings = new ArrayList<>();
     private List<QrcodeClaimLog> claimLogs = new ArrayList<>();
+    private List<QrcodeClaimOwnerLog> claimOwnerLogs = new ArrayList<>();
     private List<QrcodePaymentView> paymentOrders = new ArrayList<>();
     private List<QrcodeTimelineEvent> timeline = new ArrayList<>();
 }

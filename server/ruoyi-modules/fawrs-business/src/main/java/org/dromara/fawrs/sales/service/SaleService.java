@@ -24,6 +24,7 @@ import org.dromara.fawrs.org.domain.Store;
 import org.dromara.fawrs.org.mapper.SalespersonMapper;
 import org.dromara.fawrs.org.mapper.StoreMapper;
 import org.dromara.fawrs.qrcode.service.QrcodeReportService;
+import org.dromara.fawrs.qrcode.service.ClaimOwnerAssignment;
 import org.dromara.fawrs.sales.domain.SaleOrder;
 import org.dromara.fawrs.sales.domain.SaleOrderItem;
 import org.dromara.fawrs.sales.domain.SaleOrderSalesperson;
@@ -74,6 +75,7 @@ public class SaleService {
     private final BillingNotifyService billingNotifyService;
     private final ErpPushService erpPushService;
     private final QrcodeReportService qrcodeReportService;
+    private final SaleReportContextResolver reportContextResolver;
 
     /**
      * 报销售提交（幂等：同 requestId 返回原单）
@@ -90,6 +92,9 @@ public class SaleService {
 
         // 1.5) 欠费拦截（默认只提醒不中断；开关打开且低于 -欠费额度 时暂停上报）
         billingParamService.assertSubmittable(user.getTenantId());
+
+        SaleReportContext reportContext = reportContextResolver.resolve(
+            user, body.getStoreId(), body.getClaimSalespersonId());
 
         // 2) 同 SKU/条码合并
         List<SaleSubmitBody.ItemInput> merged = SaleAssembler.mergeItems(body.getItems());
@@ -137,13 +142,14 @@ public class SaleService {
         }
 
         // 4) 营业员归属（店员身份强制含本人）
-        List<Salesperson> salespersons = resolveSalespersons(user, body.getSalespersonIds());
+        List<Salesperson> salespersons = resolveSalespersons(
+            user, body.getSalespersonIds(), reportContext.store().getId());
 
         // 5) 生成销售单
         SaleOrder order = new SaleOrder();
         order.setTenantId(user.getTenantId());
-        order.setStoreId(user.getStoreId());
-        order.setMerchantId(user.getMerchantId());
+        order.setStoreId(reportContext.store().getId());
+        order.setMerchantId(reportContext.store().getMerchantId());
         order.setOrderNo(nextOrderNo());
         order.setRequestId(body.getRequestId());
         order.setStatus("submitted");
@@ -170,7 +176,12 @@ public class SaleService {
         }
 
         // 5.5) 活码关联：整单唯一码翻「已上报」（同事务；码非法/并发即整单回滚）
-        qrcodeReportService.bindAndFlip(user, order, orderItems, merged);
+        ClaimOwnerAssignment ownerAssignment = new ClaimOwnerAssignment(
+            reportContext.claimOwner() == null ? null : reportContext.claimOwner().getId(),
+            reportContext.ownerSource(),
+            reportContext.claimOwner() == null ? null : user.getUserId(),
+            reportContext.claimOwner() == null ? null : LocalDateTime.now());
+        qrcodeReportService.bindAndFlip(user, order, orderItems, merged, ownerAssignment);
 
         // 6) 按件扣费（幂等：sale:{orderId}；同事务，扣费失败整单回滚）+ 余额不足提醒
         billingService.charge(user.getTenantId(), "sale:" + order.getId(), BillingFlow.BIZ_SALE,
@@ -215,9 +226,9 @@ public class SaleService {
         return null;
     }
 
-    private List<Salesperson> resolveSalespersons(StoreLoginUser user, List<Long> ids) {
+    private List<Salesperson> resolveSalespersons(StoreLoginUser user, List<Long> ids, Long storeId) {
         List<Salesperson> actives = salespersonMapper.selectList(new LambdaQueryWrapper<Salesperson>()
-            .eq(Salesperson::getStoreId, user.getStoreId())
+            .eq(Salesperson::getStoreId, storeId)
             .eq(Salesperson::getStatus, "0"));
         Map<Long, Salesperson> activeMap = actives.stream()
             .collect(Collectors.toMap(Salesperson::getId, Function.identity()));

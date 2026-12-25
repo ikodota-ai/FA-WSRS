@@ -27,6 +27,8 @@ public class Store {
     private BigDecimal lng;
     private BigDecimal lat;
     private String password;
+    /** 店长账号上报时的默认领奖归属店员 */
+    private Long accountSalespersonId;
     private Integer failedAttempts;
     private LocalDateTime lockedUntil;
     /** 状态（0正常 1停用） */

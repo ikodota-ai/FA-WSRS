@@ -59,6 +59,10 @@ export interface QrcodeCodeRecord {
   reportOrderNo?: string;
   reportTime?: string;
   reportOperatorName?: string;
+  claimSalespersonId?: number;
+  claimSalespersonName?: string;
+  claimOwnerSource?: string;
+  claimOwnerAssignedTime?: string;
   returnFlag?: string;
   returnTime?: string;
   returnOrderNo?: string;
@@ -153,8 +157,24 @@ export interface QrcodeCodeDetail {
   scanLogs: Record<string, any>[];
   bindings: Record<string, any>[];
   claimLogs: Record<string, any>[];
+  claimOwnerLogs: QrcodeClaimOwnerLog[];
   timeline: { time: string; event: string; title: string; detail?: string }[];
   paymentOrders: QrcodePaymentRecord[];
+}
+
+export interface QrcodeClaimOwnerLog {
+  id: number;
+  codeId: number;
+  reportOrderNo?: string;
+  oldSalespersonId?: number;
+  newSalespersonId?: number;
+  ownerSource?: string;
+  changeReason: string;
+  operatorName?: string;
+  traceNo?: string;
+  createTime?: string;
+  oldSalespersonName?: string;
+  newSalespersonName?: string;
 }
 
 export type QrcodeIdentityType = 'claim' | 'payment' | 'bind';
@@ -192,6 +212,15 @@ export function syncPaymentRecord(id: number): AxiosPromise<QrcodePaymentRecord>
 
 export function getCodeRecord(id: number): AxiosPromise<QrcodeCodeDetail> {
   return request({ url: `/fawrs/qrcode/record/code/${id}`, method: 'get' });
+}
+
+export function reassignClaimOwner(data: {
+  codeIds?: number[];
+  reportOrderNo?: string;
+  claimSalespersonId: number;
+  reason: string;
+}) {
+  return request({ url: '/fawrs/qrcode/record/claim-owner/batch', method: 'post', data });
 }
 
 export function getCustomerIdentity(type: QrcodeIdentityType, recordId: number): AxiosPromise<QrcodeCustomerIdentity> {

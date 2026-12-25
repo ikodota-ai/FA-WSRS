@@ -34,6 +34,10 @@ public class QrcodeCodeView {
     private String reportOrderNo;
     private LocalDateTime reportTime;
     private String reportOperatorName;
+    private Long claimSalespersonId;
+    private String claimSalespersonName;
+    private String claimOwnerSource;
+    private LocalDateTime claimOwnerAssignedTime;
     private String returnFlag;
     private LocalDateTime returnTime;
     private String returnOrderNo;

@@ -104,8 +104,14 @@
       </template>
     </el-dialog>
 
-    <el-drawer v-model="staffDrawer.visible" :title="`店员管理 · ${staffDrawer.storeName}`" size="480px">
+    <el-drawer v-model="staffDrawer.visible" :title="`店员管理 · ${staffDrawer.storeName}`" size="760px">
       <div class="p-2">
+        <el-alert
+          type="info"
+          :closable="false"
+          class="mb-3"
+          title="业绩默认店员用于销售业绩；领奖归属用于顾客添加企微与红包校验，两者互不影响。"
+        />
         <el-form :inline="true" @submit.prevent>
           <el-form-item>
             <el-input v-model="staffDrawer.newName" placeholder="店员姓名" maxlength="64" style="width: 150px" />
@@ -119,9 +125,20 @@
         </el-form>
         <el-table v-loading="staffDrawer.loading" :data="staffDrawer.list" size="small">
           <el-table-column label="姓名" prop="name" />
-          <el-table-column label="默认" width="70" align="center">
+          <el-table-column label="业绩默认" width="86" align="center">
             <template #default="scope">
-              <el-tag v-if="scope.row.isDefault === '1'" type="success" size="small">默认</el-tag>
+              <el-tag v-if="scope.row.isDefault === '1'" type="success" size="small">业绩</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="领奖默认" width="86" align="center">
+            <template #default="scope">
+              <el-tag v-if="scope.row.id === staffDrawer.accountSalespersonId" type="primary" size="small">归属</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="企微" width="76" align="center">
+            <template #default="scope">
+              <el-tag v-if="scope.row.wecomUserId" type="info" size="small">已配置</el-tag>
+              <span v-else class="text-gray-400">未配置</span>
             </template>
           </el-table-column>
           <el-table-column label="可登录" width="80" align="center">
@@ -137,11 +154,20 @@
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="200" align="center">
+          <el-table-column label="操作" width="310" align="center">
             <template #default="scope">
               <el-button v-if="scope.row.isDefault !== '1' && scope.row.status === '0'" link type="primary" @click="handleSetDefault(scope.row)">
-                设默认
+                设业绩默认
               </el-button>
+              <el-button
+                v-if="scope.row.id !== staffDrawer.accountSalespersonId && scope.row.status === '0'"
+                link
+                type="primary"
+                @click="handleSetClaimOwner(scope.row)"
+              >
+                设领奖默认
+              </el-button>
+              <el-button link type="success" @click="openWecomProfile(scope.row)">领奖资料</el-button>
               <el-button link type="warning" @click="handleResetStaffPwd(scope.row)">重置密码</el-button>
               <el-button v-if="scope.row.status === '0'" link type="danger" @click="handleStaffStatus(scope.row, '1')">停用</el-button>
               <el-button v-else link type="success" @click="handleStaffStatus(scope.row, '0')">启用</el-button>
@@ -150,6 +176,23 @@
         </el-table>
       </div>
     </el-drawer>
+
+    <el-dialog v-model="profileDialog.visible" title="员工领奖资料" width="520px" append-to-body>
+      <el-form label-width="130px">
+        <el-form-item label="员工">{{ profileDialog.name }}</el-form-item>
+        <el-form-item label="企微成员 userid">
+          <el-input v-model="profileDialog.wecomUserId" placeholder="企业微信通讯录中的成员 UserID" maxlength="128" />
+        </el-form-item>
+        <el-form-item label="专属联系二维码">
+          <el-input v-model="profileDialog.wecomQrUrl" placeholder="可选；无法实时生成「联系我」二维码时使用" maxlength="512" />
+        </el-form-item>
+        <el-alert type="info" :closable="false" title="开启当前员工企微校验后，顾客需添加本次领奖归属员工；仅添加企业内其他员工不能通过。" />
+      </el-form>
+      <template #footer>
+        <el-button @click="profileDialog.visible = false">取消</el-button>
+        <el-button type="primary" :loading="profileDialog.saving" @click="saveWecomProfile">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -166,6 +209,8 @@ import {
   resetSalespersonPassword,
   resetStorePassword,
   setDefaultSalesperson,
+  setStoreClaimOwner,
+  updateSalespersonWecomProfile,
   updateStore
 } from '@/api/fawrs/store';
 import { listMerchant } from '@/api/fawrs/merchant';
@@ -198,9 +243,19 @@ const staffDrawer = reactive({
   loading: false,
   storeId: 0,
   storeName: '',
+  accountSalespersonId: undefined as number | undefined,
   list: [] as SalespersonVO[],
   newName: '',
   newPassword: ''
+});
+
+const profileDialog = reactive({
+  visible: false,
+  saving: false,
+  id: 0,
+  name: '',
+  wecomUserId: '',
+  wecomQrUrl: ''
 });
 
 function merchantName(id: number) {
@@ -298,6 +353,7 @@ async function handleResetPwd(row: StoreVO) {
 async function openStaffDrawer(row: StoreVO) {
   staffDrawer.storeId = row.id;
   staffDrawer.storeName = row.name;
+  staffDrawer.accountSalespersonId = row.accountSalespersonId;
   staffDrawer.visible = true;
   await loadStaff();
 }
@@ -326,8 +382,39 @@ async function handleAddStaff() {
 
 async function handleSetDefault(row: SalespersonVO) {
   await setDefaultSalesperson(staffDrawer.storeId, row.id);
-  ElMessage.success('已设为默认店员');
+  ElMessage.success('已设为业绩默认店员');
   loadStaff();
+}
+
+async function handleSetClaimOwner(row: SalespersonVO) {
+  await setStoreClaimOwner(staffDrawer.storeId, row.id);
+  staffDrawer.accountSalespersonId = row.id;
+  const store = storeList.value.find((item) => item.id === staffDrawer.storeId);
+  if (store) store.accountSalespersonId = row.id;
+  ElMessage.success('已设为店长账号的默认领奖归属');
+}
+
+function openWecomProfile(row: SalespersonVO) {
+  profileDialog.id = row.id;
+  profileDialog.name = row.name;
+  profileDialog.wecomUserId = row.wecomUserId || '';
+  profileDialog.wecomQrUrl = row.wecomQrUrl || '';
+  profileDialog.visible = true;
+}
+
+async function saveWecomProfile() {
+  profileDialog.saving = true;
+  try {
+    await updateSalespersonWecomProfile(staffDrawer.storeId, profileDialog.id, {
+      wecomUserId: profileDialog.wecomUserId.trim(),
+      wecomQrUrl: profileDialog.wecomQrUrl.trim()
+    });
+    ElMessage.success('领奖资料已保存');
+    profileDialog.visible = false;
+    await loadStaff();
+  } finally {
+    profileDialog.saving = false;
+  }
 }
 
 async function handleStaffStatus(row: SalespersonVO, status: string) {

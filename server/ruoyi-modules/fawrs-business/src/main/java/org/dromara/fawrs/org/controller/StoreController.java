@@ -59,4 +59,10 @@ public class StoreController {
         storeService.resetPassword(id, body.get("password"));
         return R.ok();
     }
+
+    @PutMapping("/claim-owner/{storeId}/{id}")
+    public R<Void> setClaimOwner(@PathVariable Long storeId, @PathVariable Long id) {
+        storeService.setAccountSalesperson(storeId, id);
+        return R.ok();
+    }
 }

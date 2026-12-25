@@ -30,7 +30,7 @@
       <text class="quick-arrow">›</text>
     </view>
 
-    <view v-if="user?.identity === 'merchant'" class="notice">商家账号为只读视图：可查看名下门店单据，报销售请使用门店或店员账号。</view>
+    <view v-if="user?.identity === 'merchant'" class="notice">商家可选择名下门店代报销售、查询单据；提交前请确认本次领奖归属员工。</view>
 
     <view class="footer">{{ brand.platformName }}</view>
   </view>
@@ -55,18 +55,10 @@ const greeting = computed(() => {
 });
 
 function goScan() {
-  if (user.value?.identity === 'merchant') {
-    uni.showToast({ title: '商家账号仅可查询，请用门店/店员账号报销售', icon: 'none', duration: 2500 });
-    return;
-  }
   uni.navigateTo({ url: '/pages/sale/scan' });
 }
 
 function ocrTodo() {
-  if (user.value?.identity === 'merchant') {
-    uni.showToast({ title: '商家账号仅可查询，请用门店/店员账号报销售', icon: 'none', duration: 2500 });
-    return;
-  }
   uni.navigateTo({ url: '/pages/sale/ocr' });
 }
 

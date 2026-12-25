@@ -28,12 +28,21 @@ export interface SubmitItem {
   ocrImage?: string;
 }
 
+export interface SubmitSaleOptions {
+  /** 本次销售业绩归属店员，可多选，与领奖归属独立 */
+  salespersonIds?: number[];
+  /** 商家代报时必选；门店/店员由服务端按登录态确定 */
+  storeId?: number;
+  /** 本次领奖归属；不传时店长使用账号默认，商家/未配置店长默认则为空 */
+  claimSalespersonId?: number;
+}
+
 /** 报销售提交（requestId 幂等） */
-export function submitSale(requestId: string, source: string, items: SubmitItem[], salespersonIds?: number[]): Promise<SubmitResult> {
+export function submitSale(requestId: string, source: string, items: SubmitItem[], options: SubmitSaleOptions = {}): Promise<SubmitResult> {
   return request<SubmitResult>({
     url: '/store-api/sale/submit',
     method: 'POST',
-    data: { requestId, source, items, salespersonIds }
+    data: { requestId, source, items, ...options }
   });
 }
 

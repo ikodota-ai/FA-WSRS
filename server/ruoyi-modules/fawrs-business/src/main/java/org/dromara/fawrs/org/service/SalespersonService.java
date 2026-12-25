@@ -86,6 +86,16 @@ public class SalespersonService {
         salespersonMapper.updateById(staff);
     }
 
+    public void updateWecomProfile(Long id, Long storeId, String wecomUserid, String wecomQrUrl) {
+        checkBelong(id, storeId);
+        Salesperson staff = new Salesperson();
+        staff.setId(id);
+        staff.setWecomUserid(StringUtils.trimToNull(wecomUserid));
+        staff.setWecomQrUrl(StringUtils.trimToNull(wecomQrUrl));
+        staff.setUpdateTime(LocalDateTime.now());
+        salespersonMapper.updateById(staff);
+    }
+
     private Salesperson checkBelong(Long id, Long storeId) {
         Salesperson exist = salespersonMapper.selectById(id);
         if (exist == null || !exist.getStoreId().equals(storeId)) {

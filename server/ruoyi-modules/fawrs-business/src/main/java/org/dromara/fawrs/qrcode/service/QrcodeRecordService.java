@@ -19,12 +19,15 @@ import org.dromara.fawrs.masterdata.mapper.ProductSkuMapper;
 import org.dromara.fawrs.masterdata.service.ProductService;
 import org.dromara.fawrs.org.domain.Merchant;
 import org.dromara.fawrs.org.domain.Store;
+import org.dromara.fawrs.org.domain.Salesperson;
 import org.dromara.fawrs.org.mapper.MerchantMapper;
 import org.dromara.fawrs.org.mapper.StoreMapper;
+import org.dromara.fawrs.org.mapper.SalespersonMapper;
 import org.dromara.fawrs.qrcode.domain.QrcodeActivity;
 import org.dromara.fawrs.qrcode.domain.QrcodeBatch;
 import org.dromara.fawrs.qrcode.domain.QrcodeBatchItem;
 import org.dromara.fawrs.qrcode.domain.QrcodeClaimLog;
+import org.dromara.fawrs.qrcode.domain.QrcodeClaimOwnerLog;
 import org.dromara.fawrs.qrcode.domain.QrcodePaymentOrder;
 import org.dromara.fawrs.qrcode.domain.QrcodeScanLog;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
@@ -49,6 +52,7 @@ import org.dromara.fawrs.qrcode.mapper.QrcodeActivityMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeBatchItemMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeBatchMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeClaimLogMapper;
+import org.dromara.fawrs.qrcode.mapper.QrcodeClaimOwnerLogMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodePaymentOrderMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeScanLogMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
@@ -73,6 +77,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -105,6 +110,8 @@ public class QrcodeRecordService {
     private final SaleOrderQrcodeMapper orderQrcodeMapper;
     private final MerchantMapper merchantMapper;
     private final StoreMapper storeMapper;
+    private final SalespersonMapper salespersonMapper;
+    private final QrcodeClaimOwnerLogMapper claimOwnerLogMapper;
     private final UserScopeService userScopeService;
     private final QrcodeCodeStatusResolver statusResolver;
 
@@ -207,6 +214,11 @@ public class QrcodeRecordService {
         List<QrcodeClaimLog> claimLogs = claimLogMapper.selectList(new LambdaQueryWrapper<QrcodeClaimLog>()
             .eq(QrcodeClaimLog::getCodeId, codeId).orderByAsc(QrcodeClaimLog::getId));
         claimLogs.forEach(item -> item.setExternalUserid(maskExternal(item.getExternalUserid())));
+        List<QrcodeClaimOwnerLog> ownerLogs = claimOwnerLogMapper.selectList(
+            new LambdaQueryWrapper<QrcodeClaimOwnerLog>()
+                .eq(QrcodeClaimOwnerLog::getCodeId, codeId)
+                .orderByDesc(QrcodeClaimOwnerLog::getId));
+        enrichOwnerLogNames(ownerLogs);
         List<QrcodePaymentOrder> paymentOrders = paymentOrderMapper.selectList(
             new LambdaQueryWrapper<QrcodePaymentOrder>()
                 .eq(QrcodePaymentOrder::getCodeId, codeId).orderByAsc(QrcodePaymentOrder::getId));
@@ -220,6 +232,7 @@ public class QrcodeRecordService {
         detail.setScanLogs(scanLogs);
         detail.setBindings(bindings);
         detail.setClaimLogs(claimLogs);
+        detail.setClaimOwnerLogs(ownerLogs);
         detail.setPaymentOrders(enrichPayments(paymentOrders));
         detail.setTimeline(buildTimeline(code, scanLogs, bindings, claimLogs));
         return detail;
@@ -527,6 +540,11 @@ public class QrcodeRecordService {
         Map<Long, Store> stores = storeIds.isEmpty() ? Map.of()
             : storeMapper.selectBatchIds(storeIds).stream()
             .collect(Collectors.toMap(Store::getId, Function.identity()));
+        Set<Long> ownerIds = codes.stream().map(QrcodeUniqueCode::getClaimSalespersonId)
+            .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, Salesperson> owners = ownerIds.isEmpty() ? Map.of()
+            : salespersonMapper.selectBatchIds(ownerIds).stream()
+            .collect(Collectors.toMap(Salesperson::getId, Function.identity()));
         Map<Long, String> claimOrderNos = latestClaimOrderNos(codes);
         Set<Long> codeIds = codes.stream().map(QrcodeUniqueCode::getId).collect(Collectors.toSet());
         Map<Long, QrcodePaymentOrder> activeOrders = paymentOrderMapper.selectList(
@@ -589,6 +607,11 @@ public class QrcodeRecordService {
                 view.setReportTime(code.getReportTime());
             }
             view.setReportOperatorName(code.getReportOperatorName());
+            view.setClaimSalespersonId(code.getClaimSalespersonId());
+            Salesperson owner = code.getClaimSalespersonId() == null ? null : owners.get(code.getClaimSalespersonId());
+            view.setClaimSalespersonName(owner == null ? null : owner.getName());
+            view.setClaimOwnerSource(code.getClaimOwnerSource());
+            view.setClaimOwnerAssignedTime(code.getClaimOwnerAssignedTime());
             view.setReturnFlag(code.getReturnFlag());
             view.setReturnTime(code.getReturnTime());
             view.setReturnOrderNo(code.getReturnOrderNo());
@@ -601,6 +624,22 @@ public class QrcodeRecordService {
             rows.add(view);
         }
         return rows;
+    }
+
+    private void enrichOwnerLogNames(List<QrcodeClaimOwnerLog> logs) {
+        if (logs == null || logs.isEmpty()) {
+            return;
+        }
+        Set<Long> staffIds = logs.stream()
+            .flatMap(log -> java.util.stream.Stream.of(log.getOldSalespersonId(), log.getNewSalespersonId()))
+            .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, String> names = staffIds.isEmpty() ? Map.of()
+            : salespersonMapper.selectBatchIds(staffIds).stream()
+            .collect(Collectors.toMap(Salesperson::getId, Salesperson::getName));
+        logs.forEach(log -> {
+            log.setOldSalespersonName(names.get(log.getOldSalespersonId()));
+            log.setNewSalespersonName(names.get(log.getNewSalespersonId()));
+        });
     }
 
     private List<QrcodeScanLogView> enrichScans(List<QrcodeScanLog> logs) {

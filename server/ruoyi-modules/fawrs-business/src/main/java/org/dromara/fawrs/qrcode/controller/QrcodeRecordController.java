@@ -13,15 +13,19 @@ import org.dromara.fawrs.qrcode.dto.QrcodeCodeQuery;
 import org.dromara.fawrs.qrcode.dto.QrcodeCodeView;
 import org.dromara.fawrs.qrcode.dto.QrcodeClaimLogView;
 import org.dromara.fawrs.qrcode.dto.QrcodeClaimQuery;
+import org.dromara.fawrs.qrcode.dto.QrcodeClaimOwnerBody;
 import org.dromara.fawrs.qrcode.dto.QrcodeCustomerIdentityView;
 import org.dromara.fawrs.qrcode.dto.QrcodeScanLogView;
 import org.dromara.fawrs.qrcode.dto.QrcodeScanQuery;
 import org.dromara.fawrs.qrcode.service.QrcodeRecordService;
+import org.dromara.fawrs.qrcode.service.QrcodeClaimOwnerService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 
 @RestController
 @RequestMapping("/fawrs/qrcode/record")
@@ -30,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class QrcodeRecordController {
 
     private final QrcodeRecordService recordService;
+    private final QrcodeClaimOwnerService claimOwnerService;
 
     @GetMapping("/code/page")
     public TableDataInfo<QrcodeCodeView> codePage(QrcodeCodeQuery query, PageQuery pageQuery) {
@@ -39,6 +44,13 @@ public class QrcodeRecordController {
     @GetMapping("/code/{id}")
     public R<QrcodeCodeDetailView> codeDetail(@PathVariable Long id) {
         return R.ok(recordService.codeDetail(id));
+    }
+
+    @PostMapping("/claim-owner/batch")
+    @SaCheckPermission("fawrs:qrcode:claimOwner:edit")
+    @Log(title = "溯源码领奖归属改派", businessType = BusinessType.UPDATE)
+    public R<Integer> reassignClaimOwner(@RequestBody QrcodeClaimOwnerBody body) {
+        return R.ok(claimOwnerService.reassign(body));
     }
 
     @GetMapping("/identity")

@@ -46,7 +46,8 @@ public class QrcodeReportService {
      * 任一码非法即抛错整单回滚（调用方事务内）。
      */
     public void bindAndFlip(StoreLoginUser user, SaleOrder order, List<SaleOrderItem> orderItems,
-                            List<SaleSubmitBody.ItemInput> inputs) {
+                            List<SaleSubmitBody.ItemInput> inputs,
+                            ClaimOwnerAssignment ownerAssignment) {
         Map<String, List<String>> valuesBySku = new LinkedHashMap<>();
         Map<String, List<String>> valuesByBarcode = new LinkedHashMap<>();
         for (SaleSubmitBody.ItemInput input : inputs) {
@@ -85,7 +86,8 @@ public class QrcodeReportService {
                 throw new ServiceException("[" + item.getProductName() + "] 活码重复提交，请检查");
             }
             for (String value : values) {
-                flipToReported(user, order, item, StringUtils.trim(value), now, activityCache);
+                flipToReported(user, order, item, StringUtils.trim(value), now, activityCache,
+                    ownerAssignment);
             }
         }
     }
@@ -177,7 +179,8 @@ public class QrcodeReportService {
     }
 
     private void flipToReported(StoreLoginUser user, SaleOrder order, SaleOrderItem item, String uniqueValue,
-                                LocalDateTime now, Map<Long, QrcodeActivity> activityCache) {
+                                LocalDateTime now, Map<Long, QrcodeActivity> activityCache,
+                                ClaimOwnerAssignment ownerAssignment) {
         QrcodeUniqueCode code = uniqueCodeMapper.selectOne(new LambdaQueryWrapper<QrcodeUniqueCode>()
             .eq(QrcodeUniqueCode::getUniqueValue, uniqueValue));
         if (code == null) {
@@ -203,6 +206,10 @@ public class QrcodeReportService {
             .set(QrcodeUniqueCode::getReportOperatorId, "staff".equals(user.getIdentity())
                 ? user.getSalespersonId() : user.getUserId())
             .set(QrcodeUniqueCode::getReportOperatorName, user.getDisplayName())
+            .set(QrcodeUniqueCode::getClaimSalespersonId, ownerAssignment.salespersonId())
+            .set(QrcodeUniqueCode::getClaimOwnerSource, ownerAssignment.source())
+            .set(QrcodeUniqueCode::getClaimOwnerAssignedBy, ownerAssignment.assignedBy())
+            .set(QrcodeUniqueCode::getClaimOwnerAssignedTime, ownerAssignment.assignedTime())
             .set(QrcodeUniqueCode::getReturnFlag, "0")
             .set(QrcodeUniqueCode::getReturnTime, null)
             .set(QrcodeUniqueCode::getReturnOrderNo, null)

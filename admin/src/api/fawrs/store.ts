@@ -79,6 +79,27 @@ export function setDefaultSalesperson(storeId: number, id: number) {
   });
 }
 
+// 保存员工企微成员与专属联系二维码
+export function updateSalespersonWecomProfile(
+  storeId: number,
+  id: number,
+  data: { wecomUserId?: string; wecomQrUrl?: string }
+) {
+  return request({
+    url: `/fawrs/org/salesperson/profile/${storeId}/${id}`,
+    method: 'put',
+    data
+  });
+}
+
+// 设为店长账号默认的领奖归属员工（与业绩默认店员分开）
+export function setStoreClaimOwner(storeId: number, id: number) {
+  return request({
+    url: `/fawrs/org/store/claim-owner/${storeId}/${id}`,
+    method: 'put'
+  });
+}
+
 // 重置店员密码
 export function resetSalespersonPassword(storeId: number, id: number, password: string) {
   return request({

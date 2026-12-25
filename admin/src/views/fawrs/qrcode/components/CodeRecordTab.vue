@@ -99,21 +99,42 @@
         </template>
       </el-table-column>
       <el-table-column label="上报单号" prop="reportOrderNo" min-width="165" :show-overflow-tooltip="true" />
+      <el-table-column label="领奖员工" min-width="130">
+        <template #default="scope">
+          <div>{{ scope.row.claimSalespersonName || '未指定' }}</div>
+          <div class="record-subtext">{{ claimOwnerSourceText(scope.row.claimOwnerSource) }}</div>
+        </template>
+      </el-table-column>
       <el-table-column label="上报时间" prop="reportTime" width="165" />
       <el-table-column label="领奖金额" width="100" align="right">
         <template #default="scope">{{ fenToYuan(scope.row.claimAmount) }}</template>
       </el-table-column>
       <el-table-column label="领奖时间" prop="claimTime" width="165" />
       <el-table-column label="发放单号" prop="channelOrderNo" min-width="165" :show-overflow-tooltip="true" />
-      <el-table-column label="操作" width="76" align="center" fixed="right">
+      <el-table-column label="操作" width="142" align="center" fixed="right">
         <template #default="scope">
           <el-button link type="primary" @click="openDetail(scope.row)">详情</el-button>
+          <el-button
+            v-if="scope.row.reportOrderNo && scope.row.status === '1'"
+            v-hasPermi="['fawrs:qrcode:claimOwner:edit']"
+            link
+            type="warning"
+            @click="openOrderAssign(scope.row)"
+          >
+            整单改派
+          </el-button>
         </template>
       </el-table-column>
     </el-table>
     <pagination v-show="total > 0" v-model:page="queryParams.pageNum" v-model:limit="queryParams.pageSize" :total="total" @pagination="getList" />
 
     <CodeDetailDrawer v-model="detailVisible" :code-id="detailCodeId" @changed="getList" />
+    <ClaimOwnerAssignDialog
+      v-model="orderAssign.visible"
+      :store-id="orderAssign.storeId"
+      :report-order-no="orderAssign.reportOrderNo"
+      @assigned="getList"
+    />
   </div>
 </template>
 
@@ -122,6 +143,8 @@ import { computed, getCurrentInstance, onMounted, reactive, ref } from 'vue';
 import { pageQrcodeBatch } from '@/api/fawrs/qrcode';
 import { codeRecordExportUrl, pageCodeRecords, QrcodeCodeRecord, QrcodeCodeRecordQuery } from '@/api/fawrs/qrcodeRecord';
 import CodeDetailDrawer from './CodeDetailDrawer.vue';
+import ClaimOwnerAssignDialog from './ClaimOwnerAssignDialog.vue';
+import { claimOwnerSourceText } from '../claimOwnerFormat';
 
 const props = defineProps<{
   activityOptions: { id: number; name: string }[];
@@ -137,6 +160,7 @@ const batchOptions = ref<any[]>([]);
 const dateRange = ref<string[] | null>([]);
 const detailVisible = ref(false);
 const detailCodeId = ref<number>();
+const orderAssign = reactive({ visible: false, storeId: undefined as number | undefined, reportOrderNo: '' });
 const queryParams = reactive<{
   pageNum: number;
   pageSize: number;
@@ -214,6 +238,12 @@ function handleExport() {
 function openDetail(row: QrcodeCodeRecord) {
   detailCodeId.value = row.id;
   detailVisible.value = true;
+}
+
+function openOrderAssign(row: QrcodeCodeRecord) {
+  orderAssign.storeId = row.storeId;
+  orderAssign.reportOrderNo = row.reportOrderNo || '';
+  orderAssign.visible = true;
 }
 
 function skuText(row: QrcodeCodeRecord) {

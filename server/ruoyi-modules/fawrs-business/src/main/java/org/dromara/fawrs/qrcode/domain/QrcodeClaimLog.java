@@ -33,6 +33,8 @@ public class QrcodeClaimLog {
     private Long bindId;
     private Long customerId;
     private String externalUseridHash;
+    private Long claimSalespersonId;
+    private String wecomStaffResult;
     /** 唯一值 */
     private String uniqueValue;
     /** 所属活动 */

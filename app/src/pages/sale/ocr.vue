@@ -9,6 +9,16 @@
       </view>
     </view>
 
+    <ClaimOwnerPicker
+      :identity="identity"
+      :stores="stores"
+      :staff="staff"
+      :store-id="storeId"
+      :claim-salesperson-id="claimSalespersonId"
+      @update:store-id="handleStoreChange"
+      @update:claim-salesperson-id="claimSalespersonId = $event"
+    />
+
     <view v-if="draft" class="draft">
       <view class="card">
         <view class="card-title">吊牌原图</view>
@@ -79,8 +89,11 @@
 import { onShow } from '@dcloudio/uni-app';
 import { ref } from 'vue';
 import { recognizeTag } from '@/api/ocr';
+import { listSalespersons } from '@/api/org';
 import { submitSale } from '@/api/sale';
-import type { OcrDraft } from '@/api/types';
+import { listMyStores } from '@/api/store';
+import type { OcrDraft, Salesperson, StoreIdentity, StoreOption } from '@/api/types';
+import ClaimOwnerPicker from '@/components/ClaimOwnerPicker.vue';
 import { getUser, isLoggedIn } from '@/store/user';
 import { uuid } from '@/utils/uuid';
 
@@ -100,6 +113,12 @@ const sizeOptions = ref<string[]>([]);
 const showRaw = ref(false);
 const recognizing = ref(false);
 const submitting = ref(false);
+const identity = ref<StoreIdentity>();
+const isMerchant = ref(false);
+const stores = ref<StoreOption[]>([]);
+const storeId = ref<number>();
+const claimSalespersonId = ref<number>();
+const staff = ref<Salesperson[]>([]);
 
 function chooseImage(source: 'camera' | 'album') {
   uni.chooseImage({
@@ -164,6 +183,10 @@ function handleSubmit() {
     uni.showToast({ title: '品名/颜色/尺码/吊牌价均为必填', icon: 'none', duration: 2500 });
     return;
   }
+  if (isMerchant.value && !storeId.value) {
+    uni.showToast({ title: '请先选择报销售门店', icon: 'none' });
+    return;
+  }
   if (submitting.value) return;
   submitting.value = true;
   submitSale(
@@ -180,7 +203,11 @@ function handleSubmit() {
         retailPrice: current.retailPrice.trim(),
         ocrImage: draft.value?.image || ''
       }
-    ]
+    ],
+    {
+      storeId: isMerchant.value ? storeId.value : undefined,
+      claimSalespersonId: claimSalespersonId.value
+    }
   )
     .then((result) => {
       uni.showToast({ title: '报销售成功', icon: 'success' });
@@ -198,11 +225,31 @@ onShow(() => {
     uni.reLaunch({ url: '/pages/login/index' });
     return;
   }
-  if (getUser()?.identity === 'merchant') {
-    uni.showToast({ title: '商家账号仅可查询，请用门店/店员账号报销售', icon: 'none', duration: 2500 });
-    setTimeout(() => uni.navigateBack(), 1200);
+  const user = getUser();
+  identity.value = user?.identity;
+  isMerchant.value = user?.identity === 'merchant';
+  storeId.value = user?.storeId;
+  if (isMerchant.value) {
+    listMyStores().then((list) => (stores.value = list || [])).catch(() => {});
+  } else {
+    loadStaff();
   }
 });
+
+function loadStaff(id?: number) {
+  const effectiveStoreId = id || storeId.value;
+  if (isMerchant.value && !effectiveStoreId) return;
+  listSalespersons(effectiveStoreId)
+    .then((list) => (staff.value = list || []))
+    .catch(() => {});
+}
+
+function handleStoreChange(id: number | undefined) {
+  storeId.value = id;
+  claimSalespersonId.value = undefined;
+  staff.value = [];
+  if (id) loadStaff(id);
+}
 </script>
 
 <style scoped>

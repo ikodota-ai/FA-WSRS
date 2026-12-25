@@ -1,9 +1,9 @@
 <template>
   <view class="scan-page">
-    <view v-if="isMerchant" class="notice">商家账号为只读视图，不可提交报销售。</view>
+    <view v-if="isMerchant" class="notice">商家可选择名下门店代报销售；请确认本次领奖归属员工。</view>
 
     <view class="entry-card">
-      <button class="scan-btn" :disabled="isMerchant" @click="startScan">📷 扫溯源码报销售</button>
+      <button class="scan-btn" @click="startScan">📷 扫溯源码报销售</button>
       <view class="manual-toggle" @click="showManual = !showManual">
         {{ showManual ? '收起无码补报' : '无码补报（手动输入厂家条码）' }}
       </view>
@@ -15,14 +15,24 @@
           confirm-type="done"
           @confirm="addManual"
         />
-        <button class="manual-btn" :disabled="isMerchant" @click="addManual">添加</button>
+        <button class="manual-btn" @click="addManual">添加</button>
       </view>
     </view>
+
+    <ClaimOwnerPicker
+      :identity="identity"
+      :stores="stores"
+      :staff="salespersons"
+      :store-id="ownerStoreId"
+      :claim-salesperson-id="claimSalespersonId"
+      @update:store-id="handleStoreChange"
+      @update:claim-salesperson-id="claimSalespersonId = $event"
+    />
 
     <view v-if="items.length === 0" class="empty">扫描商品溯源码开始报销售</view>
 
     <view v-if="salespersons.length" class="sp-card">
-      <view class="sp-title">营业员（可多选）</view>
+      <view class="sp-title">业绩营业员（可多选，与领奖归属独立）</view>
       <view class="sp-chips">
         <view
           v-for="sp in salespersons"
@@ -59,7 +69,7 @@
         <text class="total-qty">共 {{ totalQty }} 件</text>
         <text class="total-amount">¥{{ totalAmount }}</text>
       </view>
-      <button class="submit-btn" :disabled="!items.length || submitting || isMerchant" :loading="submitting" @click="handleSubmit">
+      <button class="submit-btn" :disabled="!items.length || submitting" :loading="submitting" @click="handleSubmit">
         {{ submitting ? '提交中…' : '提交报销售' }}
       </button>
     </view>
@@ -71,7 +81,9 @@ import { onShow } from '@dcloudio/uni-app';
 import { computed, ref } from 'vue';
 import { listSalespersons } from '@/api/org';
 import { scanContent, submitSale } from '@/api/sale';
-import type { Salesperson } from '@/api/types';
+import { listMyStores } from '@/api/store';
+import type { Salesperson, StoreIdentity, StoreOption } from '@/api/types';
+import ClaimOwnerPicker from '@/components/ClaimOwnerPicker.vue';
 import { getUser, isLoggedIn } from '@/store/user';
 import { uuid } from '@/utils/uuid';
 
@@ -92,6 +104,10 @@ const manualCode = ref('');
 const showManual = ref(false);
 const submitting = ref(false);
 const isMerchant = ref(false);
+const identity = ref<StoreIdentity>();
+const stores = ref<StoreOption[]>([]);
+const ownerStoreId = ref<number>();
+const claimSalespersonId = ref<number>();
 const salespersons = ref<Salesperson[]>([]);
 const selectedSp = ref<Record<number, boolean>>({});
 const lockedSpId = ref(0);
@@ -215,6 +231,10 @@ function removeItem(index: number) {
 
 function handleSubmit() {
   if (!items.value.length || submitting.value) return;
+  if (isMerchant.value && !ownerStoreId.value) {
+    uni.showToast({ title: '请先选择报销售门店', icon: 'none' });
+    return;
+  }
   submitting.value = true;
   const requestId = uuid();
   const salespersonIds = Object.keys(selectedSp.value)
@@ -230,7 +250,11 @@ function handleSubmit() {
       traceCodes: item.traceCodes.length ? item.traceCodes : undefined,
       uniqueValues: item.traceCodes.length ? item.traceCodes : undefined
     })),
-    salespersonIds.length ? salespersonIds : undefined
+    {
+      salespersonIds: salespersonIds.length ? salespersonIds : undefined,
+      storeId: isMerchant.value ? ownerStoreId.value : undefined,
+      claimSalespersonId: claimSalespersonId.value
+    }
   )
     .then((result) => {
       uni.showToast({ title: '报销售成功', icon: 'success' });
@@ -252,9 +276,11 @@ function toggleSalesperson(id: number) {
   }
 }
 
-function loadSalespersons() {
+function loadSalespersons(storeId?: number) {
   const user = getUser();
-  listSalespersons()
+  const effectiveStoreId = storeId || ownerStoreId.value;
+  if (isMerchant.value && !effectiveStoreId) return;
+  listSalespersons(effectiveStoreId)
     .then((list) => {
       salespersons.value = list || [];
       const next: Record<number, boolean> = {};
@@ -275,14 +301,27 @@ function loadSalespersons() {
     .catch(() => {});
 }
 
+function handleStoreChange(storeId: number | undefined) {
+  ownerStoreId.value = storeId;
+  claimSalespersonId.value = undefined;
+  selectedSp.value = {};
+  lockedSpId.value = 0;
+  salespersons.value = [];
+  if (storeId) loadSalespersons(storeId);
+}
+
 onShow(() => {
   if (!isLoggedIn()) {
     uni.reLaunch({ url: '/pages/login/index' });
     return;
   }
   const user = getUser();
+  identity.value = user?.identity;
   isMerchant.value = user?.identity === 'merchant';
-  if (!isMerchant.value) {
+  ownerStoreId.value = user?.storeId;
+  if (isMerchant.value) {
+    listMyStores().then((list) => (stores.value = list || [])).catch(() => {});
+  } else {
     loadSalespersons();
   }
 });

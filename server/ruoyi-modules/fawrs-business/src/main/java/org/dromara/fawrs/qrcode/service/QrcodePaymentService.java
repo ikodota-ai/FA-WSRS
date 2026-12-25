@@ -58,6 +58,7 @@ public class QrcodePaymentService {
     private final RedpackService redpackService;
     private final TenantWeworkConfigService weworkConfigService;
     private final WeworkApiClient weworkApiClient;
+    private final QrcodeStaffWecomService staffWecomService;
 
     public LandingModel claimByTicket(String token, String ip, String ua) {
         QrcodeClaimTicket ticket;
@@ -193,6 +194,14 @@ public class QrcodePaymentService {
             return reject(code.getId(), bind.getExternalUserid(), "正在处理，请勿重复提交");
         }
         try {
+            QrcodeActivity activity = TenantHelper.dynamic(code.getTenantId(),
+                () -> activityMapper.selectById(code.getActivityId()));
+            StaffCheckResult staffCheck = staffWecomService.check(
+                code, activity, bind.getExternalUserid());
+            if (!staffCheck.passed()) {
+                return reject(code.getId(), bind.getExternalUserid(), staffCheck.reason(),
+                    staffCheck.result());
+            }
             ensureOpenid(bind);
             redpackService.assertReady(code.getTenantId());
             QrcodePaymentOrder order = orderService.createOrder(ticket);
@@ -232,8 +241,12 @@ public class QrcodePaymentService {
     }
 
     private LandingModel reject(Long codeId, String uid, String reason) {
+        return reject(codeId, uid, reason, null);
+    }
+
+    private LandingModel reject(Long codeId, String uid, String reason, String staffResult) {
         try {
-            orderService.recordReject(codeId, uid, reason);
+            orderService.recordReject(codeId, uid, reason, staffResult);
         } catch (Exception e) {
             log.warn("[活码领奖] 拒绝记录写入失败 codeId={} reason={}", codeId, reason, e);
         }

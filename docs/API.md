@@ -1,6 +1,6 @@
 # FA-WSRS API 接口文档（终版 v1.0）
 
-> 扫描自后端控制器源码（M1-M5 全量，共 110 个接口）。约定：后台接口需 `Authorization: Bearer <token>` + `clientid: e5cd7e4891bf95d1d19206ce24a7b32e`；门店端 clientid 固定 `fawrsapp`；免登录接口无需 token。响应统一 `{code,msg,data}`（200 成功 / 401 未登录 / 403 无权限 / 500 业务异常）。ERP 厂商对接协议见 `docs/ERP-API.md`。
+> 以后端控制器源码为准并持续补充。约定：后台接口需 `Authorization: Bearer <token>` + `clientid: e5cd7e4891bf95d1d19206ce24a7b32e`；门店端 clientid 固定 `fawrsapp`；免登录接口无需 token。响应统一 `{code,msg,data}`（200 成功 / 401 未登录 / 403 无权限 / 500 业务异常）。ERP 厂商对接协议见 `docs/ERP-API.md`。
 
 ## 批发商·通知记录（本租户日志/接收人查看/本租户失败重发）
 
@@ -27,10 +27,12 @@
 | GET | `/store-api/sale/resolve/{barcode}` | 门店端 | 条码解析（扫码页即扫即显：商品/SKU/零售价快照） |
 | POST | `/store-api/sale/scan` | 门店端 | 扫溯源码报销售（验签+状态检查+scan_log 留痕，返回 SKU 与 qrcode.traceCode；历史厂家条码继续兼容） |
 | POST | `/store-api/sale/return` | 门店端 | 退货/作废（幂等；store/staff 可操作；商家只读不可） |
-| POST | `/store-api/sale/submit` | 门店端 | 报销售提交（幂等：同 requestId 返回原单；商家只读不可提交） |
+| POST | `/store-api/sale/submit` | 门店端 | 报销售提交（幂等：同 requestId 返回原单；店员/店长可报本店，商家可传名下 `storeId` 代报） |
 | GET | `/store-api/sale/{id}` | 门店端 | 单据详情（含明细与营业员；强制本店/名下范围） |
 
 销售上报明细优先传 `skuId` 与 `traceCodes`；`uniqueValues` 仅作为历史客户端兼容别名。新溯源码必须与明细 SKU 一致，数量按码数计算；历史无 SKU 码仍可按厂家条码匹配。扫码接口返回 `skuId`、`sku` 和 `qrcode.traceCode`，扫码动作本身不改码状态。
+
+V35 起提交体可传 `storeId`、`claimSalespersonId`：店员强制归属本人；店长未显式选择时使用门店 `accountSalespersonId`；商家必须选择名下门店，未显式选择员工时允许归属为空。`salespersonIds` 仅表示业绩店员，与领奖归属独立。
 
 ## 活码营销（企业后台，一物一码）
 
@@ -52,6 +54,7 @@
 | GET/POST | `/fawrs/qrcode/batch/{id}/export` | 后台 | 码值 Excel 导出（溯源码/单件码/厂家条码/两类序号/批次；POST 仅兼容旧版 Admin） |
 | GET | `/fawrs/qrcode/record/code/page` | 后台 | 码记录分页；`codeKind=TRACE`（默认，仅有溯源码）或 `ITEM`（仅有单件码），其余活动/商家/门店/状态筛选复用数据范围 |
 | GET | `/fawrs/qrcode/record/code/{id}` | 后台 | 码详情、扫码/上报/领取/支付时间线 |
+| POST | `/fawrs/qrcode/record/claim-owner/batch` | 后台 `fawrs:qrcode:claimOwner:edit` | `{codeIds}` 或 `{reportOrderNo}` 二选一，加 `claimSalespersonId/reason`；支付单创建前整批补录/改派并写审计，任一把关失败全部回滚 |
 | GET | `/fawrs/qrcode/record/scan/page` | 后台 | 扫码记录分页（正常+异常） |
 | GET | `/fawrs/qrcode/record/claim/page` | 后台 | 领取记录分页 |
 | GET | `/fawrs/qrcode/record/identity?type=claim\|payment\|bind&recordId=` | 后台 `fawrs:qrcode:identity` | 查看完整企微身份；再次校验租户和商家/门店数据范围，操作日志不保存响应体 |
@@ -119,6 +122,7 @@
 | 方法 | 路径 | 鉴权 | 说明 |
 |---|---|---|---|
 | PUT | `/fawrs/org/salesperson/default/{storeId}/{id}` | 后台 |  |
+| PUT | `/fawrs/org/salesperson/profile/{storeId}/{id}` | 后台 | 保存 `wecomUserId/wecomQrUrl` 领奖企微资料 |
 | GET | `/fawrs/org/salesperson/list/{storeId}` | 后台 |  |
 | PUT | `/fawrs/org/salesperson/reset-password/{storeId}/{id}` | 后台 |  |
 | PUT | `/fawrs/org/salesperson/status/{storeId}/{id}/{status}` | 后台 |  |
@@ -144,6 +148,7 @@
 | GET | `/fawrs/org/store/list` | 后台 |  |
 | PUT | `/fawrs/org/store/reset-password/{id}` | 后台 |  |
 | PUT | `/fawrs/org/store/status/{id}/{status}` | 后台 |  |
+| PUT | `/fawrs/org/store/claim-owner/{storeId}/{id}` | 后台 | 设置店长账号默认领奖归属；普通新增/编辑接口忽略 `accountSalespersonId` |
 | GET | `/fawrs/org/store/{id}` | 后台 |  |
 
 ## 门店端-营业员管理（门店账号全权管理；店员仅可查在岗列表用于报单归属）
@@ -153,6 +158,7 @@
 | POST | `/store-api/org/salesperson` | 门店端 | 新增店员（仅门店账号） |
 | PUT | `/store-api/org/salesperson/default/{id}` | 门店端 | 设为默认店员（仅门店账号） |
 | GET | `/store-api/org/salesperson/list` | 门店端 | 本店店员列表：store 看全部（管理）；staff 仅看在岗（报单归属选择） |
+| GET | `/store-api/org/store/list` | 商家 | 当前商家名下启用门店，用于代报选择 |
 | PUT | `/store-api/org/salesperson/reset-password/{id}` | 门店端 | 重置店员密码（仅门店账号） |
 | PUT | `/store-api/org/salesperson/status/{id}/{status}` | 门店端 | 停用(软删)/启用（仅门店账号） |
 

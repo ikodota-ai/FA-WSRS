@@ -43,6 +43,7 @@ export interface StoreVO {
   district: string;
   address: string;
   status: string;
+  accountSalespersonId?: number;
   createTime: string;
 }
 
@@ -69,6 +70,8 @@ export interface SalespersonVO {
   storeId: number;
   name: string;
   isDefault: string;
+  wecomUserId?: string;
+  wecomQrUrl?: string;
   status: string;
   password: string;
   createTime: string;

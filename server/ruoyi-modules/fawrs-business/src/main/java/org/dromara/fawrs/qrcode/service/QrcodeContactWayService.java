@@ -7,6 +7,8 @@ import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.tenant.helper.TenantHelper;
+import org.dromara.fawrs.org.domain.Salesperson;
+import org.dromara.fawrs.org.mapper.SalespersonMapper;
 import org.dromara.fawrs.qrcode.domain.QrcodeAddIntent;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.domain.QrcodeWeworkBind;
@@ -35,6 +37,7 @@ public class QrcodeContactWayService {
     private final QrcodeCustomerService customerService;
     private final TenantWeworkConfigService configService;
     private final WeworkApiClient weworkApiClient;
+    private final SalespersonMapper salespersonMapper;
 
     public record ContactQr(Long intentId, String qrUrl, LocalDateTime expireAt) {
     }
@@ -43,20 +46,42 @@ public class QrcodeContactWayService {
     }
 
     public ContactQr createOrReuse(QrcodeUniqueCode code) {
+        return createOrReuse(code, null);
+    }
+
+    public ContactQr createOrReuse(QrcodeUniqueCode code, Long claimSalespersonId) {
         return TenantHelper.dynamic(code.getTenantId(), () -> {
             TenantWeworkConfig config = configService.getByTenant(code.getTenantId());
             if (!configService.contactReady(config)) {
                 throw new ServiceException("企业微信客户联系尚未配置完整，请联系企业管理员");
             }
+            Salesperson claimOwner = null;
+            if (claimSalespersonId != null) {
+                claimOwner = salespersonMapper.selectById(claimSalespersonId);
+                if (claimOwner == null
+                    || !StringUtils.equals(claimOwner.getTenantId(), code.getTenantId())
+                    || (code.getReportStoreId() != null
+                        && !code.getReportStoreId().equals(claimOwner.getStoreId()))
+                    || !"0".equals(claimOwner.getStatus())
+                    || StringUtils.isBlank(claimOwner.getWecomUserid())) {
+                    throw new ServiceException("领奖归属员工尚未配置可用的企业微信成员");
+                }
+            }
             LocalDateTime now = LocalDateTime.now();
-            QrcodeAddIntent existing = intentMapper.selectOne(new LambdaQueryWrapper<QrcodeAddIntent>()
+            LambdaQueryWrapper<QrcodeAddIntent> existingQuery = new LambdaQueryWrapper<QrcodeAddIntent>()
                 .eq(QrcodeAddIntent::getTenantId, code.getTenantId())
                 .eq(QrcodeAddIntent::getCodeId, code.getId())
                 .eq(QrcodeAddIntent::getStatus, QrcodeAddIntent.STATUS_CREATED)
                 .gt(QrcodeAddIntent::getExpireTime, now)
                 .isNotNull(QrcodeAddIntent::getQrUrl)
                 .orderByDesc(QrcodeAddIntent::getId)
-                .last("limit 1"));
+                .last("limit 1");
+            if (claimSalespersonId == null) {
+                existingQuery.isNull(QrcodeAddIntent::getClaimSalespersonId);
+            } else {
+                existingQuery.eq(QrcodeAddIntent::getClaimSalespersonId, claimSalespersonId);
+            }
+            QrcodeAddIntent existing = intentMapper.selectOne(existingQuery);
             if (existing != null) {
                 return new ContactQr(existing.getId(), existing.getQrUrl(), existing.getExpireTime());
             }
@@ -68,6 +93,7 @@ public class QrcodeContactWayService {
             QrcodeAddIntent intent = new QrcodeAddIntent();
             intent.setTenantId(code.getTenantId());
             intent.setCodeId(code.getId());
+            intent.setClaimSalespersonId(claimSalespersonId);
             intent.setUniqueValue(code.getUniqueValue());
             intent.setStateHash(DigestUtil.sha256Hex(state));
             intent.setStatus(QrcodeAddIntent.STATUS_CREATED);
@@ -75,8 +101,10 @@ public class QrcodeContactWayService {
             intent.setCreateTime(now);
             intentMapper.insert(intent);
             try {
-                JSONObject result = weworkApiClient.addContactWay(config, state,
-                    List.of(config.getContactUserids().split("[,，]")));
+                List<String> userIds = claimOwner == null
+                    ? List.of(config.getContactUserids().split("[,，]"))
+                    : List.of(claimOwner.getWecomUserid());
+                JSONObject result = weworkApiClient.addContactWay(config, state, userIds);
                 intent.setConfigId(result.getStr("config_id"));
                 intent.setQrUrl(result.getStr("qr_code"));
                 if (StringUtils.isBlank(intent.getQrUrl())) {
@@ -119,8 +147,15 @@ public class QrcodeContactWayService {
             }
 
             LocalDateTime now = LocalDateTime.now();
+            String contactUserid = null;
+            if (intent.getClaimSalespersonId() != null) {
+                Salesperson owner = salespersonMapper.selectById(intent.getClaimSalespersonId());
+                if (owner != null && StringUtils.equals(owner.getTenantId(), tenantId)) {
+                    contactUserid = owner.getWecomUserid();
+                }
+            }
             QrcodeWeworkCustomer customer = customerService.ensureCustomer(
-                tenantId, externalUserid, null, "ADD_EVENT");
+                tenantId, externalUserid, contactUserid, "ADD_EVENT");
             QrcodeWeworkBind bind = new QrcodeWeworkBind();
             bind.setIntentId(intent.getId());
             bind.setCustomerId(customer.getId());
@@ -131,7 +166,7 @@ public class QrcodeContactWayService {
             bind.setExternalUseridHash(DigestUtil.sha256Hex(externalUserid));
             bind.setBindSource("ADD_EVENT");
             bind.setVerified("1");
-            bind.setContactUserid(customer.getContactUserid());
+            bind.setContactUserid(StringUtils.defaultIfBlank(contactUserid, customer.getContactUserid()));
             bind.setCreateTime(now);
             bind.setLastSeenTime(now);
             bindMapper.insert(bind);

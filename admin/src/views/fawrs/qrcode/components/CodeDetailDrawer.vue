@@ -43,9 +43,16 @@
           <el-descriptions-item label="销售数量">{{ detail.saleOrder?.totalQty ?? '-' }}</el-descriptions-item>
           <el-descriptions-item label="销售金额">{{ money(detail.saleOrder?.totalAmount) }}</el-descriptions-item>
           <el-descriptions-item label="上报操作人">{{ detail.code.reportOperatorName || '历史数据未记录' }}</el-descriptions-item>
+          <el-descriptions-item label="领奖归属">{{ detail.code.claimSalespersonName || '未指定' }}</el-descriptions-item>
+          <el-descriptions-item label="归属来源">{{ claimOwnerSourceText(detail.code.claimOwnerSource) }}</el-descriptions-item>
+          <el-descriptions-item label="归属分配时间">{{ detail.code.claimOwnerAssignedTime || '-' }}</el-descriptions-item>
           <el-descriptions-item label="退货 / 作废单号">{{ detail.code.returnOrderNo || '-' }}</el-descriptions-item>
           <el-descriptions-item label="退货标记时间" :span="2">{{ detail.code.returnTime || '-' }}</el-descriptions-item>
         </el-descriptions>
+        <div class="owner-actions">
+          <el-button v-if="canAssignOwner" type="primary" plain size="small" @click="assignVisible = true">补录 / 改派领奖归属</el-button>
+          <span v-else-if="detail.code.status === '1' && detail.paymentOrders?.length" class="record-subtext">已创建支付单，不能再改派领奖归属。</span>
+        </div>
 
         <el-divider content-position="left">流转时间线</el-divider>
         <el-timeline v-if="detail.timeline?.length">
@@ -85,6 +92,19 @@
               >
             </template>
           </el-table-column>
+        </el-table>
+
+        <el-divider content-position="left">归属补录 / 改派审计</el-divider>
+        <el-table :data="detail.claimOwnerLogs || []" border size="small" empty-text="暂无改派记录" class="mb-3">
+          <el-table-column label="时间" prop="createTime" width="165" />
+          <el-table-column label="原归属" min-width="110">
+            <template #default="scope">{{ ownerName(scope.row.oldSalespersonName, scope.row.oldSalespersonId) }}</template>
+          </el-table-column>
+          <el-table-column label="新归属" min-width="110">
+            <template #default="scope">{{ ownerName(scope.row.newSalespersonName, scope.row.newSalespersonId) }}</template>
+          </el-table-column>
+          <el-table-column label="原因" prop="changeReason" min-width="180" show-overflow-tooltip />
+          <el-table-column label="操作人" prop="operatorName" width="110" show-overflow-tooltip />
         </el-table>
         <div v-if="detail.bindings?.length" class="binding-list">
           <span v-for="binding in detail.bindings" :key="binding.id" class="binding-chip">
@@ -149,6 +169,13 @@
       </template>
       <el-empty v-else-if="!loading" description="未找到码档案" />
     </div>
+    <ClaimOwnerAssignDialog
+      v-model="assignVisible"
+      :store-id="detail?.code.storeId"
+      :code-id="detail?.code.id"
+      :current-salesperson-id="detail?.code.claimSalespersonId"
+      @assigned="handleOwnerAssigned"
+    />
     <CustomerIdentityDialog v-model="identityVisible" :type="identityType" :record-id="identityRecordId" />
   </el-drawer>
 </template>
@@ -157,7 +184,10 @@
 import { computed, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { getCodeRecord, QrcodeCodeDetail, QrcodeIdentityType, QrcodePaymentRecord, syncPaymentRecord } from '@/api/fawrs/qrcodeRecord';
+import { checkPermi } from '@/utils/permission';
+import ClaimOwnerAssignDialog from './ClaimOwnerAssignDialog.vue';
 import CustomerIdentityDialog from './CustomerIdentityDialog.vue';
+import { canEditClaimOwner, claimOwnerSourceText } from '../claimOwnerFormat';
 
 const props = defineProps<{ modelValue: boolean; codeId?: number }>();
 const emit = defineEmits<{
@@ -170,6 +200,7 @@ const detail = ref<QrcodeCodeDetail>();
 const identityVisible = ref(false);
 const identityType = ref<QrcodeIdentityType>('claim');
 const identityRecordId = ref<number>();
+const assignVisible = ref(false);
 
 const visible = computed({
   get: () => props.modelValue,
@@ -177,6 +208,7 @@ const visible = computed({
 });
 
 const product = computed<Record<string, any>>(() => detail.value?.product || {});
+const canAssignOwner = computed(() => canEditClaimOwner(detail.value, checkPermi(['fawrs:qrcode:claimOwner:edit'])));
 
 watch([() => props.modelValue, () => props.codeId], ([opened, codeId]) => {
   if (opened && codeId) loadDetail(codeId);
@@ -220,6 +252,16 @@ async function syncPayment(payment: QrcodePaymentRecord) {
   } finally {
     syncingPaymentId.value = undefined;
   }
+}
+
+async function handleOwnerAssigned() {
+  if (props.codeId) await loadDetail(props.codeId);
+  emit('changed');
+}
+
+function ownerName(name?: string, id?: number) {
+  if (name) return name;
+  return id ? `员工 #${id}` : '未指定';
 }
 
 function paymentTerminal(status: string) {
@@ -333,6 +375,13 @@ function money(value?: any) {
   background: var(--el-fill-color-light);
   color: var(--el-text-color-regular);
   font-size: 12px;
+}
+
+.owner-actions {
+  display: flex;
+  justify-content: flex-end;
+  min-height: 24px;
+  margin-top: 8px;
 }
 
 .raw-records {

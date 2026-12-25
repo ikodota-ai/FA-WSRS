@@ -1,5 +1,8 @@
 package org.dromara.fawrs;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.redis.utils.RedisUtils;
@@ -34,7 +37,9 @@ import org.dromara.fawrs.qrcode.service.QrcodePaymentService;
 import org.dromara.fawrs.qrcode.service.QrcodePrizeService;
 import org.dromara.fawrs.qrcode.service.QrcodeReportService;
 import org.dromara.fawrs.qrcode.service.QrcodeSignService;
+import org.dromara.fawrs.qrcode.service.QrcodeStaffWecomService;
 import org.dromara.fawrs.qrcode.service.QrcodeTransferAuthService;
+import org.dromara.fawrs.qrcode.service.StaffCheckResult;
 import org.dromara.fawrs.qrcode.service.TenantWeworkConfigService;
 import org.dromara.fawrs.qrcode.service.WeworkApiClient;
 import org.dromara.fawrs.sales.domain.SaleOrder;
@@ -50,6 +55,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.jdbc.Sql;
@@ -74,6 +80,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -126,14 +134,22 @@ class QrcodeClaimOrderIntegrationTest {
     private SaleOrderQrcodeMapper saleOrderQrcodeMapper;
     @Autowired
     private FawrsPlatformConfigMapper platformConfigMapper;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private ObjectMapper objectMapper;
 
     @MockitoBean
     private RedpackService redpackService;
     @MockitoBean
     private WeworkApiClient weworkApiClient;
+    @MockitoBean
+    private QrcodeStaffWecomService staffWecomService;
 
     @BeforeEach
     void cleanClaimLocks() {
+        lenient().when(staffWecomService.check(any(), any(), any())).thenReturn(
+            new StaffCheckResult(true, "DISABLED", null, null));
         deleteClaimLocks();
     }
 
@@ -302,6 +318,71 @@ class QrcodeClaimOrderIntegrationTest {
             ticketService.issue(unreported.bindId(), unreported.codeId())));
         assertTrue(paymentOrders(claimed.codeId()).isEmpty());
         assertTrue(paymentOrders(unreported.codeId()).isEmpty());
+    }
+
+    @Test
+    void staffWecomRejectionStopsBeforeOpenidReadyPaymentOrderAndBudget() {
+        seedActivity(0L, 1, null);
+        CodeFixture fixture = seedReportedCode("SYORDER0030", UID);
+        jdbcTemplate.update("update qrcode_unique_code set claim_salesperson_id = 900001 where id = ?",
+            fixture.codeId());
+        when(redpackService.send(any())).thenReturn(success());
+        when(staffWecomService.check(any(), any(), eq(UID))).thenReturn(
+            new StaffCheckResult(false, "NOT_FOLLOWING", "请先添加归属员工", null));
+
+        LandingModel result = paymentService.claimByTicket(
+            ticketService.issue(fixture.bindId(), fixture.codeId()).token(), null, null);
+
+        assertTrue(result.title().contains("请先添加归属员工"), result.title());
+        assertTrue(paymentOrders(fixture.codeId()).isEmpty());
+        assertEquals(0L, activity().getBudgetUsedFen());
+        verify(redpackService, never()).assertReady(any());
+        verify(redpackService, never()).send(any());
+        Integer ownerId = jdbcTemplate.queryForObject("select claim_salesperson_id from qrcode_claim_log "
+            + "where code_id = ? order by id desc limit 1", Integer.class, fixture.codeId());
+        String staffResult = jdbcTemplate.queryForObject("select wecom_staff_result from qrcode_claim_log "
+            + "where code_id = ? order by id desc limit 1", String.class, fixture.codeId());
+        assertEquals(900001, ownerId);
+        assertEquals("NOT_FOLLOWING", staffResult);
+    }
+
+    @Test
+    void activityNormalizesStaffCheckAndRejectsUnsupportedMallMode() {
+        seedActivity(0L, 1, null);
+        QrcodeActivity body = TenantHelper.dynamic(TENANT_A, () -> activityService.detail(ACTIVITY_ID));
+        body.setMallMode("STRICT");
+        ServiceException rejected = assertThrows(ServiceException.class,
+            () -> TenantHelper.dynamic(TENANT_A, () -> activityService.edit(ACTIVITY_ID, body)));
+        assertTrue(rejected.getMessage().contains("商城"), rejected.getMessage());
+
+        body.setMallMode("OFF");
+        body.setWecomStaffCheck("1");
+        TenantHelper.dynamic(TENANT_A, () -> activityService.edit(ACTIVITY_ID, body));
+        assertEquals("1", activity().getWecomStaffCheck());
+        assertEquals("OFF", activity().getMallMode());
+
+        body.setWecomStaffCheck(null);
+        body.setMallMode(null);
+        TenantHelper.dynamic(TENANT_A, () -> activityService.edit(ACTIVITY_ID, body));
+        assertEquals("0", activity().getWecomStaffCheck());
+        assertEquals("OFF", activity().getMallMode());
+    }
+
+    @Test
+    void wecomOpenPlatformAppidCanBeSavedAndReturnedMaskedView() throws Exception {
+        WeworkConfigBody body = wxTransferBody("wx-transfer-app", "SCENE-001",
+            "0123456789abcdef0123456789abcdef", "private-key-content",
+            "cert-serial-001", "public-key-content");
+        ObjectMapper strictMapper = objectMapper.copy()
+            .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+        ObjectNode json = (ObjectNode) strictMapper.readTree(strictMapper.writeValueAsString(body));
+        json.put("openPlatformAppid", "wx-open-platform-001");
+        WeworkConfigBody withAppid = strictMapper.treeToValue(json, WeworkConfigBody.class);
+
+        weworkConfigService.save(TENANT_A, withAppid);
+
+        assertEquals("wx-open-platform-001",
+            weworkConfigService.maskedView(TENANT_A).get("openPlatformAppid"));
     }
 
     @Test

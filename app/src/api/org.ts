@@ -1,9 +1,10 @@
 import { request } from './request';
 import type { Salesperson } from './types';
 
-/** 本店营业员列表（store 看全部；staff 仅在岗） */
-export function listSalespersons(): Promise<Salesperson[]> {
-  return request<Salesperson[]>({ url: '/store-api/org/salesperson/list' });
+/** 营业员列表；商家必须传 storeId，门店/店员使用本人门店 */
+export function listSalespersons(storeId?: number): Promise<Salesperson[]> {
+  const query = storeId ? '?storeId=' + encodeURIComponent(String(storeId)) : '';
+  return request<Salesperson[]>({ url: '/store-api/org/salesperson/list' + query });
 }
 
 /** 新增营业员（仅门店账号） */

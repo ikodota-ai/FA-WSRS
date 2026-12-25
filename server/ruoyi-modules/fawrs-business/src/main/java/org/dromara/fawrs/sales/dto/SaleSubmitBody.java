@@ -27,6 +27,12 @@ public class SaleSubmitBody {
     /** 营业员id列表（可多选；店员身份时自动含当前店员） */
     private List<Long> salespersonIds;
 
+    /** 商家代报时必填；店员/店长忽略客户端门店 */
+    private Long storeId;
+
+    /** 本次领奖归属员工；店员强制本人，店长未选时使用店长账号默认档案 */
+    private Long claimSalespersonId;
+
     @Data
     public static class ItemInput {
         /** 厂家条码；无码补报时与 skuId 至少一个非空 */

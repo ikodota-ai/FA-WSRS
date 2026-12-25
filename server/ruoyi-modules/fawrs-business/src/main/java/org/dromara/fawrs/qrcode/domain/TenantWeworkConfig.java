@@ -35,6 +35,8 @@ public class TenantWeworkConfig {
     private String transferMode;
     /** 企业微信 corpid */
     private String corpId;
+    /** unionid 所属微信开放平台应用 AppID（可选） */
+    private String openPlatformAppid;
     /** 企微应用 secret（AES 加密存储） */
     private String corpSecretEnc;
     /** 企微自建应用 agentid（OAuth 换 external_userid/消息发送） */

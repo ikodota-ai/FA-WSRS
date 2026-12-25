@@ -1,0 +1,1 @@
+export { reassignClaimOwner } from './qrcodeRecord';

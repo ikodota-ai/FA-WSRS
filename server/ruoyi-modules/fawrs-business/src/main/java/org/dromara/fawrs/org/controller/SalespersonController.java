@@ -76,4 +76,13 @@ public class SalespersonController {
         salespersonService.resetPassword(id, storeId, body.get("password"));
         return R.ok();
     }
+
+    @PutMapping("/profile/{storeId}/{id}")
+    public R<Void> updateProfile(@PathVariable Long storeId, @PathVariable Long id,
+                                 @RequestBody Map<String, String> body) {
+        checkStoreVisible(storeId);
+        salespersonService.updateWecomProfile(id, storeId,
+            body.get("wecomUserId"), body.get("wecomQrUrl"));
+        return R.ok();
+    }
 }

@@ -59,6 +59,7 @@ public class TenantWeworkConfigService {
         Map<String, Object> view = new HashMap<>();
         view.put("provider", config == null ? TenantWeworkConfig.PROVIDER_MOCK : config.getProvider());
         view.put("corpId", config == null ? null : config.getCorpId());
+        view.put("openPlatformAppid", config == null ? null : config.getOpenPlatformAppid());
         view.put("mchId", config == null ? null : config.getMchId());
         view.put("transferMode", config == null ? null : config.getTransferMode());
         view.put("transferAppid", config == null ? null : config.getTransferAppid());
@@ -184,6 +185,9 @@ public class TenantWeworkConfigService {
             }
         }
         config.setCorpId(StringUtils.trimToNull(body.corpId()));
+        if (body.openPlatformAppid() != null) {
+            config.setOpenPlatformAppid(StringUtils.trimToNull(body.openPlatformAppid()));
+        }
         config.setContactConfigId(StringUtils.trimToNull(body.contactConfigId()));
         config.setContactQrUrl(StringUtils.trimToNull(body.contactQrUrl()));
         config.setAgentId(StringUtils.trimToNull(body.agentId()));

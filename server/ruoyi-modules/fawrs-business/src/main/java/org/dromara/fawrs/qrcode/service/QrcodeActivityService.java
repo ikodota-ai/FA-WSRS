@@ -56,6 +56,8 @@ public class QrcodeActivityService {
     public Long create(QrcodeActivity activity) {
         boolean claimEnabled = resolveClaimEnabled(activity.getClaimEnabled(), true);
         activity.setClaimEnabled(claimEnabled ? "1" : "0");
+        activity.setWecomStaffCheck(normalizeWecomStaffCheck(activity.getWecomStaffCheck()));
+        activity.setMallMode(normalizeMallMode(activity.getMallMode()));
         validateClaimConfig(activity, false);
         if (!claimEnabled) {
             activity.setRewardRule(null);
@@ -86,6 +88,8 @@ public class QrcodeActivityService {
         boolean claimEnabled = resolveClaimEnabled(body.getClaimEnabled(),
             QrcodeActivity.claimEnabled(activity));
         body.setClaimEnabled(claimEnabled ? "1" : "0");
+        body.setWecomStaffCheck(normalizeWecomStaffCheck(body.getWecomStaffCheck()));
+        body.setMallMode(normalizeMallMode(body.getMallMode()));
         validateClaimConfig(body, false);
         body.setId(activity.getId());
         body.setTenantId(activity.getTenantId());
@@ -93,6 +97,8 @@ public class QrcodeActivityService {
         update.setId(activity.getId());
         update.setName(body.getName());
         update.setClaimEnabled(body.getClaimEnabled());
+        update.setWecomStaffCheck(body.getWecomStaffCheck());
+        update.setMallMode(body.getMallMode());
         update.setClaimStartTime(body.getClaimStartTime());
         update.setClaimEndTime(body.getClaimEndTime());
         update.setRewardRule(claimEnabled ? body.getRewardRule() : null);
@@ -111,6 +117,23 @@ public class QrcodeActivityService {
         } else if (QrcodePrizeService.isPool(body.getRewardRule()) && body.getPrizes() != null) {
             prizeService.savePrizes(body, body.getPrizes(), true);
         }
+    }
+
+    static String normalizeWecomStaffCheck(String value) {
+        if (StringUtils.isBlank(value)) {
+            return "0";
+        }
+        if (!"0".equals(value) && !"1".equals(value)) {
+            throw new ServiceException("当前员工企微校验开关只能为 0 或 1");
+        }
+        return value;
+    }
+
+    static String normalizeMallMode(String value) {
+        if (StringUtils.isBlank(value) || "OFF".equals(value)) {
+            return "OFF";
+        }
+        throw new ServiceException("当前版本商城分销检查仅支持 OFF，请关闭后再保存");
     }
 
     /**

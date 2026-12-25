@@ -11,6 +11,7 @@ delete from qrcode_wework_bind;
 delete from qrcode_wework_customer;
 delete from qrcode_scan_log;
 delete from sale_order_qrcode;
+delete from qrcode_claim_owner_log;
 delete from qrcode_unique_code;
 delete from qrcode_batch_item;
 delete from qrcode_batch;

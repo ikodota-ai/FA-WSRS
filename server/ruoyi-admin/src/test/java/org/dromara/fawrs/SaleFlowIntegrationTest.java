@@ -64,7 +64,12 @@ class SaleFlowIntegrationTest {
     }
 
     private JsonNode submit(String token, String requestId, String itemsJson) throws Exception {
-        String body = "{\"requestId\":\"" + requestId + "\",\"items\":" + itemsJson + "}";
+        return submit(token, requestId, itemsJson, "");
+    }
+
+    private JsonNode submit(String token, String requestId, String itemsJson, String extraFields) throws Exception {
+        String extra = extraFields == null || extraFields.isBlank() ? "" : "," + extraFields;
+        String body = "{\"requestId\":\"" + requestId + "\",\"items\":" + itemsJson + extra + "}";
         MvcResult result = mockMvc.perform(post("/store-api/sale/submit")
                 .headers(auth(token))
                 .contentType(MediaType.APPLICATION_JSON)
@@ -155,15 +160,24 @@ class SaleFlowIntegrationTest {
     }
 
     @Test
-    @DisplayName("商家只读：不能提交报销售，可查名下单据")
-    void merchantReadOnly() throws Exception {
+    @DisplayName("商家代报：必须选择本人门店，可提交并查询名下单据")
+    void merchantCanSubmitForOwnStore() throws Exception {
         String token = login("merchant", "M001", null);
         JsonNode resp = submit(token, "req-mer-001", "[{\"barcode\":\"690000000001\",\"qty\":1}]");
-        assertEquals(403, resp.get("code").asInt(), "商家提交应被拒：" + resp);
+        assertEquals(500, resp.get("code").asInt(), "商家未选门店应被拒：" + resp);
+        assertTrue(resp.get("msg").asText().contains("门店"), resp.get("msg").asText());
+
+        resp = submit(token, "req-mer-002", "[{\"barcode\":\"690000000001\",\"qty\":1}]",
+            "\"storeId\":900001,\"claimSalespersonId\":900002,\"salespersonIds\":[900001]");
+        assertEquals(200, resp.get("code").asInt(), "商家选择本人门店后应可提交：" + resp);
+        long orderId = resp.get("data").get("orderId").asLong();
+        JsonNode detail = detail(token, orderId);
+        assertEquals("王小花", detail.at("/data/salespersons/0/salespersonName").asText(),
+            "业绩多选应仍只记录王小花，与领奖归属李小明独立");
 
         JsonNode pageResp = page(token);
         assertEquals(200, pageResp.get("code").asInt(), "商家查单应允许：" + pageResp);
-        assertEquals(0, pageResp.get("total").asInt());
+        assertEquals(1, pageResp.get("total").asInt());
     }
 
     @Test

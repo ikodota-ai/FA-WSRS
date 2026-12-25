@@ -34,6 +34,10 @@ public class QrcodeActivity {
     /** 状态（0草稿/1启用/2停用/3结束） */
     private String status;
     private String claimEnabled;
+    /** 是否校验顾客添加当前领奖员工（0否 1是） */
+    private String wecomStaffCheck;
+    /** 商城分销检查模式；V35 仅支持 OFF */
+    private String mallMode;
     /** 领奖开始时间 */
     private LocalDateTime claimStartTime;
     /** 领奖结束时间 */

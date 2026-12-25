@@ -9,7 +9,10 @@ import org.dromara.fawrs.qrcode.gateway.RedpackService;
 import org.dromara.fawrs.qrcode.gateway.RedpackStatus;
 import org.dromara.fawrs.qrcode.service.QrcodeSignService;
 import org.dromara.fawrs.qrcode.service.QrcodeContactWayService;
+import org.dromara.fawrs.qrcode.service.QrcodeCustomerService;
+import org.dromara.fawrs.qrcode.service.QrcodeCustomerSessionService;
 import org.dromara.fawrs.qrcode.service.QrcodeLandingService;
+import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.service.TenantWeworkConfigService;
 import org.dromara.fawrs.qrcode.service.WeworkApiClient;
 import org.dromara.fawrs.wechatopen.service.WXBizMsgCrypt;
@@ -66,6 +69,8 @@ class WeworkClaimIntentIntegrationTest {
 
     private static HttpServer stub;
     private static final List<String> STUB_REQUESTS = new CopyOnWriteArrayList<>();
+    private static volatile boolean failContactWay;
+    private static volatile String externalContactBody;
 
     @Autowired
     private MockMvc mockMvc;
@@ -81,6 +86,10 @@ class WeworkClaimIntentIntegrationTest {
     private QrcodeContactWayService contactWayService;
     @Autowired
     private QrcodeLandingService landingService;
+    @Autowired
+    private QrcodeCustomerService customerService;
+    @Autowired
+    private QrcodeCustomerSessionService customerSessionService;
 
     @MockitoBean
     private RedpackService redpackService;
@@ -90,8 +99,16 @@ class WeworkClaimIntentIntegrationTest {
         stub = HttpServer.create(new InetSocketAddress("127.0.0.1", 18099), 0);
         stub.createContext("/cgi-bin/gettoken", exchange -> respond(exchange,
             "{\"errcode\":0,\"access_token\":\"STUB_TOKEN_INTENT\",\"expires_in\":7200}"));
-        stub.createContext("/cgi-bin/externalcontact/add_contact_way", exchange -> respond(exchange,
-            "{\"errcode\":0,\"config_id\":\"cfg-temp-1\",\"qr_code\":\"https://img.test/dynamic-qr.png\"}"));
+        stub.createContext("/cgi-bin/externalcontact/add_contact_way", exchange -> {
+            if (failContactWay) {
+                respond(exchange, "{\"errcode\":40001,\"errmsg\":\"stub contact way failure\"}");
+            } else {
+                respond(exchange, "{\"errcode\":0,\"config_id\":\"cfg-temp-1\","
+                    + "\"qr_code\":\"https://img.test/dynamic-qr.png\"}");
+            }
+        });
+        stub.createContext("/cgi-bin/externalcontact/get", exchange ->
+            respond(exchange, externalContactBody));
         stub.createContext("/cgi-bin/externalcontact/send_welcome_msg", exchange -> respond(exchange,
             "{\"errcode\":0,\"errmsg\":\"ok\"}"));
         stub.createContext("/cgi-bin/externalcontact/convert_to_openid", exchange -> respond(exchange,
@@ -109,6 +126,10 @@ class WeworkClaimIntentIntegrationTest {
     @BeforeEach
     void setUp() {
         STUB_REQUESTS.clear();
+        failContactWay = false;
+        externalContactBody = "{\"errcode\":0,\"external_contact\":{\"external_userid\":\""
+            + EXTERNAL_UID + "\",\"unionid\":\"union-claim-intent-1\"},"
+            + "\"follow_user\":[{\"userid\":\"STAFF_A\"}]}";
         doNothing().when(redpackService).assertReady(anyString());
         when(redpackService.send(any())).thenReturn(
             new RedpackResult(RedpackStatus.SUCCESS, "MOCK-INTENT-ORDER", null, null));
@@ -181,6 +202,133 @@ class WeworkClaimIntentIntegrationTest {
 
         assertEquals(1, intentCount());
         assertEquals(1, requestsTo("/cgi-bin/externalcontact/add_contact_way").size());
+    }
+
+    @Test
+    void ownerSpecificContactWayUsesOnlyClaimOwnerAndPersistsIntent() throws Exception {
+        seedReportedCode(UNIQUE_VALUE);
+        jdbcTemplate.update("update salesperson set wecom_userid = 'STAFF_A' where id = 900001");
+        Long codeId = jdbcTemplate.queryForObject(
+            "select id from qrcode_unique_code where unique_value = ?", Long.class, UNIQUE_VALUE);
+        QrcodeUniqueCode code = new QrcodeUniqueCode();
+        code.setId(codeId);
+        code.setTenantId(TENANT_A);
+        code.setActivityId(900001L);
+        code.setUniqueValue(UNIQUE_VALUE);
+
+        contactWayService.createOrReuse(code, 900001L);
+
+        List<String> requests = requestsTo("/cgi-bin/externalcontact/add_contact_way");
+        assertEquals(1, requests.size(), requests.toString());
+        var requestJson = objectMapper.readTree(bodyOf(requests.get(0)));
+        assertEquals(1, requestJson.path("user").size(), requestJson.toString());
+        assertEquals("STAFF_A", requestJson.path("user").get(0).asText());
+        assertEquals(900001L, jdbcTemplate.queryForObject(
+            "select claim_salesperson_id from qrcode_add_intent where code_id = ? order by id desc limit 1",
+            Long.class, codeId));
+    }
+
+    @Test
+    void landingWithStaffCheckUsesClaimOwnerContactWay() throws Exception {
+        seedReportedCode(UNIQUE_VALUE);
+        jdbcTemplate.update("update qrcode_activity set wecom_staff_check = '1' where id = 900001");
+        jdbcTemplate.update("update salesperson set wecom_userid = 'STAFF_A' where id = 900001");
+        Long codeId = jdbcTemplate.queryForObject(
+            "select id from qrcode_unique_code where unique_value = ?", Long.class, UNIQUE_VALUE);
+        jdbcTemplate.update("update qrcode_unique_code set claim_salesperson_id = ? where id = ?",
+            900001L, codeId);
+        String sign = signService.sign(TENANT_A, UNIQUE_VALUE, 900001L);
+
+        var landing = landingService.landing(UNIQUE_VALUE, sign, "127.0.0.1", "JUnit");
+
+        assertEquals("https://img.test/dynamic-qr.png", landing.contactQrUrl());
+        List<String> requests = requestsTo("/cgi-bin/externalcontact/add_contact_way");
+        assertEquals(1, requests.size(), requests.toString());
+        var requestJson = objectMapper.readTree(bodyOf(requests.get(0)));
+        assertEquals(1, requestJson.path("user").size(), requestJson.toString());
+        assertEquals("STAFF_A", requestJson.path("user").get(0).asText());
+        assertEquals(900001L, jdbcTemplate.queryForObject(
+            "select claim_salesperson_id from qrcode_add_intent where code_id = ? order by id desc limit 1",
+            Long.class, codeId));
+    }
+
+    @Test
+    void contactWayFailureFallsBackToOwnerStaticQrAndAsksCustomerToRescan() throws Exception {
+        seedReportedCode(UNIQUE_VALUE);
+        jdbcTemplate.update("update qrcode_activity set wecom_staff_check = '1' where id = 900001");
+        jdbcTemplate.update("update salesperson set wecom_userid = 'STAFF_A', "
+            + "wecom_qr_url = 'https://img.test/staff-a-qr.png' where id = 900001");
+        Long codeId = jdbcTemplate.queryForObject(
+            "select id from qrcode_unique_code where unique_value = ?", Long.class, UNIQUE_VALUE);
+        jdbcTemplate.update("update qrcode_unique_code set claim_salesperson_id = ? where id = ?",
+            900001L, codeId);
+        failContactWay = true;
+        String sign = signService.sign(TENANT_A, UNIQUE_VALUE, 900001L);
+
+        var landing = landingService.landing(UNIQUE_VALUE, sign, "127.0.0.1", "JUnit");
+
+        assertEquals("https://img.test/staff-a-qr.png", landing.contactQrUrl());
+        assertTrue(landing.detail().contains("重新扫"), landing.detail());
+    }
+
+    @Test
+    void identifiedCustomerNotFollowingOwnerSeesOwnerQrInsteadOfClaimAction() throws Exception {
+        seedReportedCode(UNIQUE_VALUE);
+        jdbcTemplate.update("update qrcode_activity set wecom_staff_check = '1' where id = 900001");
+        jdbcTemplate.update("update salesperson set wecom_userid = 'STAFF_A' where id = 900001");
+        Long codeId = jdbcTemplate.queryForObject(
+            "select id from qrcode_unique_code where unique_value = ?", Long.class, UNIQUE_VALUE);
+        jdbcTemplate.update("update qrcode_unique_code set claim_salesperson_id = ? where id = ?",
+            900001L, codeId);
+        externalContactBody = "{\"errcode\":0,\"external_contact\":{\"external_userid\":\""
+            + EXTERNAL_UID + "\"},\"follow_user\":[{\"userid\":\"STAFF_B\"}]}";
+        var customer = customerService.ensureCustomer(TENANT_A, EXTERNAL_UID, null, "TEST");
+        String sessionId = customerSessionService.createSession(
+            customer.getId(), TENANT_A, customer.getExternalUseridHash());
+        String sign = signService.sign(TENANT_A, UNIQUE_VALUE, 900001L);
+
+        var landing = landingService.landing(UNIQUE_VALUE, sign, sessionId, "127.0.0.1", "JUnit");
+
+        assertNull(landing.actionUrl(), "未添加归属员工时不得直接展示领取按钮");
+        assertEquals("https://img.test/dynamic-qr.png", landing.contactQrUrl());
+        assertEquals(1, requestsTo("/cgi-bin/externalcontact/get").size());
+        var contactRequest = objectMapper.readTree(bodyOf(
+            requestsTo("/cgi-bin/externalcontact/add_contact_way").get(0)));
+        assertEquals("STAFF_A", contactRequest.path("user").get(0).asText());
+    }
+
+    @Test
+    void identifiedCustomerFollowingOwnerSeesClaimAction() throws Exception {
+        seedReportedCode(UNIQUE_VALUE);
+        jdbcTemplate.update("update qrcode_activity set wecom_staff_check = '1' where id = 900001");
+        jdbcTemplate.update("update salesperson set wecom_userid = 'STAFF_A' where id = 900001");
+        Long codeId = jdbcTemplate.queryForObject(
+            "select id from qrcode_unique_code where unique_value = ?", Long.class, UNIQUE_VALUE);
+        jdbcTemplate.update("update qrcode_unique_code set claim_salesperson_id = ? where id = ?",
+            900001L, codeId);
+        var customer = customerService.ensureCustomer(TENANT_A, EXTERNAL_UID, null, "TEST");
+        String sessionId = customerSessionService.createSession(
+            customer.getId(), TENANT_A, customer.getExternalUseridHash());
+        String sign = signService.sign(TENANT_A, UNIQUE_VALUE, 900001L);
+
+        var landing = landingService.landing(UNIQUE_VALUE, sign, sessionId, "127.0.0.1", "JUnit");
+
+        assertTrue(landing.actionUrl() != null && landing.actionUrl().contains("/fawrs/qrcode/claim"),
+            landing.actionUrl());
+        assertNull(landing.contactQrUrl());
+    }
+
+    @Test
+    void staffCheckWithoutOwnerDoesNotUsePublicContactWay() throws Exception {
+        seedReportedCode(UNIQUE_VALUE);
+        jdbcTemplate.update("update qrcode_activity set wecom_staff_check = '1' where id = 900001");
+        String sign = signService.sign(TENANT_A, UNIQUE_VALUE, 900001L);
+
+        var landing = landingService.landing(UNIQUE_VALUE, sign, "127.0.0.1", "JUnit");
+
+        assertNull(landing.contactQrUrl());
+        assertTrue(landing.title().contains("归属员工"), landing.title());
+        assertEquals(0, requestsTo("/cgi-bin/externalcontact/add_contact_way").size());
     }
 
     @Test

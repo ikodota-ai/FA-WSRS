@@ -1,8 +1,6 @@
 # FA-WSRS 数据字典（业务表）
 
-> 生成自开发库 `fawrs`（MySQL 5.7），随 V1-V10 迁移脚本演进；框架表（sys_*）见 RuoYi-Vue-Plus 官方文档。
-
-共 27 张业务表。
+> 生成自开发库 `fawrs`（MySQL 5.7），随 V1-V35 迁移脚本持续演进；增量字段见各版本升级说明，框架表（sys_*）见 RuoYi-Vue-Plus 官方文档。
 
 ## 组织域
 
@@ -41,6 +39,7 @@
 | contact | varchar(64) | YES |  |  | 联系人 |
 | phone | varchar(32) | YES |  |  | 联系电话 |
 | password | varchar(100) | NO |  |  | 登录密码(bcrypt) |
+| account_salesperson_id | bigint(20) | YES |  |  | 店长账号上报时的默认领奖归属店员（V35；只能由专用接口维护） |
 | failed_attempts | int(11) | YES |  | 0 | 连续失败次数 |
 | locked_until | datetime | YES |  |  | 锁定至 |
 | status | char(1) | YES |  | 0 | 状态（0正常 1停用） |
@@ -78,6 +77,8 @@
 | tenant_id | varchar(20) | NO |  |  | 租户id |
 | store_id | bigint(20) | NO | MUL |  | 所属门店id |
 | name | varchar(64) | NO |  |  | 姓名 |
+| wecom_userid | varchar(128) | YES |  |  | 企业微信成员 userid，用于当前领奖员工关系校验（V35） |
+| wecom_qr_url | varchar(512) | YES |  |  | 员工专属“联系我”二维码兜底地址（V35） |
 | password | varchar(100) | YES |  |  | 店员密码(bcrypt，空=不可登录) |
 | is_default | char(1) | YES |  | 0 | 是否默认店员（0否 1是） |
 | failed_attempts | int(11) | YES |  | 0 | 连续失败次数 |
@@ -438,6 +439,8 @@
 | name | varchar(100) | NO |  |  | 活动名称 |
 | status | varchar(1) | NO |  | 0 | 状态（0草稿/1启用/2停用/3结束） |
 | claim_enabled | char(1) | NO |  | 1 | V31 是否启用领奖；0 时 reward_rule 为空且公开页仅溯源 |
+| wecom_staff_check | char(1) | NO |  | 0 | 是否校验顾客添加本次领奖归属员工（V35，0否1是） |
+| mall_mode | varchar(16) | NO |  | OFF | 商城分销检查；V35 仅允许 OFF，SHADOW/STRICT/LOOSE 为后续版本预留 |
 | claim_start_time | datetime | YES |  |  | 领奖开始时间 |
 | claim_end_time | datetime | YES |  |  | 领奖结束时间 |
 | reward_rule | varchar(500) | YES |  |  | 红包规则JSON；V32 为 `{"type":"pool","quantityMode":"auto/manual"}`；V31 关闭领奖时为 NULL |
@@ -499,6 +502,10 @@
 | claim_time | datetime | YES |  |  | 领奖时间 |
 | claim_inflight_no | varchar(32) | YES | MUL |  | 发放锁：当前原商户单号 |
 | claim_bind_id | bigint(20) | YES |  |  | 本次领奖企微绑定 ID |
+| claim_salesperson_id | bigint(20) | YES | MUL |  | 本次销售上报确定的领奖归属店员 ID（V35） |
+| claim_owner_source | varchar(20) | YES |  |  | SELF/STORE_DEFAULT/SELECTED/BACKFILL/MANUAL_FIX（V35） |
+| claim_owner_assigned_by | bigint(20) | YES |  |  | 归属补录/改派操作人 ID（V35） |
+| claim_owner_assigned_time | datetime | YES |  |  | 归属分配时间（V35） |
 | create_time | datetime | YES |  |  | 创建时间 |
 | update_time | datetime | YES |  |  | 更新时间 |
 
@@ -607,6 +614,8 @@
 | unique_value | varchar(64) | NO |  |  | 唯一值 |
 | activity_id | bigint(20) | NO |  |  | 所属活动 |
 | external_userid | varchar(128) | YES |  |  | 企微 external_userid（脱敏） |
+| claim_salesperson_id | bigint(20) | YES | MUL |  | 本次领取时的归属店员 ID（V35） |
+| wecom_staff_result | varchar(32) | YES |  |  | 当前员工企微校验结果，如 DISABLED/PASS/NOT_FOLLOWING/OWNER_MISSING（V35） |
 | amount_fen | int(11) | YES |  |  | 金额（分，V17 起可空：失败留痕无金额） |
 | prize_id | bigint(20) | YES |  |  | 奖项 ID 快照（V32） |
 | prize_name | varchar(64) | YES |  |  | 奖项名称快照（V32） |
@@ -624,6 +633,7 @@
 | id | bigint(20) | NO | PRI |  | 主键 |
 | tenant_id | varchar(20) | NO | MUL |  | 企业 ID |
 | code_id | bigint(20) | NO | MUL |  | 溯源码 ID |
+| claim_salesperson_id | bigint(20) | YES |  |  | 本次加微意图对应的领奖员工 ID（V35） |
 | unique_value | varchar(64) | NO |  |  | 系统溯源码 |
 | state_hash | char(64) | NO | UNI |  | 随机 state 的 SHA-256，回调时校验 |
 | status | varchar(16) | NO | MUL | CREATED | CREATED/ADDED/EXPIRED |
@@ -736,6 +746,20 @@ V34 适用于已执行 V33 的库；执行前必须运行 `deploy/qrcode-v34-pre
 **新表 `qrcode_transfer_auth`**：`id`、`tenant_id`、`customer_id`、`external_userid_hash`、`mch_id`、`appid`、`scene_id`、`out_authorization_no`、`authorization_id`、`channel_status`、`request_time`、`success_time`、`expire_time`、`create_time`、`update_time`；`out_authorization_no` 全局唯一，有效授权查询索引为 `(tenant_id, mch_id, appid, external_userid_hash, scene_id, channel_status)`。
 
 **新表 `qrcode_payment_event`**：`id`、`tenant_id`、`event_id`、`event_type`、`mch_bill_no`、`channel_status`、`process_status`、`create_time`、`update_time`；唯一键 `(tenant_id, event_id)`，`process_status=RECEIVED/PROCESSED`。回调原始密文和密钥不写入业务日志。
+
+### V35 领奖归属、当前员工企微校验与 UnionID 留存
+
+V35 适用于已执行 V34 的库；执行前必须运行 `deploy/qrcode-v35-preflight.sql`。已有列、索引或菜单表示可能已部分执行，应逐条跳过已成功对象，不得重复 `ADD COLUMN/ADD KEY`。
+
+**归属规则**：店员本人上报固定归属本人；店长账号依次使用本次显式选择、`store.account_salesperson_id`、空；商家代报必须选择门店并显式选择员工。领奖归属与销售业绩店员相互独立。历史数据只回填能由 `report_operator_type='staff'`、操作人、门店和租户共同确认的记录，来源为 `BACKFILL`；商家/店长及无法可靠匹配的数据不猜测回填。
+
+**`qrcode_wework_customer` 新增**：`unionid_enc`（AES 加密）、`unionid_hash`、`unionid_appid`、`unionid_fetch_time`，以及 `(tenant_id, unionid_hash)` 索引。UnionID 只用于后续同开放平台主体的商城映射，V35 不执行商城关系检查或写入。
+
+**`tenant_wework_config` 新增**：`open_platform_appid`，用于标记顾客 UnionID 所属开放平台应用；不保存开放平台 secret。
+
+**新表 `qrcode_claim_owner_log`**：`id`、`tenant_id`、`code_id`、`report_order_no`、`old_salesperson_id`、`new_salesperson_id`、`owner_source`、`change_reason`、`operator_id`、`operator_name`、`trace_no`、`create_time`；索引为 `(tenant_id, code_id, id)`、`(tenant_id, report_order_no, id)`、`(trace_no)`。一次批量改派共用一个 `trace_no`，逐码记录前后归属。
+
+**改派边界**：仅已上报门店的码可按整批处理；任一码不存在、跨企业、已领奖、存在支付处理中锁或任何支付单时整批回滚。普通门店新增/编辑接口不接受 `accountSalespersonId`，该字段只能通过 `/fawrs/org/store/claim-owner/{storeId}/{id}` 维护。新按钮权限 `901304 / fawrs:qrcode:claimOwner:edit` 加入企业套餐，并只自动授予已有活码菜单的租户 `admin` 角色。
 
 ### `tenant_wework_config` 租户级微信凭证
 

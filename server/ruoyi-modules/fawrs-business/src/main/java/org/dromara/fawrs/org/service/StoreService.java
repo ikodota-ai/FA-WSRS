@@ -70,6 +70,7 @@ public class StoreService {
         checkCodeUnique(store.getCode(), null);
         store.setId(null);
         store.setTenantId(merchant.getTenantId());
+        store.setAccountSalespersonId(null);
         store.setPassword(BCrypt.hashpw(rawPassword));
         store.setStatus("0");
         store.setFailedAttempts(0);
@@ -97,6 +98,7 @@ public class StoreService {
         userScopeService.checkStoreVisible(userScopeService.current(), exist.getMerchantId(), exist.getId());
         checkCodeUnique(store.getCode(), store.getId());
         store.setPassword(null);
+        store.setAccountSalespersonId(null);
         store.setFailedAttempts(null);
         store.setLockedUntil(null);
         store.setUpdateTime(LocalDateTime.now());
@@ -132,6 +134,23 @@ public class StoreService {
         store.setLockedUntil(null);
         store.setUpdateTime(LocalDateTime.now());
         storeMapper.updateById(store);
+    }
+
+    public void setAccountSalesperson(Long storeId, Long salespersonId) {
+        Store exist = storeMapper.selectById(storeId);
+        if (exist == null) {
+            throw new ServiceException("门店不存在");
+        }
+        userScopeService.checkStoreVisible(userScopeService.current(), exist.getMerchantId(), exist.getId());
+        Salesperson staff = salespersonMapper.selectById(salespersonId);
+        if (staff == null || !storeId.equals(staff.getStoreId()) || !"0".equals(staff.getStatus())) {
+            throw new ServiceException("领奖归属员工不存在、已停用或不属于该门店");
+        }
+        Store update = new Store();
+        update.setId(storeId);
+        update.setAccountSalespersonId(salespersonId);
+        update.setUpdateTime(LocalDateTime.now());
+        storeMapper.updateById(update);
     }
 
     private void validate(Store store) {

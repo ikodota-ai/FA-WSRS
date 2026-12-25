@@ -88,12 +88,11 @@ public class StoreSaleController {
             request.getHeader("User-Agent")));
     }
 
-    /**
-     * 报销售提交（幂等：同 requestId 返回原单；商家只读不可提交）
-     */
+    /** 报销售提交（幂等；商家必须选择名下门店，店员归属强制本人）。 */
     @PostMapping("/submit")
     public R<Map<String, Object>> submit(@Validated @RequestBody SaleSubmitBody body) {
-        StoreLoginUser user = FawrsLoginHelper.requireIdentity(StoreIdentities.STORE, StoreIdentities.STAFF);
+        StoreLoginUser user = FawrsLoginHelper.requireIdentity(
+            StoreIdentities.MERCHANT, StoreIdentities.STORE, StoreIdentities.STAFF);
         return R.ok(saleService.submit(user, body));
     }
 

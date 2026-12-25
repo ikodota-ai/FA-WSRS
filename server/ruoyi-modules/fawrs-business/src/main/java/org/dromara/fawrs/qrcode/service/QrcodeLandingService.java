@@ -11,6 +11,7 @@ import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.tenant.helper.TenantHelper;
 import org.dromara.fawrs.integration.IntegrationProperties;
 import org.dromara.fawrs.org.domain.Merchant;
+import org.dromara.fawrs.org.domain.Salesperson;
 import org.dromara.fawrs.org.domain.Store;
 import org.dromara.fawrs.org.mapper.MerchantMapper;
 import org.dromara.fawrs.org.mapper.StoreMapper;
@@ -78,6 +79,7 @@ public class QrcodeLandingService {
     private final QrcodePrizeService prizeService;
     private final QrcodeCustomerService customerService;
     private final QrcodeCustomerSessionService customerSessionService;
+    private final QrcodeStaffWecomService staffWecomService;
     private final WeworkApiClient weworkApiClient;
     private final IntegrationProperties integrationProperties;
 
@@ -141,6 +143,11 @@ public class QrcodeLandingService {
                 return LandingModel.of("warn", windowReject, "敬请关注「" + activity.getName() + "」", trace, brand);
             }
             if (customer != null) {
+                LandingModel staffBlock = staffGate(code, activity, customer.getExternalUserid(),
+                    trace, brand, c, s);
+                if (staffBlock != null) {
+                    return staffBlock;
+                }
                 String claimUrl = "/fawrs/qrcode/claim?c=" + encode(c) + "&s=" + encode(s);
                 return LandingModel.of("ok", "身份已识别，可以查看奖品",
                     "每枚溯源码限领一次；同一顾客的多枚码可分别领取", trace, brand)
@@ -178,13 +185,29 @@ public class QrcodeLandingService {
                                      String title, String detail) {
         TenantWeworkConfig wework = weworkConfigService.getByTenant(code.getTenantId());
         if (weworkConfigService.supportsWeworkIdentity(wework)) {
+            boolean staffCheckEnabled = "1".equals(activity.getWecomStaffCheck());
+            Long claimSalespersonId = staffCheckEnabled ? code.getClaimSalespersonId() : null;
+            Salesperson claimOwner = claimSalespersonId == null ? null : staffWecomService.owner(code);
+            if (staffCheckEnabled) {
+                StaffCheckResult readiness = QrcodeStaffWecomPolicy.evaluate(
+                    activity, code, claimOwner, null, null);
+                if (!readiness.passed() && !"IDENTITY_MISSING".equals(readiness.result())) {
+                    return LandingModel.of("warn", readiness.reason(), "请联系门店处理", trace, brand);
+                }
+            }
             try {
-                QrcodeContactWayService.ContactQr contactQr = contactWayService.createOrReuse(code);
+                QrcodeContactWayService.ContactQr contactQr = contactWayService.createOrReuse(
+                    code, claimSalespersonId);
                 return LandingModel.of("ok", title, detail, trace, brand)
                     .withContactQr(contactQr.qrUrl());
             } catch (Exception e) {
                 log.warn("[活码领奖] 创建临时联系我二维码失败 uniqueValue={} err={}",
                     code.getUniqueValue(), e.getMessage());
+                if (claimOwner != null && StringUtils.isNotBlank(claimOwner.getWecomUserid())
+                    && StringUtils.isNotBlank(claimOwner.getWecomQrUrl())) {
+                    return LandingModel.of("ok", title, "添加成功后，请重新扫描商品二维码或刷新本页",
+                        trace, brand).withContactQr(claimOwner.getWecomQrUrl());
+                }
                 return LandingModel.of("warn", "暂时无法打开加微二维码", "请稍后重试或联系购买门店", trace, brand);
             }
         }
@@ -195,6 +218,19 @@ public class QrcodeLandingService {
         LandingModel model = LandingModel.of("ok", title, detail, trace, brand);
         return model.withAction("/fawrs/qrcode/wework/mock-add?c=" + encode(c) + "&s=" + encode(s),
             "添加企业微信领奖励（演示）", false, List.of());
+    }
+
+    private LandingModel staffGate(QrcodeUniqueCode code, QrcodeActivity activity, String externalUserid,
+                                   List<String> trace, LandingModel.Brand brand, String c, String s) {
+        StaffCheckResult check = staffWecomService.check(code, activity, externalUserid);
+        if (check.passed()) {
+            return null;
+        }
+        if ("NOT_FOLLOWING".equals(check.result())) {
+            return weworkEntry(code, activity, trace, brand, c, s,
+                "请添加本次领奖归属员工", "添加成功后，请重新扫码或刷新本页领取");
+        }
+        return LandingModel.of("warn", check.reason(), "请联系购买门店处理", trace, brand);
     }
 
     private boolean hasVerifiedBind(QrcodeUniqueCode code, QrcodeWeworkCustomer customer) {
@@ -380,6 +416,10 @@ public class QrcodeLandingService {
             String reject = preCheck(code, activity, uid);
             if (reject != null) {
                 return LandingModel.of("warn", reject, null, trace, brand);
+            }
+            LandingModel staffBlock = staffGate(code, activity, uid, trace, brand, c, s);
+            if (staffBlock != null) {
+                return staffBlock;
             }
             String amountText = amountPreview(activity);
             LandingModel model = LandingModel.of("ok", "恭喜获得现金红包 " + amountText,

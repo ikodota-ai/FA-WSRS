@@ -51,6 +51,10 @@ public class QrcodeUniqueCode {
     private String reportOperatorType;
     private Long reportOperatorId;
     private String reportOperatorName;
+    private Long claimSalespersonId;
+    private String claimOwnerSource;
+    private Long claimOwnerAssignedBy;
+    private LocalDateTime claimOwnerAssignedTime;
     /** 上报时间 */
     private LocalDateTime reportTime;
     /** 领奖人标识（脱敏） */

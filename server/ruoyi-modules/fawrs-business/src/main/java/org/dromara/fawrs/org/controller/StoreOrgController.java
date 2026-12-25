@@ -7,13 +7,17 @@ import org.dromara.fawrs.identity.FawrsLoginHelper;
 import org.dromara.fawrs.identity.StoreIdentities;
 import org.dromara.fawrs.identity.StoreLoginUser;
 import org.dromara.fawrs.org.domain.Salesperson;
+import org.dromara.fawrs.org.domain.Store;
+import org.dromara.fawrs.org.mapper.StoreMapper;
 import org.dromara.fawrs.org.service.SalespersonService;
+import org.dromara.common.core.exception.ServiceException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -28,15 +32,29 @@ import java.util.Map;
 public class StoreOrgController {
 
     private final SalespersonService salespersonService;
+    private final StoreMapper storeMapper;
 
     /**
      * 本店店员列表：store 看全部（管理）；staff 仅看在岗（报单归属选择）
      */
     @GetMapping("/list")
-    public R<List<Salesperson>> list() {
-        StoreLoginUser user = FawrsLoginHelper.requireIdentity(StoreIdentities.STORE, StoreIdentities.STAFF);
-        List<Salesperson> list = salespersonService.listByStore(user.getStoreId());
-        if (StoreIdentities.STAFF.equals(user.getIdentity())) {
+    public R<List<Salesperson>> list(@RequestParam(required = false) Long storeId) {
+        StoreLoginUser user = FawrsLoginHelper.requireIdentity(
+            StoreIdentities.MERCHANT, StoreIdentities.STORE, StoreIdentities.STAFF);
+        Long effectiveStoreId = user.getStoreId();
+        if (StoreIdentities.MERCHANT.equals(user.getIdentity())) {
+            if (storeId == null) {
+                throw new ServiceException("请先选择门店");
+            }
+            Store store = storeMapper.selectById(storeId);
+            if (store == null || !user.getTenantId().equals(store.getTenantId())
+                || !user.getMerchantId().equals(store.getMerchantId())) {
+                throw new ServiceException("无权访问该门店", 403);
+            }
+            effectiveStoreId = storeId;
+        }
+        List<Salesperson> list = salespersonService.listByStore(effectiveStoreId);
+        if (!StoreIdentities.STORE.equals(user.getIdentity())) {
             list = list.stream().filter(staff -> "0".equals(staff.getStatus())).toList();
         }
         list.forEach(staff -> staff.setPassword(null));
