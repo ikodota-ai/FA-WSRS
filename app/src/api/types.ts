@@ -85,11 +85,34 @@ export interface SaleItemVO {
   amount: string;
 }
 
+export interface SaleQrcodeVO {
+  linkId: number;
+  orderItemId: number;
+  codeId: number;
+  uniqueValue: string;
+  cycleId?: number;
+  cycleNo?: number;
+  cycleStatus?: string;
+  rewardOutcome?: string;
+  returned: boolean;
+}
+
 export interface SaleDetail {
   order: SaleOrderVO;
   items: SaleItemVO[];
   salespersons: { id: number; salespersonName: string }[];
   storeName: string;
+  qrcodes?: SaleQrcodeVO[];
+}
+
+export interface ReturnCodeResolve {
+  codeId: number;
+  cycleId: number;
+  orderItemId: number;
+  uniqueValue: string;
+  productName?: string;
+  colorName?: string;
+  sizeName?: string;
 }
 
 export interface SubmitResult {

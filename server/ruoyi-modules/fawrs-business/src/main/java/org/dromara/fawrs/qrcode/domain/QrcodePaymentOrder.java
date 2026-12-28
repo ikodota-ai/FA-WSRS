@@ -21,6 +21,7 @@ public class QrcodePaymentOrder {
     private Long id;
     private String tenantId;
     private Long codeId;
+    private Long cycleId;
     private String uniqueValue;
     private Long activityId;
     private Long bindId;

@@ -21,6 +21,10 @@ public class QrcodeCodeStatusResolver {
             return new ClaimStatusView(QrcodeDisplayStatus.WAIT_REPORT,
                 "溯源码不存在", false, false);
         }
+        if (activeOrder != null && code.getCurrentCycleId() != null && activeOrder.getCycleId() != null
+            && !code.getCurrentCycleId().equals(activeOrder.getCycleId())) {
+            activeOrder = null;
+        }
         boolean returned = "1".equals(code.getReturnFlag());
         boolean paid = activeOrder != null && QrcodePaymentOrder.STATUS_SUCCESS.equals(activeOrder.getStatus());
         if (QrcodeUniqueCode.STATUS_CLAIMED.equals(code.getStatus()) || paid) {

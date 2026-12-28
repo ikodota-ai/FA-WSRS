@@ -38,10 +38,43 @@
             <view class="goods-name">{{ item.productName }}</view>
             <view class="goods-sku">{{ item.productCode }} · {{ item.colorName }} / {{ item.sizeName }}</view>
             <view class="goods-barcode">{{ item.barcode }}</view>
-            <view v-if="item.returnedQty > 0" class="goods-returned">已退 {{ item.returnedQty }} 件，可退 {{ item.qty - item.returnedQty }} 件</view>
+            <view v-if="item.returnedQty > 0" class="goods-returned">已退 {{ item.returnedQty }} 件，可退 {{ available(item) }} 件</view>
+            <view
+              v-if="returnMode && returnType === 'partial' && selected[item.id] && isCodeManaged(item)"
+              class="return-code-panel"
+            >
+              <view class="return-code-tip">逐枚扫描溯源码，扫几枚退几件（最多 {{ available(item) }} 枚）</view>
+              <view v-for="code in returnCodes[item.id] || []" :key="code" class="return-code-row">
+                <text class="return-code-value">{{ code }}</text>
+                <text class="return-code-remove" @click="removeReturnCode(item, code)">移除</text>
+              </view>
+              <view class="code-input-row">
+                <input
+                  v-model="returnCodeInputs[item.id]"
+                  class="code-input"
+                  placeholder="粘贴溯源链接或码值"
+                  @confirm="addReturnCode(item)"
+                />
+                <view class="code-add-btn" @click="addReturnCode(item)">添加</view>
+              </view>
+              <!-- #ifndef H5 -->
+              <button class="scan-code-btn" :disabled="scanningItemId === item.id" @click="scanForReturn(item)">
+                {{ scanningItemId === item.id ? '校验中…' : '扫码添加退货码' }}
+              </button>
+              <!-- #endif -->
+            </view>
           </view>
           <view class="goods-right">
-            <view v-if="returnMode && returnType === 'partial' && selected[item.id]" class="stepper">
+            <view
+              v-if="returnMode && returnType === 'partial' && selected[item.id] && isCodeManaged(item)"
+              class="scanned-count"
+            >
+              已扫 {{ (returnCodes[item.id] || []).length }} 枚
+            </view>
+            <view
+              v-else-if="returnMode && returnType === 'partial' && selected[item.id]"
+              class="stepper"
+            >
               <view class="step-btn" @click="changeReturnQty(item, -1)">−</view>
               <view class="step-num">{{ returnQty[item.id] }}</view>
               <view class="step-btn" @click="changeReturnQty(item, 1)">＋</view>
@@ -59,7 +92,9 @@
           <view class="type-chip" :class="{ active: returnType === 'void' }" @click="returnType = 'void'">整单作废</view>
         </view>
         <input v-model="reason" class="reason-input" placeholder="退货原因（选填）" />
-        <view v-if="returnType === 'void'" class="void-hint">作废后整单全部商品退回，单据不可再退。</view>
+        <view v-if="returnType === 'void'" class="void-hint">
+          作废后整单全部商品退回，单据不可再退。系统将处理本单全部可退溯源码，无需逐枚扫描。
+        </view>
       </view>
 
       <view class="total-card">
@@ -86,7 +121,8 @@
 <script setup lang="ts">
 import { onLoad } from '@dcloudio/uni-app';
 import { computed, ref } from 'vue';
-import { getSaleDetail, submitReturn } from '@/api/sale';
+import { getSaleDetail, scanReturnCode, submitReturn } from '@/api/sale';
+import type { ReturnItemInput } from '@/api/sale';
 import type { SaleDetail, SaleItemVO } from '@/api/types';
 import { getUser } from '@/store/user';
 import { uuid } from '@/utils/uuid';
@@ -98,6 +134,9 @@ const returnType = ref<'partial' | 'void'>('partial');
 const reason = ref('');
 const selected = ref<Record<number, boolean>>({});
 const returnQty = ref<Record<number, number>>({});
+const returnCodes = ref<Record<number, string[]>>({});
+const returnCodeInputs = ref<Record<number, string>>({});
+const scanningItemId = ref<number | null>(null);
 const submitting = ref(false);
 const orderId = ref(0);
 
@@ -137,6 +176,8 @@ function enterReturn() {
   returnType.value = 'partial';
   selected.value = {};
   returnQty.value = {};
+  returnCodes.value = {};
+  returnCodeInputs.value = {};
   reason.value = '';
 }
 
@@ -152,10 +193,69 @@ function toggleItem(item: SaleItemVO) {
   if (selected.value[item.id]) {
     delete selected.value[item.id];
     delete returnQty.value[item.id];
+    delete returnCodes.value[item.id];
+    delete returnCodeInputs.value[item.id];
   } else {
     selected.value[item.id] = true;
     returnQty.value[item.id] = 1;
+    if (isCodeManaged(item)) {
+      returnCodes.value[item.id] = [];
+      returnCodeInputs.value[item.id] = '';
+    }
   }
+}
+
+function isCodeManaged(item: SaleItemVO): boolean {
+  return (detail.value.qrcodes || []).some((code) => code.orderItemId === item.id);
+}
+
+function hasReturnCode(value: string): boolean {
+  return Object.values(returnCodes.value).some((codes) => codes.includes(value));
+}
+
+function removeReturnCode(item: SaleItemVO, value: string) {
+  const codes = returnCodes.value[item.id] || [];
+  returnCodes.value[item.id] = codes.filter((code) => code !== value);
+}
+
+async function addReturnCode(item: SaleItemVO, rawContent?: string) {
+  const content = (rawContent ?? returnCodeInputs.value[item.id] ?? '').trim();
+  if (!content || scanningItemId.value !== null) return;
+  const codes = returnCodes.value[item.id] || [];
+  if (codes.length >= available(item)) {
+    uni.showToast({ title: `最多可退 ${available(item)} 枚`, icon: 'none' });
+    return;
+  }
+  scanningItemId.value = item.id;
+  try {
+    const resolved = await scanReturnCode(orderId.value, content);
+    if (resolved.orderItemId !== item.id) {
+      uni.showToast({ title: '该溯源码不属于当前选中的商品明细', icon: 'none', duration: 2500 });
+      return;
+    }
+    if (hasReturnCode(resolved.uniqueValue)) {
+      uni.showToast({ title: '该溯源码已添加，请勿重复扫描', icon: 'none' });
+      return;
+    }
+    returnCodes.value[item.id] = [...codes, resolved.uniqueValue];
+    returnCodeInputs.value[item.id] = '';
+  } catch {
+    // request 层展示后端原文，保留输入便于重试。
+  } finally {
+    scanningItemId.value = null;
+  }
+}
+
+function scanForReturn(item: SaleItemVO) {
+  // #ifdef H5
+  uni.showToast({ title: '请在输入框粘贴溯源链接或码值', icon: 'none' });
+  // #endif
+  // #ifndef H5
+  uni.scanCode({
+    success: (res) => addReturnCode(item, res.result),
+    fail: () => uni.showToast({ title: '扫码取消或失败', icon: 'none' })
+  });
+  // #endif
 }
 
 function changeReturnQty(item: SaleItemVO, delta: number) {
@@ -171,28 +271,44 @@ function changeReturnQty(item: SaleItemVO, delta: number) {
 
 function handleSubmitReturn() {
   if (submitting.value) return;
-  const items =
-    returnType.value === 'partial'
-      ? Object.keys(selected.value).map((id) => ({ orderItemId: Number(id), qty: returnQty.value[Number(id)] }))
-      : undefined;
-  if (returnType.value === 'partial' && !items?.length) {
-    uni.showToast({ title: '请勾选要退货的商品', icon: 'none' });
-    return;
-  }
   if (returnType.value === 'void') {
     uni.showModal({
       title: '整单作废',
-      content: '作废后整单全部商品退回，确认作废？',
+      content: '作废后整单全部商品退回，系统将处理全部可退溯源码。确认作废？',
       success: (res) => {
-        if (res.confirm) doSubmit(items);
+        if (res.confirm) doSubmit(undefined);
       }
     });
+    return;
+  }
+  const items: ReturnItemInput[] = [];
+  for (const idText of Object.keys(selected.value)) {
+    const itemId = Number(idText);
+    const item = (detail.value.items || []).find((candidate) => candidate.id === itemId);
+    if (!item) continue;
+    if (isCodeManaged(item)) {
+      const traceCodes = returnCodes.value[itemId] || [];
+      if (!traceCodes.length) {
+        uni.showToast({ title: `请扫描商品“${item.productName}”的退货溯源码`, icon: 'none', duration: 2500 });
+        return;
+      }
+      if (traceCodes.length > available(item)) {
+        uni.showToast({ title: `商品“${item.productName}”超出可退数量`, icon: 'none' });
+        return;
+      }
+      items.push({ orderItemId: itemId, qty: traceCodes.length, traceCodes });
+    } else {
+      items.push({ orderItemId: itemId, qty: returnQty.value[itemId] || 1 });
+    }
+  }
+  if (!items.length) {
+    uni.showToast({ title: '请勾选要退货的商品', icon: 'none' });
     return;
   }
   doSubmit(items);
 }
 
-function doSubmit(items?: { orderItemId: number; qty: number }[]) {
+function doSubmit(items?: ReturnItemInput[]) {
   submitting.value = true;
   submitReturn(uuid(), orderId.value, returnType.value, reason.value.trim(), items)
     .then((result) => {
@@ -294,6 +410,73 @@ onLoad((options) => {
   margin-top: 6rpx;
   font-size: 22rpx;
   color: #b96a1b;
+}
+.return-code-panel {
+  margin-top: 16rpx;
+  padding: 16rpx;
+  background: #f7f9fc;
+  border-radius: 12rpx;
+}
+.return-code-tip {
+  font-size: 22rpx;
+  color: #606266;
+  margin-bottom: 12rpx;
+}
+.return-code-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8rpx 0;
+  border-top: 1rpx solid #edf0f5;
+}
+.return-code-value {
+  flex: 1;
+  font-size: 22rpx;
+  color: #1f2329;
+  word-break: break-all;
+}
+.return-code-remove {
+  margin-left: 16rpx;
+  font-size: 22rpx;
+  color: #e65d57;
+}
+.code-input-row {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 12rpx;
+}
+.code-input {
+  flex: 1;
+  height: 64rpx;
+  padding: 0 16rpx;
+  background: #ffffff;
+  border: 1rpx solid #dcdfe6;
+  border-radius: 10rpx;
+  font-size: 24rpx;
+}
+.code-add-btn {
+  min-width: 96rpx;
+  height: 64rpx;
+  line-height: 64rpx;
+  text-align: center;
+  background: #2b6cb0;
+  color: #ffffff;
+  border-radius: 10rpx;
+  font-size: 24rpx;
+}
+.scan-code-btn {
+  margin: 14rpx 0 0;
+  height: 64rpx;
+  line-height: 64rpx;
+  background: #eef3fa;
+  color: #2b6cb0;
+  font-size: 24rpx;
+  border-radius: 10rpx;
+}
+.scanned-count {
+  font-size: 24rpx;
+  color: #2b6cb0;
+  white-space: nowrap;
 }
 .check {
   width: 40rpx;

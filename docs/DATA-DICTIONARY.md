@@ -1,6 +1,6 @@
 # FA-WSRS 数据字典（业务表）
 
-> 生成自开发库 `fawrs`（MySQL 5.7），随 V1-V35 迁移脚本持续演进；增量字段见各版本升级说明，框架表（sys_*）见 RuoYi-Vue-Plus 官方文档。
+> 生成自开发库 `fawrs`（MySQL 5.7），随 V1-V36 迁移脚本持续演进；增量字段见各版本升级说明，框架表（sys_*）见 RuoYi-Vue-Plus 官方文档。
 
 ## 组织域
 
@@ -17,6 +17,44 @@
 | remark | varchar(500) | YES |  |  | 备注 |
 | create_time | datetime | YES |  |  | 创建时间 |
 | update_time | datetime | YES |  |  | 更新时间 |
+
+### V36 溯源码销售周期、逐码退货与售后审计
+
+执行 V36 前先运行 `deploy/qrcode-v36-preflight.sql`。迁移只依据已有销售关联建立历史基线周期，不重置码状态，不批量重新激活历史异常码。
+
+**`qrcode_code_cycle`（每码每轮销售）**
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | bigint | 周期 ID |
+| tenant_id | varchar(20) | 租户 ID |
+| code_id | bigint | 溯源码 ID |
+| cycle_no | int | 同一码内从 1 递增的轮次；唯一键 `(code_id, cycle_no)` |
+| order_id / order_item_id / order_qrcode_id | bigint | 本轮销售单、明细和销售码关联；`order_qrcode_id` 唯一 |
+| status | varchar(16) | `REPORTED` / `CLAIMED` / `RETURNED` |
+| reward_outcome | varchar(16) | `NONE` / `FAILED` / `SUCCESS` |
+| report_salesperson_id | bigint | 唯一领奖归属/上报店员；与一单多业绩店员区分 |
+| report_merchant_id / report_store_id | bigint | 上报时商家、门店快照 |
+| report_operator_type / report_operator_id / report_operator_name | varchar | 实际提交人类型与快照 |
+| report_time | datetime | 本轮上报时间 |
+| return_id / return_order_no / return_time | bigint/varchar/datetime | 本轮退货信息 |
+| baseline_flag | char(1) | `1` 表示 V36 回填的历史基线周期；新周期为 `0` |
+| create_time / update_time | datetime | 创建、更新时间 |
+
+**`sale_return_code`（退货单与具体周期关系）**
+
+字段包括 `id`、`tenant_id`、`return_id`、`return_item_id`、`order_id`、`order_item_id`、`code_id`、`cycle_id`、`unique_value`、`create_time`。`cycle_id` 唯一，保证同一销售周期最多进入一次精确退货；查询索引覆盖 `(tenant_id, return_id)` 与 `code_id`。
+
+**`qrcode_code_operation_log`（人工处理审计）**
+
+字段包括 `id`、`tenant_id`、`code_id`、`cycle_id`、`action`、`reason`、`operator_id`、`operator_name`、`create_time`。`MANUAL_REACTIVATE` 仅用于后台人工重新激活符合条件的历史异常码，原因必填 5–500 字。
+
+**既有表新增周期字段**
+
+- `qrcode_unique_code.current_cycle_id`：当前权威销售周期；码主表原状态字段保留用于兼容。
+- `qrcode_payment_order.cycle_id`、`qrcode_claim_log.cycle_id`、`qrcode_add_intent.cycle_id`、`qrcode_scan_log.cycle_id`：将支付、领取、加微和扫码事件隔离到具体销售轮次。
+
+V36 同时把菜单 `9006` 调整为“售后中心”，新增 `900601`（导出）和 `900602`（处理），并补充企业套餐及现有角色授权。历史无码退货不生成虚构的 `sale_return_code`，售后页以 `legacyQuantity=true` 的数量汇总行展示。
 
 ### `factory_tenant` 厂家-批发商关联
 

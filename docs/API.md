@@ -325,3 +325,26 @@ V35 起提交体可传 `storeId`、`claimSalespersonId`：店员强制归属本�
 |---|---|---|---|
 | POST | `/fawrs/pay/mock-notify` | 免登录 | 开发期 Mock 回调（仅 provider=mock 可用，模拟微信服务器通知到账） |
 | POST | `/fawrs/pay/notify` | 免登录 | 微信支付结果回调（APIv3：验签 + 解密 + 幂等到账） |
+
+## V36 逐码退货与售后中心
+
+### 门店端退货
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| POST | `/store-api/sale/return/scan` | 门店店长/店员 | 校验退货码并回显所属订单明细，不改变状态；请求 `{orderId, content}`，`content` 支持完整签名 URL 或直接码值 |
+| POST | `/store-api/sale/return` | 门店店长/店员 | 提交部分退货或整单作废；部分退货的每个码管理明细传 `{orderItemId, qty, traceCodes}`，`qty` 必须等于码数；整单作废不传码列表，由服务端处理全部当前可退码 |
+| GET | `/store-api/sale/{id}` | 门店/店员/商家 | 销售详情新增 `qrcodes[]`：`linkId/orderItemId/codeId/uniqueValue/cycleId/cycleNo/cycleStatus/rewardOutcome/returned`，供门店判断逐码退货或历史数量退货 |
+
+退货码必须属于原订单明细和当前销售周期；重复、跨订单、跨明细、已退货、处理中或结果未知的支付都会被拒绝。历史订单没有精确码关系时保留数量退货兼容路径，但售后记录标记为非精确码级退货。
+
+### 企业后台售后中心
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/fawrs/after-sale/list` | `fawrs:afterSale:list` | 退货单分页；支持 `returnNo/orderNo/codeValue/storeId/merchantId/staffId/rewardOutcome/startDate/endDate`，按商家/门店数据范围过滤；每单返回码级 `codes[]` 和 `legacyQuantity` |
+| GET | `/fawrs/after-sale/{returnId}` | `fawrs:afterSale:list` | 退货单、原退货明细、码级周期/支付信息和人工操作日志 |
+| GET | `/fawrs/after-sale/export` | `fawrs:afterSale:export` | 按当前筛选导出码级售后明细；历史数量退货按汇总行导出 |
+| POST | `/fawrs/after-sale/reactivate` | `fawrs:afterSale:handle` | 人工重新激活符合条件的历史已领奖已退货码；请求 `{codeId, reason}`，原因 5–500 字，写操作审计，不删除旧支付/领取记录 |
+
+`reactivate` 不用于正常新订单退货后的再次销售；正常流程由门店退货将码恢复未上报，下次上报自动创建下一周期。售后页的 `reactivatable=true` 仅表示满足历史异常码的基础状态条件，提交时服务端仍会复核支付、锁和数据权限。

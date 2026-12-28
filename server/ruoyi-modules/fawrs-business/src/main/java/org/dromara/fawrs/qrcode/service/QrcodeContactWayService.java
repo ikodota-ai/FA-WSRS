@@ -91,6 +91,7 @@ public class QrcodeContactWayService {
             QrcodeAddIntent intent = new QrcodeAddIntent();
             intent.setTenantId(code.getTenantId());
             intent.setCodeId(code.getId());
+            intent.setCycleId(code.getCurrentCycleId());
             intent.setClaimSalespersonId(claimSalespersonId);
             intent.setUniqueValue(code.getUniqueValue());
             intent.setStateHash(DigestUtil.sha256Hex(state));

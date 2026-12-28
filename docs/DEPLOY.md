@@ -25,7 +25,7 @@ yum install -y redis && systemctl enable --now redis
 # 2.3 RDS：建库 + 导入
 mysql -h rm-xxx.mysql.rds.aliyuncs.com -ufawrs -p --default-character-set=utf8mb4
   CREATE DATABASE fawrs DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
-# 推荐：OEM 种子一把导入（框架+全部 V1-V35 迁移+裁剪后干净基线，无演示账号/演示租户）
+# 推荐：OEM 种子一把导入（框架+全部 V1-V36 迁移+裁剪后干净基线，无演示账号/演示租户）
 mysql -h rm-xxx -ufawrs -p --default-character-set=utf8mb4 fawrs < server/script/sql/fawrs/fawrs-oem-seed.sql
 # 种子含 admin/admin123（框架默认），上线后第一件事改密；平台公司名在「企业管理/部门管理」改为自有公司
 
@@ -113,12 +113,12 @@ nginx -t && systemctl reload nginx
 
 1. 备份（backup.sh 手动跑一次）
 2. 按版本顺序执行增量 SQL（server/script/sql/fawrs/V*.sql，幂等性自行核对）
-   - 若 V26 尚未执行，先执行 `V26__fawrs_product_excel_import.sql`；随后按顺序核对并执行 `V27__fawrs_trace_sku_print.sql`、`V28__fawrs_qrcode_record_index.sql`、`V29__fawrs_wework_redpack_order.sql`、`V30__fawrs_label_designer.sql`、`V31__fawrs_item_code_production.sql`、`V32__qrcode_prize_pool.sql`、`V33__qrcode_customer_return_identity.sql`、`V34__qrcode_wx_transfer.sql`、`V35__claim_owner_wecom.sql`。可先运行对应预检 SQL 核对已有对象及商品重复键。
+   - 若 V26 尚未执行，先执行 `V26__fawrs_product_excel_import.sql`；随后按顺序核对并执行 `V27__fawrs_trace_sku_print.sql`、`V28__fawrs_qrcode_record_index.sql`、`V29__fawrs_wework_redpack_order.sql`、`V30__fawrs_label_designer.sql`、`V31__fawrs_item_code_production.sql`、`V32__qrcode_prize_pool.sql`、`V33__qrcode_customer_return_identity.sql`、`V34__qrcode_wx_transfer.sql`、`V35__claim_owner_wecom.sql`、`V36__code_cycle_after_sales.sql`。可先运行对应预检 SQL 核对已有对象及商品重复键。
    - V27 新增全局发号序列、批次 SKU 明细和打印模板；V28 补记录索引；V29 新增加微意图、红包发放单及企微支付字段，并给码和绑定表加发放锁/openid 等列。执行后重新登录。
-   - V27–V35 含 `ALTER TABLE`，低峰执行并评估锁表时间；每条迁移成功后记录版本，不要重复执行已成功的 `ADD COLUMN/ADD KEY`。V32 新增奖项表、支付单/领取记录奖项快照，并把旧 fixed/random 活动迁移为单保底奖项；若生产尚未执行 V32，必须先核对并完成 V32，不能直接跳级执行 V33。V33 新增顾客表、身份/上报/退货字段和 `901303` 权限，执行前先运行 `deploy/qrcode-v33-preflight.sql`；若 `901303` 已被其他菜单占用，必须停止并人工更换菜单 ID，禁止覆盖。V34 新增转账授权/回调事件表和支付单、租户配置字段，执行前运行 `deploy/qrcode-v34-preflight.sql`，已存在的列或索引必须跳过对应 ALTER。V35 新增领奖归属、员工企微资料、UnionID 密文和改派审计表，执行前运行 `deploy/qrcode-v35-preflight.sql`；`901304` 同名冲突或对象已存在时必须人工核对并跳过已完成语句。中途失败先停止发布并按具体错误处理。
-3. **V32、V33、V34、V35 必须先执行数据库迁移，再替换新 jar**，随后 `systemctl restart fawrs-server`；最后替换 Admin/H5 并强制刷新。新 jar 会读写 `qrcode_prize/prize_id/prize_name`、V33 顾客/退货字段、V34 转账字段和 V35 归属/企微字段，不要跳过迁移。V32 详细验收与回退步骤见 `deploy/V32-PRIZE-POOL-UPGRADE.md`。
+   - V27–V36 含 `ALTER TABLE`，低峰执行并评估锁表时间；每条迁移成功后记录版本，不要重复执行已成功的 `ADD COLUMN/ADD KEY`。V32 新增奖项表、支付单/领取记录奖项快照，并把旧 fixed/random 活动迁移为单保底奖项；若生产尚未执行 V32，必须先核对并完成 V32，不能直接跳级执行 V33。V33 新增顾客表、身份/上报/退货字段和 `901303` 权限，执行前先运行 `deploy/qrcode-v33-preflight.sql`；若 `901303` 已被其他菜单占用，必须停止并人工更换菜单 ID，禁止覆盖。V34 新增转账授权/回调事件表和支付单、租户配置字段，执行前运行 `deploy/qrcode-v34-preflight.sql`，已存在的列或索引必须跳过对应 ALTER。V35 新增领奖归属、员工企微资料、UnionID 密文和改派审计表，执行前运行 `deploy/qrcode-v35-preflight.sql`；`901304` 同名冲突或对象已存在时必须人工核对并跳过已完成语句。V36 新增销售周期、逐码退货和操作审计表，执行前运行 `deploy/qrcode-v36-preflight.sql`；只建立历史基线，不重置码状态，也不批量重新激活历史异常码。中途失败先停止发布并按具体错误处理。
+3. **V32、V33、V34、V35、V36 必须先执行数据库迁移，再替换新 jar**，随后 `systemctl restart fawrs-server`；最后替换 Admin/H5/小程序并强制刷新。新 jar 会读写 `qrcode_prize/prize_id/prize_name`、V33 顾客/退货字段、V34 转账字段、V35 归属/企微字段和 V36 周期/退货码字段，不要跳过迁移。V32 详细验收与回退步骤见 `deploy/V32-PRIZE-POOL-UPGRADE.md`。
 4. V35 上线后先保持活动开关“校验领奖员工”关闭，补齐员工 `wecomUserId`、员工专属二维码和门店“领奖默认”，抽查历史码归属；确认支付单创建前可补录/改派，已有支付单的码必须拒绝。开启校验后，未添加归属员工时落地页和领取页均不得出现领取按钮，应优先展示该员工的“联系我”二维码；动态二维码生成失败时使用员工静态二维码，并提示添加后重新扫码。真实企业微信 `externalcontact/get`、欢迎语和 UnionID 获取仍需企业真实账号验收。
-5. 回滚：换回原 jar 和前端包；保留 V27–V35 新表/新列，旧版本代码可忽略。存在发放单、归属审计和资金记录时不得直接删除 V29/V32/V33/V34/V35 表；只有确认无相关数据并完成备份后才考虑回退数据库。
+5. 回滚：换回原 jar 和前端包；保留 V27–V36 新表/新列，旧版本代码可忽略。存在发放单、归属审计、周期、退货码和资金记录时不得直接删除 V29/V32/V33/V34/V35/V36 表；只有确认无相关数据并完成备份后才考虑回退数据库。
 
 ### 7.1 一键更新脚本（后续发布包）
 
@@ -172,9 +172,13 @@ mysql --default-character-set=utf8mb4 -h<RDS_HOST> -u<USER> -p <DB_NAME> \
   < deploy/qrcode-v35-preflight.sql
 mysql --default-character-set=utf8mb4 -h<RDS_HOST> -u<USER> -p <DB_NAME> \
   < server/script/sql/fawrs/V35__claim_owner_wecom.sql
+mysql --default-character-set=utf8mb4 -h<RDS_HOST> -u<USER> -p <DB_NAME> \
+  < deploy/qrcode-v36-preflight.sql
+mysql --default-character-set=utf8mb4 -h<RDS_HOST> -u<USER> -p <DB_NAME> \
+  < server/script/sql/fawrs/V36__code_cycle_after_sales.sql
 ```
 
-预检只读，不会修改数据；确认 V33/V34/V35 的表、列、索引和菜单不存在或已是本版本后再执行对应迁移。若目标库曾部分执行，应从迁移中移除已成功的语句后再执行剩余部分，切勿重复 `ADD COLUMN/ADD KEY`。预检列出已存在对象时不要再次执行对应 ALTER；V35 的数据画像和支付单统计只用于上线前核对，不会清理或重置正式码。
+预检只读，不会修改数据；确认 V33/V34/V35/V36 的表、列、索引和菜单不存在或已是本版本后再执行对应迁移。若目标库曾部分执行，应从迁移中移除已成功的语句后再执行剩余部分，切勿重复 `ADD COLUMN/ADD KEY`。预检列出已存在对象时不要再次执行对应 ALTER；V35 的数据画像和支付单统计只用于上线前核对，不会清理或重置正式码；V36 也不会批量重新激活历史异常码。
 
 生产使用 RDS 自动备份/快照时可不再部署 `backup.sh`，但发布前必须确认备份可用并记录当前 jar、Admin/H5/小程序版本。不要用 OEM 空库种子覆盖生产库。
 

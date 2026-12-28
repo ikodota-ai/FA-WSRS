@@ -15,6 +15,7 @@ import org.dromara.fawrs.sales.domain.SaleOrder;
 import jakarta.servlet.http.HttpServletRequest;
 import org.dromara.fawrs.qrcode.service.QrcodeScanService;
 import org.dromara.fawrs.sales.dto.SaleReturnBody;
+import org.dromara.fawrs.sales.dto.SaleReturnScanBody;
 import org.dromara.fawrs.sales.dto.SaleScanBody;
 import org.dromara.fawrs.sales.dto.SaleSubmitBody;
 import org.dromara.fawrs.sales.service.SaleReturnService;
@@ -54,6 +55,13 @@ public class StoreSaleController {
     public R<Map<String, Object>> submitReturn(@Validated @RequestBody SaleReturnBody body) {
         StoreLoginUser user = FawrsLoginHelper.requireIdentity(StoreIdentities.STORE, StoreIdentities.STAFF);
         return R.ok(saleReturnService.submitReturn(user, body));
+    }
+
+    /** 退货扫码校验（不改变码状态）。 */
+    @PostMapping("/return/scan")
+    public R<Map<String, Object>> scanReturnCode(@Validated @RequestBody SaleReturnScanBody body) {
+        StoreLoginUser user = FawrsLoginHelper.requireIdentity(StoreIdentities.STORE, StoreIdentities.STAFF);
+        return R.ok(saleReturnService.scanReturnCode(user, body));
     }
 
     /**

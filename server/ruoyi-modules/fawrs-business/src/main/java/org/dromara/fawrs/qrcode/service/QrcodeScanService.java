@@ -116,6 +116,7 @@ public class QrcodeScanService {
         QrcodeScanLog log = new QrcodeScanLog();
         log.setTenantId(user.getTenantId());
         log.setCodeId(code == null ? null : code.getId());
+        log.setCycleId(code == null ? null : code.getCurrentCycleId());
         log.setUniqueValue(uniqueValue);
         log.setRawValue(StringUtils.substring(raw, 0, 500));
         log.setScene(QrcodeScanLog.SCENE_STORE_REPORT);

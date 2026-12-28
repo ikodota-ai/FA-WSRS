@@ -44,6 +44,8 @@ public class QrcodeUniqueCode {
     private Long batchId;
     /** 状态（0未上报/1已上报/2已领奖） */
     private String status;
+    /** 最新销售周期id */
+    private Long currentCycleId;
     /** 上报销售单号 */
     private String reportOrderNo;
     private Long reportMerchantId;

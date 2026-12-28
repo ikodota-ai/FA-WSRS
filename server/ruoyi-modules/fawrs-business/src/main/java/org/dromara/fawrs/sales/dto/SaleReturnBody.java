@@ -33,5 +33,7 @@ public class SaleReturnBody {
         private Long orderItemId;
         @NotNull(message = "退货数量不能为空")
         private Integer qty;
+    /** 本次退回的具体溯源码；新订单的有码明细必填 */
+    private List<String> traceCodes;
     }
 }

@@ -25,12 +25,16 @@ import org.dromara.fawrs.org.mapper.SalespersonMapper;
 import org.dromara.fawrs.org.mapper.StoreMapper;
 import org.dromara.fawrs.qrcode.service.QrcodeReportService;
 import org.dromara.fawrs.qrcode.service.ClaimOwnerAssignment;
+import org.dromara.fawrs.qrcode.domain.QrcodeCodeCycle;
+import org.dromara.fawrs.qrcode.mapper.QrcodeCodeCycleMapper;
 import org.dromara.fawrs.sales.domain.SaleOrder;
 import org.dromara.fawrs.sales.domain.SaleOrderItem;
+import org.dromara.fawrs.sales.domain.SaleOrderQrcode;
 import org.dromara.fawrs.sales.domain.SaleOrderSalesperson;
 import org.dromara.fawrs.sales.dto.SaleSubmitBody;
 import org.dromara.fawrs.sales.mapper.SaleOrderItemMapper;
 import org.dromara.fawrs.sales.mapper.SaleOrderMapper;
+import org.dromara.fawrs.sales.mapper.SaleOrderQrcodeMapper;
 import org.dromara.fawrs.sales.mapper.SaleOrderSalespersonMapper;
 import org.dromara.fawrs.scope.UserScope;
 import org.dromara.fawrs.scope.UserScopeService;
@@ -76,6 +80,8 @@ public class SaleService {
     private final ErpPushService erpPushService;
     private final QrcodeReportService qrcodeReportService;
     private final SaleReportContextResolver reportContextResolver;
+    private final SaleOrderQrcodeMapper orderQrcodeMapper;
+    private final QrcodeCodeCycleMapper codeCycleMapper;
 
     /**
      * 报销售提交（幂等：同 requestId 返回原单）
@@ -336,11 +342,34 @@ public class SaleService {
         List<SaleOrderSalesperson> salespersons = saleOrderSalespersonMapper.selectList(
             new LambdaQueryWrapper<SaleOrderSalesperson>().eq(SaleOrderSalesperson::getOrderId, orderId));
         Store store = storeMapper.selectById(order.getStoreId());
+        List<SaleOrderQrcode> qrcodeLinks = orderQrcodeMapper.selectList(new LambdaQueryWrapper<SaleOrderQrcode>()
+            .eq(SaleOrderQrcode::getOrderId, orderId)
+            .orderByAsc(SaleOrderQrcode::getId));
+        List<QrcodeCodeCycle> cycles = codeCycleMapper.selectList(new LambdaQueryWrapper<QrcodeCodeCycle>()
+            .eq(QrcodeCodeCycle::getOrderId, orderId));
+        Map<Long, QrcodeCodeCycle> cycleByLink = cycles.stream()
+            .collect(Collectors.toMap(QrcodeCodeCycle::getOrderQrcodeId, cycle -> cycle, (left, right) -> left));
+        List<Map<String, Object>> qrcodes = new ArrayList<>();
+        for (SaleOrderQrcode link : qrcodeLinks) {
+            QrcodeCodeCycle cycle = cycleByLink.get(link.getId());
+            Map<String, Object> code = new HashMap<>();
+            code.put("linkId", link.getId());
+            code.put("orderItemId", link.getItemId());
+            code.put("codeId", link.getCodeId());
+            code.put("uniqueValue", link.getUniqueValue());
+            code.put("cycleId", cycle == null ? null : cycle.getId());
+            code.put("cycleNo", cycle == null ? null : cycle.getCycleNo());
+            code.put("cycleStatus", cycle == null ? null : cycle.getStatus());
+            code.put("rewardOutcome", cycle == null ? null : cycle.getRewardOutcome());
+            code.put("returned", cycle != null && QrcodeCodeCycle.STATUS_RETURNED.equals(cycle.getStatus()));
+            qrcodes.add(code);
+        }
         Map<String, Object> result = new HashMap<>();
         result.put("order", order);
         result.put("items", items);
         result.put("salespersons", salespersons);
         result.put("storeName", store == null ? "" : store.getName());
+        result.put("qrcodes", qrcodes);
         return result;
     }
 }

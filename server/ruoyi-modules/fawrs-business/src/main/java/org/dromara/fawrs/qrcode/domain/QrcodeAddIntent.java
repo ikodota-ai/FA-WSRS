@@ -19,6 +19,7 @@ public class QrcodeAddIntent {
     private Long id;
     private String tenantId;
     private Long codeId;
+    private Long cycleId;
     private Long claimSalespersonId;
     private String uniqueValue;
     private String stateHash;

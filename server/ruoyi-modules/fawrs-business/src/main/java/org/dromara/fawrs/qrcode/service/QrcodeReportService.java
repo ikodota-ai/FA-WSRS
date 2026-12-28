@@ -40,6 +40,7 @@ public class QrcodeReportService {
     private final QrcodeUniqueCodeMapper uniqueCodeMapper;
     private final SaleOrderQrcodeMapper orderQrcodeMapper;
     private final QrcodeActivityMapper activityMapper;
+    private final QrcodeCycleService cycleService;
 
     /**
      * 提交关联：优先按 SKU 归集 traceCodes，旧客户端回退按条码归集 uniqueValues。
@@ -228,6 +229,20 @@ public class QrcodeReportService {
         link.setUniqueValue(uniqueValue);
         link.setCreateTime(now);
         orderQrcodeMapper.insert(link);
+
+        code.setReportOrderNo(order.getOrderNo());
+        code.setReportMerchantId(order.getMerchantId());
+        code.setReportStoreId(order.getStoreId());
+        code.setReportOperatorType(user.getIdentity());
+        code.setReportOperatorId("staff".equals(user.getIdentity())
+            ? user.getSalespersonId() : user.getUserId());
+        code.setReportOperatorName(user.getDisplayName());
+        code.setClaimSalespersonId(ownerAssignment.salespersonId());
+        code.setClaimOwnerSource(ownerAssignment.source());
+        code.setClaimOwnerAssignedBy(ownerAssignment.assignedBy());
+        code.setClaimOwnerAssignedTime(ownerAssignment.assignedTime());
+        code.setReportTime(now);
+        cycleService.createForReport(code, order, item, link, ownerAssignment, now);
     }
 
     private void validateMerchantScope(SaleOrder order, QrcodeUniqueCode code,

@@ -10,14 +10,23 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.dromara.fawrs.billing.domain.BillingFlow;
 import org.dromara.fawrs.billing.service.BillingService;
 import org.dromara.fawrs.identity.StoreLoginUser;
+import org.dromara.fawrs.qrcode.domain.QrcodeCodeCycle;
+import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
+import org.dromara.fawrs.qrcode.mapper.QrcodeCodeCycleMapper;
+import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
+import org.dromara.fawrs.qrcode.service.QrcodeReturnService;
 import org.dromara.fawrs.qrcode.service.QrcodeReportService;
+import org.dromara.fawrs.qrcode.service.QrcodeSignService;
 import org.dromara.fawrs.sales.domain.SaleOrder;
 import org.dromara.fawrs.sales.domain.SaleOrderItem;
+import org.dromara.fawrs.sales.domain.SaleOrderQrcode;
 import org.dromara.fawrs.sales.domain.SaleReturnItem;
 import org.dromara.fawrs.sales.domain.SaleReturnOrder;
 import org.dromara.fawrs.sales.dto.SaleReturnBody;
+import org.dromara.fawrs.sales.dto.SaleReturnScanBody;
 import org.dromara.fawrs.sales.mapper.SaleOrderItemMapper;
 import org.dromara.fawrs.sales.mapper.SaleOrderMapper;
+import org.dromara.fawrs.sales.mapper.SaleOrderQrcodeMapper;
 import org.dromara.fawrs.sales.mapper.SaleReturnItemMapper;
 import org.dromara.fawrs.sales.mapper.SaleReturnOrderMapper;
 import org.dromara.fawrs.scope.UserScope;
@@ -25,12 +34,18 @@ import org.dromara.fawrs.scope.UserScopeService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 退货/作废服务（幂等、可退数量校验、状态机、计费退回预留位、ERP 异步推送）
@@ -50,6 +65,11 @@ public class SaleReturnService {
     private final ErpPushService erpPushService;
     private final BillingService billingService;
     private final QrcodeReportService qrcodeReportService;
+    private final SaleOrderQrcodeMapper orderQrcodeMapper;
+    private final QrcodeCodeCycleMapper cycleMapper;
+    private final QrcodeUniqueCodeMapper codeMapper;
+    private final QrcodeReturnService qrcodeReturnService;
+    private final QrcodeSignService signService;
 
     /**
      * 退货/作废提交（store/staff 身份；幂等：同 requestId 返回原退货单）
@@ -77,6 +97,12 @@ public class SaleReturnService {
 
         // 3) 退货计划（可退数量校验 + 状态机）
         SaleReturnAssembler.ReturnPlan plan = SaleReturnAssembler.buildPlan(order, orderItems, body.getType(), body.getItems());
+        CodeContext codeContext = loadCodeContext(order.getId());
+        List<SaleReturnCodePlanner.Selection> codeSelections = SaleReturnCodePlanner.plan(
+            plan.type(), body.getItems(), codeContext.refs(), codeContext.managedItemIds(), codeContext.legacyOrder());
+        if (SaleReturnAssembler.TYPE_VOID.equals(plan.type())) {
+            codeSelections = normalizeVoidSelections(plan, codeContext, codeSelections);
+        }
 
         // 4) 生成退货单 + 明细
         SaleReturnOrder returnOrder = new SaleReturnOrder();
@@ -92,6 +118,7 @@ public class SaleReturnService {
         returnOrder.setCreateTime(LocalDateTime.now());
         saleReturnOrderMapper.insert(returnOrder);
 
+        Map<Long, Long> returnItemIdByOrderItem = new HashMap<>();
         for (SaleReturnAssembler.ReturnLine line : plan.lines()) {
             SaleOrderItem source = line.item();
             SaleReturnItem item = new SaleReturnItem();
@@ -107,6 +134,7 @@ public class SaleReturnService {
             item.setQty(line.qty());
             item.setAmount(line.amount());
             saleReturnItemMapper.insert(item);
+            returnItemIdByOrderItem.put(source.getId(), item.getId());
 
             // 并发守卫：returned_qty 增加后不得超过原数量
             int updated = saleOrderItemMapper.update(null, new LambdaUpdateWrapper<SaleOrderItem>()
@@ -118,8 +146,12 @@ public class SaleReturnService {
             }
         }
 
-        // 4.5) 活码回滚：涉及明细的已上报码翻回「未上报」（已领奖码不动；同事务）
-        qrcodeReportService.rollback(user.getTenantId(), returnOrder.getReturnNo(), plan.lines());
+        // 4.5) 新订单按具体码归档；仅历史无精确码订单走数量 FIFO 兼容分支。
+        if (!codeSelections.isEmpty()) {
+            qrcodeReturnService.apply(order, returnOrder, returnItemIdByOrderItem, codeSelections, LocalDateTime.now());
+        } else if (codeContext.legacyOrder() && codeContext.hasLinks()) {
+            qrcodeReportService.rollback(user.getTenantId(), returnOrder.getReturnNo(), plan.lines());
+        }
 
         // 5) 原单状态与已退件数回落
         saleOrderMapper.update(null, new LambdaUpdateWrapper<SaleOrder>()
@@ -176,6 +208,141 @@ public class SaleReturnService {
         result.put("items", items);
         result.put("orderNo", order == null ? "" : order.getOrderNo());
         return result;
+    }
+
+    /**
+     * 门店退货扫码：只校验并回显本单当前可退码，不改变状态。
+     */
+    public Map<String, Object> scanReturnCode(StoreLoginUser user, SaleReturnScanBody body) {
+        SaleOrder order = saleOrderMapper.selectById(body.getOrderId());
+        if (order == null) {
+            throw new ServiceException("原销售单不存在", 404);
+        }
+        if (!order.getStoreId().equals(user.getStoreId())) {
+            throw new ServiceException("无权操作该单据", 403);
+        }
+        String raw = body.getContent() == null ? "" : body.getContent().trim();
+        if (raw.isEmpty()) {
+            throw new ServiceException("扫码内容不能为空");
+        }
+        boolean signedUrl = raw.contains("c=") || raw.contains("s=");
+        String value = signedUrl ? decode(queryParam(raw, "c")) : raw;
+        String sign = signedUrl ? decode(queryParam(raw, "s")) : null;
+        if (signedUrl && (value == null || sign == null)) {
+            throw new ServiceException("溯源码链接参数不完整");
+        }
+        QrcodeUniqueCode code = codeMapper.selectOne(new LambdaQueryWrapper<QrcodeUniqueCode>()
+            .eq(QrcodeUniqueCode::getUniqueValue, value));
+        if (code == null) {
+            throw new ServiceException("溯源码不存在：" + value);
+        }
+        if (signedUrl && !signService.verify(user.getTenantId(), value, code.getActivityId(), sign)) {
+            throw new ServiceException("溯源码验签失败，谨防假冒");
+        }
+        QrcodeCodeCycle cycle = cycleMapper.selectOne(new LambdaQueryWrapper<QrcodeCodeCycle>()
+            .eq(QrcodeCodeCycle::getOrderId, order.getId())
+            .eq(QrcodeCodeCycle::getCodeId, code.getId())
+            .orderByDesc(QrcodeCodeCycle::getId)
+            .last("limit 1"));
+        if (cycle == null || QrcodeCodeCycle.STATUS_RETURNED.equals(cycle.getStatus())
+            || !cycle.getId().equals(code.getCurrentCycleId())) {
+            throw new ServiceException("该溯源码不属于本单当前可退范围，或已经退货");
+        }
+        SaleOrderItem item = saleOrderItemMapper.selectById(cycle.getOrderItemId());
+        if (item == null || !order.getId().equals(item.getOrderId())) {
+            throw new ServiceException("溯源码对应的销售明细不存在");
+        }
+        Map<String, Object> result = new HashMap<>();
+        result.put("codeId", code.getId());
+        result.put("cycleId", cycle.getId());
+        result.put("orderItemId", item.getId());
+        result.put("uniqueValue", code.getUniqueValue());
+        result.put("productName", item.getProductName());
+        result.put("colorName", item.getColorName());
+        result.put("sizeName", item.getSizeName());
+        return result;
+    }
+
+    private CodeContext loadCodeContext(Long orderId) {
+        List<SaleOrderQrcode> links = orderQrcodeMapper.selectList(new LambdaQueryWrapper<SaleOrderQrcode>()
+            .eq(SaleOrderQrcode::getOrderId, orderId)
+            .orderByAsc(SaleOrderQrcode::getId));
+        Map<Long, SaleOrderQrcode> linkById = new LinkedHashMap<>();
+        Set<Long> managedItemIds = new HashSet<>();
+        for (SaleOrderQrcode link : links) {
+            linkById.put(link.getId(), link);
+            managedItemIds.add(link.getItemId());
+        }
+        List<QrcodeCodeCycle> cycles = cycleMapper.selectList(new LambdaQueryWrapper<QrcodeCodeCycle>()
+            .eq(QrcodeCodeCycle::getOrderId, orderId)
+            .orderByAsc(QrcodeCodeCycle::getId));
+        List<SaleReturnCodePlanner.CodeRef> refs = new ArrayList<>();
+        boolean allBaseline = !cycles.isEmpty();
+        for (QrcodeCodeCycle cycle : cycles) {
+            if (!QrcodeCodeCycle.BASELINE_YES.equals(cycle.getBaselineFlag())) {
+                allBaseline = false;
+            }
+            if (QrcodeCodeCycle.STATUS_RETURNED.equals(cycle.getStatus())) {
+                continue;
+            }
+            SaleOrderQrcode link = linkById.get(cycle.getOrderQrcodeId());
+            if (link != null) {
+                refs.add(new SaleReturnCodePlanner.CodeRef(cycle.getOrderItemId(), cycle.getCodeId(),
+                    cycle.getId(), link.getUniqueValue()));
+            }
+        }
+        boolean legacyOrder = !links.isEmpty() && allBaseline;
+        return new CodeContext(refs, managedItemIds, legacyOrder, !links.isEmpty());
+    }
+
+    private List<SaleReturnCodePlanner.Selection> normalizeVoidSelections(
+        SaleReturnAssembler.ReturnPlan plan, CodeContext context,
+        List<SaleReturnCodePlanner.Selection> selections) {
+        Map<Long, Integer> actualByItem = new HashMap<>();
+        for (SaleReturnCodePlanner.Selection selection : selections) {
+            actualByItem.merge(selection.orderItemId(), 1, Integer::sum);
+        }
+        Map<Long, Integer> expectedByItem = new HashMap<>();
+        for (SaleReturnAssembler.ReturnLine line : plan.lines()) {
+            if (context.managedItemIds().contains(line.item().getId())) {
+                expectedByItem.put(line.item().getId(), line.qty());
+            }
+        }
+        boolean exact = actualByItem.equals(expectedByItem);
+        if (exact) {
+            return selections;
+        }
+        if (context.legacyOrder()) {
+            return List.of();
+        }
+        throw new ServiceException("整单作废时可退溯源码数量与剩余商品数量不一致，请核对退货记录或联系管理员");
+    }
+
+    private String queryParam(String raw, String name) {
+        int question = raw.indexOf('?');
+        String query = question >= 0 ? raw.substring(question + 1) : raw;
+        for (String pair : query.split("&")) {
+            int equal = pair.indexOf('=');
+            if (equal > 0 && name.equals(pair.substring(0, equal))) {
+                return pair.substring(equal + 1);
+            }
+        }
+        return null;
+    }
+
+    private String decode(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return URLDecoder.decode(value, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException ex) {
+            throw new ServiceException("溯源码链接参数无效");
+        }
+    }
+
+    private record CodeContext(List<SaleReturnCodePlanner.CodeRef> refs, Set<Long> managedItemIds,
+                               boolean legacyOrder, boolean hasLinks) {
     }
 
     private Map<String, Object> buildResult(SaleReturnOrder returnOrder, boolean duplicated) {

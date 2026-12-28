@@ -87,6 +87,9 @@ public class QrcodeCustomerPrizeService {
         QrcodePaymentOrder order = paymentOrderMapper.selectOne(new LambdaQueryWrapper<QrcodePaymentOrder>()
             .eq(QrcodePaymentOrder::getTenantId, tenantId)
             .eq(QrcodePaymentOrder::getCodeId, codeId)
+            .and(code.getCurrentCycleId() != null, wrapper -> wrapper
+                .isNull(QrcodePaymentOrder::getCycleId)
+                .or().eq(QrcodePaymentOrder::getCycleId, code.getCurrentCycleId()))
             .orderByDesc(QrcodePaymentOrder::getId)
             .last("limit 1"));
         QrcodeCodeStatusResolver.ClaimStatusView status = statusResolver.resolve(code, order);
@@ -124,7 +127,16 @@ public class QrcodeCustomerPrizeService {
                 .in(QrcodePaymentOrder::getCodeId, codeIds)
                 .orderByDesc(QrcodePaymentOrder::getId));
         Map<Long, QrcodePaymentOrder> latestOrder = new HashMap<>();
+        Map<Long, QrcodeUniqueCode> codeById = new HashMap<>();
+        for (QrcodeUniqueCode code : codes) {
+            codeById.put(code.getId(), code);
+        }
         for (QrcodePaymentOrder order : orders) {
+            QrcodeUniqueCode code = codeById.get(order.getCodeId());
+            if (code != null && code.getCurrentCycleId() != null && order.getCycleId() != null
+                && !code.getCurrentCycleId().equals(order.getCycleId())) {
+                continue;
+            }
             latestOrder.putIfAbsent(order.getCodeId(), order);
         }
         codes.sort(Comparator.comparing(QrcodeUniqueCode::getId).reversed());

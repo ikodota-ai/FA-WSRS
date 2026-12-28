@@ -1,5 +1,13 @@
 import { request } from './request';
-import type { BarcodeResolve, ReturnResult, SaleDetail, SaleOrderVO, SubmitResult, TableData } from './types';
+import type {
+  BarcodeResolve,
+  ReturnCodeResolve,
+  ReturnResult,
+  SaleDetail,
+  SaleOrderVO,
+  SubmitResult,
+  TableData
+} from './types';
 
 /** 条码解析（扫码即显商品信息） */
 export function resolveBarcode(barcode: string): Promise<BarcodeResolve> {
@@ -49,6 +57,16 @@ export function submitSale(requestId: string, source: string, items: SubmitItem[
 export interface ReturnItemInput {
   orderItemId: number;
   qty: number;
+  traceCodes?: string[];
+}
+
+/** 退货扫码校验（只校验并回显，不改变码状态） */
+export function scanReturnCode(orderId: number, content: string): Promise<ReturnCodeResolve> {
+  return request<ReturnCodeResolve>({
+    url: '/store-api/sale/return/scan',
+    method: 'POST',
+    data: { orderId, content }
+  });
 }
 
 /** 退货/作废（requestId 幂等；type: partial 部分退 / void 整单作废） */

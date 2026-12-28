@@ -566,6 +566,7 @@ public class QrcodeLandingService {
         QrcodeClaimLog row = new QrcodeClaimLog();
         row.setTenantId(code.getTenantId());
         row.setCodeId(code.getId());
+        row.setCycleId(code.getCurrentCycleId());
         row.setUniqueValue(code.getUniqueValue());
         row.setActivityId(activity.getId());
         row.setExternalUserid(mask(uid));
@@ -574,7 +575,9 @@ public class QrcodeLandingService {
         row.setFailReason(failReason);
         // 应用层防重键：成功=唯一值（同码成功态仅一条）；失败=F+随机串（可多条留痕）
         row.setSuccessUk(QrcodeClaimLog.STATUS_SUCCESS.equals(status)
-            ? code.getUniqueValue() : "F" + RandomUtil.randomString(16));
+            ? code.getCurrentCycleId() == null
+                ? code.getUniqueValue() : "cycle:" + code.getCurrentCycleId()
+            : "F" + RandomUtil.randomString(16));
         row.setCreateTime(LocalDateTime.now());
         return row;
     }
@@ -708,7 +711,7 @@ public class QrcodeLandingService {
     }
 
     private LandingModel processingModel(QrcodeUniqueCode code, List<String> trace, LandingModel.Brand brand) {
-        QrcodePaymentOrder order = claimOrderService.findInflightByCode(code.getId());
+        QrcodePaymentOrder order = claimOrderService.findInflightByCode(code.getId(), code.getCurrentCycleId());
         if (order == null) {
             return null;
         }
@@ -764,6 +767,7 @@ public class QrcodeLandingService {
             QrcodeScanLog row = new QrcodeScanLog();
             row.setTenantId(tid);
             row.setCodeId(code.getId());
+            row.setCycleId(code.getCurrentCycleId());
             row.setUniqueValue(uniqueValue);
             row.setScene(QrcodeScanLog.SCENE_CLAIM);
             row.setResult(result);

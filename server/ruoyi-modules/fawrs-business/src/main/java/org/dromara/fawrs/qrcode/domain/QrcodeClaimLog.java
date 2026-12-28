@@ -30,6 +30,8 @@ public class QrcodeClaimLog {
     private String tenantId;
     /** 唯一码id */
     private Long codeId;
+    /** 销售周期id */
+    private Long cycleId;
     private Long bindId;
     private Long customerId;
     private String externalUseridHash;
