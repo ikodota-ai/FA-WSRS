@@ -10,6 +10,10 @@
     </view>
 
     <view class="cell-group">
+      <view v-if="user?.identity === 'staff'" class="cell" @click="goCommission">
+        <text class="cell-label">我的佣金</text>
+        <text class="cell-value link">余额、明细与收款绑定 ›</text>
+      </view>
       <view class="cell">
         <text class="cell-label">平台</text>
         <text class="cell-value">{{ brand.platformName || '-' }}</text>
@@ -52,6 +56,10 @@ function callService() {
 
 function goPrivacy() {
   uni.navigateTo({ url: '/pages/my/privacy' });
+}
+
+function goCommission() {
+  uni.navigateTo({ url: '/pages/commission/index' });
 }
 
 function handleLogout() {

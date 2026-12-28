@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.StringUtils;
+import org.dromara.fawrs.commission.service.StaffCommissionService;
 import org.dromara.fawrs.qrcode.domain.QrcodeCodeCycle;
 import org.dromara.fawrs.qrcode.domain.QrcodePaymentOrder;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
@@ -36,6 +37,7 @@ public class QrcodeReturnService {
     private final QrcodePaymentOrderMapper paymentMapper;
     private final SaleReturnCodeMapper returnCodeMapper;
     private final RiskEvaluationService riskEvaluationService;
+    private final StaffCommissionService commissionService;
 
     @Transactional(rollbackFor = Exception.class)
     public void apply(SaleOrder order, SaleReturnOrder returnOrder,
@@ -50,6 +52,7 @@ public class QrcodeReturnService {
             }
             QrcodeCodeCycle cycle = cycleMapper.selectById(selection.cycleId());
             validateCycle(order, selection, code, cycle);
+            commissionService.assertReturnAllowed(cycle.getId());
             if (StringUtils.isNotBlank(code.getClaimInflightNo())) {
                 throw new ServiceException("溯源码奖励正在发放处理中，暂不能退货：" + selection.uniqueValue());
             }
@@ -136,6 +139,7 @@ public class QrcodeReturnService {
                 riskEvaluationService.recordPaidReturn(code, cycle, order, returnOrder,
                     successPayment, now);
             }
+            commissionService.onReturned(cycle, returnOrder, paid, now);
         }
     }
 

@@ -55,6 +55,13 @@
       "style": {
         "navigationBarTitleText": "隐私政策"
       }
+    },
+    {
+      "path": "pages/commission/index",
+      "style": {
+        "navigationBarTitleText": "我的佣金",
+        "enablePullDownRefresh": true
+      }
     }
   ],
   "globalStyle": {

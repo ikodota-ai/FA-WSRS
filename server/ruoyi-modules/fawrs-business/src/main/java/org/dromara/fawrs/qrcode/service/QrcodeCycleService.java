@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.exception.ServiceException;
+import org.dromara.fawrs.commission.service.StaffCommissionService;
 import org.dromara.fawrs.qrcode.domain.QrcodeCodeCycle;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.mapper.QrcodeCodeCycleMapper;
@@ -24,6 +25,7 @@ public class QrcodeCycleService {
 
     private final QrcodeCodeCycleMapper cycleMapper;
     private final QrcodeUniqueCodeMapper codeMapper;
+    private final StaffCommissionService commissionService;
 
     public QrcodeCodeCycle createForReport(QrcodeUniqueCode code, SaleOrder order,
                                            SaleOrderItem item, SaleOrderQrcode link,
@@ -62,6 +64,7 @@ public class QrcodeCycleService {
             .set(QrcodeUniqueCode::getCurrentCycleId, cycle.getId())
             .set(QrcodeUniqueCode::getUpdateTime, now));
         code.setCurrentCycleId(cycle.getId());
+        commissionService.onReported(code, order, item, cycle, now);
         return cycle;
     }
 

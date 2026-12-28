@@ -3,6 +3,7 @@ package org.dromara.fawrs.qrcode;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import org.dromara.common.core.exception.ServiceException;
+import org.dromara.fawrs.commission.service.StaffCommissionService;
 import org.dromara.fawrs.qrcode.domain.QrcodeCodeCycle;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.mapper.QrcodeCodeCycleMapper;
@@ -47,6 +48,8 @@ class QrcodeCycleServiceTest {
     private QrcodeCodeCycleMapper cycleMapper;
     @Mock
     private QrcodeUniqueCodeMapper codeMapper;
+    @Mock
+    private StaffCommissionService commissionService;
     @InjectMocks
     private QrcodeCycleService cycleService;
 
@@ -99,6 +102,7 @@ class QrcodeCycleServiceTest {
         assertEquals(now, cycle.getReportTime());
         assertEquals(3003L, result.getId());
         verify(codeMapper).update(isNull(), any());
+        verify(commissionService).onReported(code, order, item, cycle, now);
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.dromara.common.core.exception.ServiceException;
+import org.dromara.fawrs.commission.service.StaffCommissionService;
 import org.dromara.fawrs.qrcode.domain.QrcodeCodeCycle;
 import org.dromara.fawrs.qrcode.domain.QrcodePaymentOrder;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
@@ -45,6 +46,7 @@ class QrcodeReturnServiceTest {
     @Mock private QrcodePaymentOrderMapper paymentMapper;
     @Mock private SaleReturnCodeMapper returnCodeMapper;
     @Mock private RiskEvaluationService riskEvaluationService;
+    @Mock private StaffCommissionService commissionService;
     @InjectMocks private QrcodeReturnService returnService;
 
     @BeforeAll
@@ -107,6 +109,8 @@ class QrcodeReturnServiceTest {
         verify(cycleMapper).update(isNull(), any());
         verify(codeMapper).update(isNull(), any());
         verify(returnCodeMapper).insert(any(SaleReturnCode.class));
+        verify(commissionService).assertReturnAllowed(201L);
+        verify(commissionService).onReturned(any(), any(), org.mockito.ArgumentMatchers.eq(true), any());
         verify(riskEvaluationService).recordPaidReturn(any(), any(), any(), any(), any(), any());
     }
 

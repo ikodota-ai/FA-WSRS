@@ -14,6 +14,6 @@
 
 公开手机页路径为 `/fawrs/risk/handle/{token}`，经过现有 `/prod-api/` 反向代理访问，无需新增 Nginx 站点。若站点使用“浏览器 HTML 请求回退 Admin SPA”的规则，必须让 `^/fawrs/risk/` 优先直转后端；可将 `deploy/nginx-fawrs-routes.conf` 的两个 location 合并到宝塔站点，执行 `nginx -t && nginx -s reload`。确保公网 HTTPS 可访问；不要把随机 token 原文写入日志或公开截图。
 
-本阶段尚未建立佣金台账，因此 `FREEZE_STAFF_COMMISSION` 只保存风险动作并供后续阶段读取，不会冻结一笔尚不存在的佣金；当前实际出款拦截为 `FREEZE_CODE_CLAIM` 和 `BLOCK_NEW_CLAIMS`。
+V38 已建立佣金台账并接入 `FREEZE_STAFF_COMMISSION`：存在未解除的店员或门店冻结预警时，未支付佣金保持冻结；顾客领奖的实际拦截仍为 `FREEZE_CODE_CLAIM` 和 `BLOCK_NEW_CLAIMS`。
 
 真实企微、公众号和短信通道仍需使用测试企业手工验收。通知失败只记录 `qrcode_risk_delivery`，不回滚退货；支付处理中的订单不由风险任务中断。

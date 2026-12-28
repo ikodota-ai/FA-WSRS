@@ -37,6 +37,22 @@ public class QrcodeRiskGuard {
         }
     }
 
+    public boolean isCommissionFrozen(String tenantId, Long staffId, Long storeId) {
+        if (staffId != null) {
+            QrcodeRiskAlert staffAlert = openAlert(tenantId, QrcodeRiskAlert.TYPE_STAFF, staffId);
+            if (staffAlert != null && RiskPolicy.actions(staffAlert.getActions())
+                .contains(QrcodeRiskAlert.ACTION_FREEZE_STAFF_COMMISSION)) {
+                return true;
+            }
+        }
+        if (storeId != null) {
+            QrcodeRiskAlert storeAlert = openAlert(tenantId, QrcodeRiskAlert.TYPE_STORE, storeId);
+            return storeAlert != null && RiskPolicy.actions(storeAlert.getActions())
+                .contains(QrcodeRiskAlert.ACTION_FREEZE_STAFF_COMMISSION);
+        }
+        return false;
+    }
+
     private QrcodeRiskAlert openAlert(String tenantId, String type, Long targetId) {
         return alertMapper.selectOne(new LambdaQueryWrapper<QrcodeRiskAlert>()
             .eq(QrcodeRiskAlert::getTenantId, tenantId)

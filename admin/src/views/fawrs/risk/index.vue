@@ -148,7 +148,7 @@
             type="info"
             :closable="false"
             show-icon
-            title="“冻结店员佣金”将在阶段 C 佣金台账上线后生效；当前版本实际拦截的是溯源码领奖和店员新周期领奖。"
+            title="“冻结店员佣金”会冻结对应店员（或门店内店员）的未支付佣金；解除后，已到账期的佣金自动恢复可结算。冻结动作不影响正常销售上报。"
           />
 
           <el-divider content-position="left">通知与手机处理链接</el-divider>
