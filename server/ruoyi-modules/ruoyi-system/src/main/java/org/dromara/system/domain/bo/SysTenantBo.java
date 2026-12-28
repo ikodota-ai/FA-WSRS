@@ -81,6 +81,11 @@ public class SysTenantBo extends BaseEntity {
     private String domain;
 
     /**
+     * 平台绑定的商城主体/商户ID（仅平台维护）
+     */
+    private String mallMchId;
+
+    /**
      * 企业简介
      */
     private String intro;

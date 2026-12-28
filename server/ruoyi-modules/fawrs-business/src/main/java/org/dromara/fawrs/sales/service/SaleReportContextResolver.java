@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class SaleReportContextResolver {
 
+    public static final String IDENTITY_ADMIN = "admin";
     public static final String SOURCE_SELF = "SELF";
     public static final String SOURCE_STORE_DEFAULT = "STORE_DEFAULT";
     public static final String SOURCE_SELECTED = "SELECTED";
@@ -26,6 +27,7 @@ public class SaleReportContextResolver {
     public SaleReportContext resolve(StoreLoginUser user, Long requestedStoreId,
                                      Long requestedClaimSalespersonId) {
         Long storeId = StoreIdentities.MERCHANT.equals(user.getIdentity())
+            || IDENTITY_ADMIN.equals(user.getIdentity())
             ? requestedStoreId : user.getStoreId();
         if (storeId == null) {
             throw new ServiceException("请先选择报销售门店");
@@ -58,7 +60,8 @@ public class SaleReportContextResolver {
                 ownerId = store.getAccountSalespersonId();
                 source = SOURCE_STORE_DEFAULT;
             }
-        } else if (StoreIdentities.MERCHANT.equals(user.getIdentity())
+        } else if ((StoreIdentities.MERCHANT.equals(user.getIdentity())
+            || IDENTITY_ADMIN.equals(user.getIdentity()))
             && requestedClaimSalespersonId != null) {
             ownerId = requestedClaimSalespersonId;
             source = SOURCE_SELECTED;

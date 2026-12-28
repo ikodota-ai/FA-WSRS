@@ -86,6 +86,31 @@ public class SalespersonService {
         salespersonMapper.updateById(staff);
     }
 
+    public void updateMallDistribution(String tenantId, Long id, Long storeId, String rawDistributionId) {
+        Salesperson exist = checkBelong(id, storeId);
+        if (!StringUtils.equals(exist.getTenantId(), tenantId)) {
+            throw new ServiceException("店员不存在或不属于当前企业");
+        }
+        String distributionId = StringUtils.trimToNull(rawDistributionId);
+        if (distributionId != null && distributionId.length() > 64) {
+            throw new ServiceException("商城分销员ID不能超过64个字符");
+        }
+        if (distributionId != null) {
+            Long count = salespersonMapper.selectCount(new LambdaQueryWrapper<Salesperson>()
+                .eq(Salesperson::getTenantId, tenantId)
+                .eq(Salesperson::getMallDistributionId, distributionId)
+                .ne(Salesperson::getId, id));
+            if (count != null && count > 0) {
+                throw new ServiceException("该商城分销员ID已绑定其他店员");
+            }
+        }
+        Salesperson update = new Salesperson();
+        update.setId(id);
+        update.setMallDistributionId(distributionId);
+        update.setUpdateTime(LocalDateTime.now());
+        salespersonMapper.updateById(update);
+    }
+
     private Salesperson checkBelong(Long id, Long storeId) {
         Salesperson exist = salespersonMapper.selectById(id);
         if (exist == null || !exist.getStoreId().equals(storeId)) {

@@ -89,6 +89,10 @@ public class SalespersonController {
     public R<Void> updateProfile(@PathVariable Long storeId, @PathVariable Long id,
                                  @RequestBody Map<String, String> body) {
         UserScope scope = checkStoreVisible(storeId);
+        if (body.containsKey("mallDistributionId")) {
+            salespersonService.updateMallDistribution(LoginHelper.getTenantId(), id, storeId,
+                body.get("mallDistributionId"));
+        }
         salespersonWecomService.updateManualProfile(LoginHelper.getTenantId(), id, storeId,
             body.get("wecomUserId"), body.get("wecomQrUrl"), scope);
         return R.ok();

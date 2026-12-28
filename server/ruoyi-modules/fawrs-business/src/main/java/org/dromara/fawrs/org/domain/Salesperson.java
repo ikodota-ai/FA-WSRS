@@ -20,6 +20,8 @@ public class Salesperson {
     private String name;
     /** 企业微信成员 userid（当前员工客户联系校验） */
     private String wecomUserid;
+    /** 第三方商城分销员ID */
+    private String mallDistributionId;
     /** 员工“联系我”二维码兜底图片 */
     private String wecomQrUrl;
     /** 店员密码(bcrypt，空=不可登录) */

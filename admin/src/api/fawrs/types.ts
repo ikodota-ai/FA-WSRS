@@ -71,6 +71,7 @@ export interface SalespersonVO {
   name: string;
   isDefault: string;
   wecomUserId?: string;
+  mallDistributionId?: string;
   wecomQrUrl?: string;
   status: string;
   password: string;
@@ -158,6 +159,10 @@ export interface ProductImportResult {
 export interface SaleOrderVO {
   id: number;
   orderNo: string;
+  externalOrderNo?: string;
+  externalMchId?: string;
+  importBatchId?: number;
+  reportChannel?: string;
   storeId: number;
   merchantId: number;
   status: string;
@@ -165,6 +170,7 @@ export interface SaleOrderVO {
   totalQty: number;
   totalAmount: string;
   bizDate: string;
+  externalSaleTime?: string;
   erpSyncStatus: string;
   createTime: string;
 }

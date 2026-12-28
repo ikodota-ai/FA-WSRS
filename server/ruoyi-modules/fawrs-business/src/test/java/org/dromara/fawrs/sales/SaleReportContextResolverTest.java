@@ -110,6 +110,21 @@ class SaleReportContextResolverTest {
         assertThrows(ServiceException.class, () -> resolver.resolve(merchant, 10L, 13L));
     }
 
+    @Test
+    void adminImportCanSpecifyStoreAndOwnerWithoutMerchantScope() {
+        Salesperson selected = activeStaff(13L);
+        when(salespersonMapper.selectById(13L)).thenReturn(selected);
+        StoreLoginUser admin = user("admin", null);
+        admin.setMerchantId(null);
+        admin.setStoreId(null);
+
+        SaleReportContext context = resolver.resolve(admin, 10L, 13L);
+
+        assertEquals(10L, context.store().getId());
+        assertEquals(13L, context.claimOwner().getId());
+        assertEquals("SELECTED", context.ownerSource());
+    }
+
     private Salesperson activeStaff(Long id) {
         Salesperson staff = new Salesperson();
         staff.setId(id);

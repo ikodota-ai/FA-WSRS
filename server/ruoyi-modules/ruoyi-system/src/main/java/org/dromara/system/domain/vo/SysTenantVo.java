@@ -75,6 +75,12 @@ public class SysTenantVo implements Serializable {
     private String domain;
 
     /**
+     * 平台绑定的商城主体/商户ID
+     */
+    @ExcelProperty(value = "商城商户ID")
+    private String mallMchId;
+
+    /**
      * 企业简介
      */
     @ExcelProperty(value = "企业简介")

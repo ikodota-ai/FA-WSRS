@@ -123,6 +123,9 @@
         <el-form-item label="绑定域名" prop="domain">
           <el-input v-model="form.domain" placeholder="请输入绑定域名" />
         </el-form-item>
+        <el-form-item label="商城商户号" prop="mallMchId">
+          <el-input v-model="form.mallMchId" placeholder="平台填写：第三方商城 mch_id" maxlength="32" />
+        </el-form-item>
         <el-form-item label="企业地址" prop="address">
           <el-input v-model="form.address" placeholder="请输入企业地址" />
         </el-form-item>
@@ -195,6 +198,7 @@ const initFormData: TenantForm = {
   companyName: '',
   licenseNumber: '',
   domain: '',
+  mallMchId: '',
   address: '',
   intro: '',
   remark: '',

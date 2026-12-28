@@ -25,7 +25,7 @@
           />
         </el-form-item>
         <el-form-item label="单号">
-          <el-input v-model="queryParams.keyword" placeholder="销售单号" clearable @keyup.enter="handleQuery" />
+          <el-input v-model="queryParams.keyword" placeholder="销售单号/外部订单号" clearable @keyup.enter="handleQuery" />
         </el-form-item>
         <el-form-item>
           <el-button type="primary" icon="Search" @click="handleQuery">搜索</el-button>
@@ -34,8 +34,18 @@
       </el-form>
     </el-card>
     <el-card shadow="hover">
+      <template #header>
+        <el-row :gutter="10" class="mb8">
+          <el-col :span="1.5">
+            <el-button v-hasPermi="['fawrs:mallSale:import']" type="success" plain icon="Upload" @click="mallImportVisible = true">
+              商城补报
+            </el-button>
+          </el-col>
+        </el-row>
+      </template>
       <el-table v-loading="loading" :data="saleList">
         <el-table-column label="单号" prop="orderNo" width="180" />
+        <el-table-column label="外部订单号" prop="externalOrderNo" width="170" :show-overflow-tooltip="true" />
         <el-table-column label="门店" width="150" :show-overflow-tooltip="true">
           <template #default="scope">{{ storeName(scope.row.storeId) }}</template>
         </el-table-column>
@@ -44,8 +54,8 @@
         <el-table-column label="金额" prop="totalAmount" width="110" align="right" />
         <el-table-column label="来源" prop="source" width="90" align="center">
           <template #default="scope">
-            <el-tag :type="scope.row.source === 'ocr' ? 'warning' : 'info'">
-              {{ scope.row.source === 'ocr' ? 'OCR' : '扫码' }}
+            <el-tag :type="saleSourceTagType(scope.row.source)">
+              {{ saleSourceLabel(scope.row.source) }}
             </el-tag>
           </template>
         </el-table-column>
@@ -84,9 +94,15 @@
           <el-descriptions-item label="状态">
             <el-tag :type="statusTagType(detail.order?.status)">{{ statusLabel(detail.order?.status) }}</el-tag>
           </el-descriptions-item>
-          <el-descriptions-item label="来源">{{ detail.order?.source === 'ocr' ? 'OCR 识别' : '扫码' }}</el-descriptions-item>
+          <el-descriptions-item label="来源">{{ saleSourceLabel(detail.order?.source) }}</el-descriptions-item>
           <el-descriptions-item label="总件数">{{ detail.order?.totalQty }}</el-descriptions-item>
           <el-descriptions-item label="总金额">¥{{ detail.order?.totalAmount }}</el-descriptions-item>
+          <el-descriptions-item v-if="detail.order?.externalOrderNo" label="外部订单号">
+            {{ detail.order.externalOrderNo }}
+          </el-descriptions-item>
+          <el-descriptions-item v-if="detail.order?.externalSaleTime" label="外部销售时间">
+            {{ detail.order.externalSaleTime }}
+          </el-descriptions-item>
           <el-descriptions-item label="营业员" :span="2">
             <template v-if="detail.salespersons?.length">
               <el-tag v-for="sp in detail.salespersons" :key="sp.id" effect="plain" class="mr-[6px]">
@@ -107,6 +123,8 @@
         </el-table>
       </div>
     </el-drawer>
+
+    <MallSaleImportDialog v-model="mallImportVisible" @imported="getList" />
   </div>
 </template>
 
@@ -115,6 +133,8 @@ import { onMounted, reactive, ref } from 'vue';
 import { getSaleDetail, listSale } from '@/api/fawrs/sale';
 import { listStore } from '@/api/fawrs/store';
 import { SaleDetail, SaleOrderVO, SaleQuery, StoreVO } from '@/api/fawrs/types';
+import MallSaleImportDialog from './MallSaleImportDialog.vue';
+import { saleSourceLabel, saleSourceTagType } from './mallSaleImportUtils';
 
 const loading = ref(false);
 const saleList = ref<SaleOrderVO[]>([]);
@@ -134,6 +154,7 @@ const queryParams = reactive<SaleQuery>({
 
 const drawer = reactive({ visible: false, loading: false });
 const detail = ref<Partial<SaleDetail>>({});
+const mallImportVisible = ref(false);
 
 const STATUS_LABELS: Record<string, string> = {
   submitted: '已提交',

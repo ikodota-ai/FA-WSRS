@@ -180,6 +180,10 @@
     <el-dialog v-model="profileDialog.visible" title="员工领奖资料" width="560px" append-to-body>
       <el-form label-width="130px">
         <el-form-item label="员工">{{ profileDialog.name }}</el-form-item>
+        <el-form-item label="商城分销员ID">
+          <el-input v-model="profileDialog.mallDistributionId" placeholder="第三方商城 distribution_id，可留空" maxlength="64" />
+          <span class="form-tip">用于商城订单按分销员归属补报；同一企业内不能绑定给多个店员。</span>
+        </el-form-item>
         <el-form-item label="企微成员">
           <div class="wecom-member-row">
             <el-select
@@ -317,6 +321,7 @@ const profileDialog = reactive({
   name: '',
   originalWecomUserId: '',
   wecomUserId: '',
+  mallDistributionId: '',
   wecomQrUrl: ''
 });
 const wecomMembers = ref<WeworkMember[]>([]);
@@ -467,6 +472,7 @@ function openWecomProfile(row: SalespersonVO) {
   profileDialog.name = row.name;
   profileDialog.originalWecomUserId = row.wecomUserId || '';
   profileDialog.wecomUserId = row.wecomUserId || '';
+  profileDialog.mallDistributionId = row.mallDistributionId || '';
   profileDialog.wecomQrUrl = row.wecomQrUrl || '';
   profileDialog.visible = true;
   if (!wecomMembers.value.length) {
@@ -505,7 +511,8 @@ async function persistWecomProfile() {
   }
   await updateSalespersonWecomProfile(staffDrawer.storeId, profileDialog.id, {
     wecomUserId: userid,
-    wecomQrUrl: profileDialog.wecomQrUrl.trim()
+    wecomQrUrl: profileDialog.wecomQrUrl.trim(),
+    mallDistributionId: profileDialog.mallDistributionId.trim()
   });
   profileDialog.originalWecomUserId = userid;
   return true;

@@ -88,6 +88,11 @@ public class SaleService {
      */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> submit(StoreLoginUser user, SaleSubmitBody body) {
+        return submit(user, body, SaleSubmitOptions.normal());
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> submit(StoreLoginUser user, SaleSubmitBody body, SaleSubmitOptions options) {
         // 1) 幂等：先查（重复提交/网络重试直接返回原单）
         SaleOrder exist = saleOrderMapper.selectOne(new LambdaQueryWrapper<SaleOrder>()
             .eq(SaleOrder::getTenantId, user.getTenantId())
@@ -148,8 +153,13 @@ public class SaleService {
         }
 
         // 4) 营业员归属（店员身份强制含本人）
+        List<Long> salespersonIds = body.getSalespersonIds();
+        if (options.allowEmptySalespersons() && salespersonIds == null
+            && reportContext.claimOwner() != null) {
+            salespersonIds = List.of(reportContext.claimOwner().getId());
+        }
         List<Salesperson> salespersons = resolveSalespersons(
-            user, body.getSalespersonIds(), reportContext.store().getId());
+            user, salespersonIds, reportContext.store().getId(), options.allowEmptySalespersons());
 
         // 5) 生成销售单
         SaleOrder order = new SaleOrder();
@@ -158,11 +168,18 @@ public class SaleService {
         order.setMerchantId(reportContext.store().getMerchantId());
         order.setOrderNo(nextOrderNo());
         order.setRequestId(body.getRequestId());
+        order.setExternalOrderNo(options.externalOrderNo());
+        order.setExternalMchId(options.externalMchId());
+        order.setExternalPayloadHash(options.externalPayloadHash());
+        order.setImportBatchId(options.importBatchId());
         order.setStatus("submitted");
         order.setSource(StringUtils.isBlank(body.getSource()) ? "scan" : body.getSource());
+        order.setReportChannel(options.externalOrderNo() == null ? null : "MANUAL");
         order.setTotalQty(totalQty);
         order.setTotalAmount(totalAmount.setScale(2, RoundingMode.HALF_UP));
-        order.setBizDate(LocalDate.now());
+        order.setBizDate(options.externalSaleTime() == null
+            ? LocalDate.now() : options.externalSaleTime().toLocalDate());
+        order.setExternalSaleTime(options.externalSaleTime());
         order.setErpSyncStatus("none");
         order.setCreateTime(LocalDateTime.now());
         saleOrderMapper.insert(order);
@@ -232,7 +249,8 @@ public class SaleService {
         return null;
     }
 
-    private List<Salesperson> resolveSalespersons(StoreLoginUser user, List<Long> ids, Long storeId) {
+    private List<Salesperson> resolveSalespersons(StoreLoginUser user, List<Long> ids, Long storeId,
+                                                   boolean allowEmpty) {
         List<Salesperson> actives = salespersonMapper.selectList(new LambdaQueryWrapper<Salesperson>()
             .eq(Salesperson::getStoreId, storeId)
             .eq(Salesperson::getStatus, "0"));
@@ -257,6 +275,9 @@ public class SaleService {
             }
         }
         if (chosen.isEmpty()) {
+            if (allowEmpty) {
+                return new ArrayList<>(chosen.values());
+            }
             Salesperson defaultStaff = actives.stream().filter(s -> "1".equals(s.getIsDefault())).findFirst()
                 .orElse(actives.isEmpty() ? null : actives.get(0));
             if (defaultStaff == null) {
@@ -311,7 +332,10 @@ public class SaleService {
             .ge(startDate != null, SaleOrder::getBizDate, startDate)
             .le(endDate != null, SaleOrder::getBizDate, endDate)
             .eq(StringUtils.isNotBlank(status), SaleOrder::getStatus, status)
-            .like(StringUtils.isNotBlank(keyword), SaleOrder::getOrderNo, keyword)
+            .and(StringUtils.isNotBlank(keyword), query -> query
+                .like(SaleOrder::getOrderNo, keyword)
+                .or()
+                .like(SaleOrder::getExternalOrderNo, keyword))
             .orderByDesc(SaleOrder::getId);
         userScopeService.applyStoreQuery(wrapper, SaleOrder::getMerchantId, SaleOrder::getStoreId, scope);
         Page<SaleOrder> page = saleOrderMapper.selectPage(pageQuery.build(), wrapper);

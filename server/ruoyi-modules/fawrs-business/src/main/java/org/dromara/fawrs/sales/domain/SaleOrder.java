@@ -23,16 +23,23 @@ public class SaleOrder {
     private String orderNo;
     /** 幂等键（客户端生成，租户内唯一） */
     private String requestId;
+    private String externalOrderNo;
+    private String externalMchId;
+    private String externalPayloadHash;
+    private Long importBatchId;
     /** 状态：submitted已提交/partial_returned部分退货/voided已作废 */
     private String status;
     /** 来源：scan扫码/ocr */
     private String source;
+    /** 上报方式：MANUAL/API */
+    private String reportChannel;
     private Integer totalQty;
     /** 已退总件数（退货/作废回落） */
     private Integer returnedQty;
     /** 总金额（吊牌价口径，2位小数） */
     private BigDecimal totalAmount;
     private LocalDate bizDate;
+    private LocalDateTime externalSaleTime;
     private String erpSyncStatus;
     private String remark;
     private LocalDateTime createTime;

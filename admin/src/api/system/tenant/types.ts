@@ -8,6 +8,7 @@ export interface TenantVO extends BaseEntity {
   licenseNumber: string;
   address: string;
   domain: string;
+  mallMchId?: string;
   intro: string;
   remark: string;
   packageId: string | number;
@@ -36,6 +37,7 @@ export interface TenantForm {
   companyName: string;
   licenseNumber: string;
   domain: string;
+  mallMchId?: string;
   address: string;
   intro: string;
   remark: string;

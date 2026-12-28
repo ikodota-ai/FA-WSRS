@@ -84,7 +84,7 @@ export function setDefaultSalesperson(storeId: number, id: number) {
 export function updateSalespersonWecomProfile(
   storeId: number,
   id: number,
-  data: { wecomUserId?: string; wecomQrUrl?: string }
+  data: { wecomUserId?: string; wecomQrUrl?: string; mallDistributionId?: string }
 ) {
   return request({
     url: `/fawrs/org/salesperson/profile/${storeId}/${id}`,
