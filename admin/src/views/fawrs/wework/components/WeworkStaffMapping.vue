@@ -16,9 +16,7 @@
 
     <div v-if="syncResult" class="sync-meta">
       最近同步：{{ formatTime(syncResult.syncedAt) }}；共同步 {{ syncResult.members.length }} 位成员
-      <span v-if="syncResult.detailFailureCount" class="warning-text">
-        ；{{ syncResult.detailFailureCount }} 位成员详情读取失败，已降级显示 userid
-      </span>
+      <span v-if="detailFailureMessage" class="warning-text"> ；{{ detailFailureMessage }} </span>
     </div>
 
     <el-table v-loading="loading" :data="staff" border size="small" max-height="520">
@@ -81,12 +79,12 @@
             placeholder="搜索姓名或 userid；也可直接输入已确认的 userid"
             style="width: 100%"
           >
-            <el-option
-              v-for="member in memberOptions"
-              :key="member.userid"
-              :label="member.name ? `${member.name}（${member.userid}）` : member.userid"
-              :value="member.userid"
-            />
+            <el-option v-for="member in memberOptions" :key="member.userid" :label="formatWeworkMemberLabel(member)" :value="member.userid">
+              <span>{{ formatWeworkMemberLabel(member) }}</span>
+              <span v-if="member.boundSalespersonId" class="member-bound-text">
+                {{ formatWeworkBoundInfo(member) }}
+              </span>
+            </el-option>
           </el-select>
         </el-form-item>
         <el-alert
@@ -129,6 +127,7 @@ import {
   WeworkStaff,
   WeworkSyncResult
 } from '@/api/fawrs/weworkConfig';
+import { formatWeworkBoundInfo, formatWeworkDetailFailure, formatWeworkMemberLabel } from '@/utils/wecomMember';
 
 const emit = defineEmits<{
   (event: 'members-synced', members: WeworkMember[]): void;
@@ -162,6 +161,9 @@ const memberOptions = computed<WeworkMember[]>(() => {
 
 const recommendedMember = computed(() =>
   members.value.find((member) => member.suggestedSalespersonId === bindDialog.salespersonId)
+);
+const detailFailureMessage = computed(() =>
+  syncResult.value ? formatWeworkDetailFailure(syncResult.value.detailFailureCount, syncResult.value.firstDetailErrorCode) : ''
 );
 
 async function loadStaff() {
@@ -258,7 +260,7 @@ async function handleQr(row: WeworkStaff, forceRefresh: boolean) {
 
 function memberDisplayName(userid: string) {
   const member = members.value.find((item) => item.userid === userid);
-  return member?.name ? `${member.name}（${userid}）` : userid;
+  return member ? formatWeworkMemberLabel(member) : userid;
 }
 
 function formatTime(value?: string) {
@@ -290,6 +292,13 @@ onMounted(loadStaff);
 
 .warning-text {
   color: var(--el-color-warning);
+}
+
+.member-bound-text {
+  float: right;
+  margin-left: 16px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
 }
 
 .qr-preview {

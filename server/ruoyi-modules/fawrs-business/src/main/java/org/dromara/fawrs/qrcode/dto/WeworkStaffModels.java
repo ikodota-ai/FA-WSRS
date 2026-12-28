@@ -15,6 +15,7 @@ public final class WeworkStaffModels {
         boolean detailAvailable,
         Long boundSalespersonId,
         String boundSalespersonName,
+        String boundSalespersonStoreName,
         Long suggestedSalespersonId,
         String suggestedSalespersonName,
         String suggestionReason,
@@ -25,6 +26,7 @@ public final class WeworkStaffModels {
     public record SyncResult(
         LocalDateTime syncedAt,
         int detailFailureCount,
+        Integer firstDetailErrorCode,
         List<MemberView> members
     ) {
     }

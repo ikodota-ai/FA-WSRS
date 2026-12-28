@@ -92,11 +92,26 @@ class WeworkStaffMappingServiceTest {
             .filter(member -> member.userid().equals("zhangsan")).findFirst().orElseThrow();
         assertEquals(1L, zhangsan.boundSalespersonId());
         assertEquals("张三", zhangsan.boundSalespersonName());
+        assertEquals("测试门店", zhangsan.boundSalespersonStoreName());
         MemberView lisi = result.members().stream()
             .filter(member -> member.userid().equals("lisi")).findFirst().orElseThrow();
         assertFalse(lisi.detailAvailable());
         assertEquals("lisi", lisi.userid());
         assertNull(lisi.suggestedSalespersonId());
+    }
+
+    @Test
+    void syncReportsFirstUserDetailErrorCodeForPermissionTroubleshooting() {
+        when(wecomApiClient.listFollowUsers(any())).thenReturn(List.of("lisi", "wangwu"));
+        when(wecomApiClient.getUserDetail(any(), eq("lisi")))
+            .thenThrow(new ServiceException("企微 API 调用失败 errcode=60011, errmsg=no privilege"));
+        when(wecomApiClient.getUserDetail(any(), eq("wangwu")))
+            .thenThrow(new ServiceException("企微 API 调用失败 errcode=48002, errmsg=api forbidden"));
+
+        SyncResult result = service.syncMembers(TENANT, UserScope.unrestricted());
+
+        assertEquals(2, result.detailFailureCount());
+        assertEquals(60011, result.firstDetailErrorCode());
     }
 
     @Test
@@ -110,6 +125,7 @@ class WeworkStaffMappingServiceTest {
         MemberView member = result.members().get(0);
         assertEquals(2L, member.suggestedSalespersonId());
         assertEquals("UNIQUE_NAME", member.suggestionReason());
+        assertNull(result.firstDetailErrorCode());
         verify(wecomService, never()).bindUserid(any(), any(), any(), any(), any());
     }
 

@@ -97,12 +97,22 @@
                 placeholder="选择或输入企微成员 userid"
                 style="width: 100%"
               >
-                <el-option v-for="userid in contactUseridOptions" :key="userid" :label="userid" :value="userid" />
+                <el-option
+                  v-for="member in contactMemberOptions"
+                  :key="member.userid"
+                  :label="formatWeworkMemberLabel(member)"
+                  :value="member.userid"
+                >
+                  <span>{{ formatWeworkMemberLabel(member) }}</span>
+                  <span v-if="member.boundSalespersonId" class="member-bound-text">
+                    {{ formatWeworkBoundInfo(member) }}
+                  </span>
+                </el-option>
               </el-select>
               <span class="form-tip">仅用于没有明确领奖归属员工的场景；员工归属活动优先使用店员自己的企微成员。</span>
             </el-form-item>
             <el-form-item label="店员成员映射">
-              <WeworkStaffMapping @members-synced="mergeContactUseridOptions($event.map((member) => member.userid))" />
+              <WeworkStaffMapping @members-synced="mergeContactMembers" />
             </el-form-item>
             <el-collapse class="legacy-contact">
               <el-collapse-item title="历史/高级固定联系我配置" name="legacy">
@@ -283,7 +293,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, UploadFile } from 'element-plus';
-import { getWeworkConfig, saveWeworkConfig, testWeworkConnection, uploadWeworkPayCert } from '@/api/fawrs/weworkConfig';
+import { getWeworkConfig, saveWeworkConfig, testWeworkConnection, uploadWeworkPayCert, WeworkMember } from '@/api/fawrs/weworkConfig';
+import { formatWeworkBoundInfo, formatWeworkMemberLabel, mergeWeworkMembers } from '@/utils/wecomMember';
 import WeworkStaffMapping from './components/WeworkStaffMapping.vue';
 import { mergeContactUserids, splitContactUserids } from './contactOptions';
 
@@ -295,7 +306,7 @@ const testingConnection = ref(false);
 const certUploading = ref(false);
 const certFile = ref<File>();
 const missingRedpackFields = ref<string[]>([]);
-const contactUseridOptions = ref<string[]>([]);
+const contactMemberOptions = ref<WeworkMember[]>([]);
 const fieldLabels: Record<string, string> = {
   provider: '切换为企业微信通道',
   corpId: 'corpid',
@@ -378,8 +389,8 @@ const missingContactText = computed(() => {
   return missing.map((field) => fieldLabels[field] || field).join('、');
 });
 
-function mergeContactUseridOptions(userids: string[]) {
-  contactUseridOptions.value = mergeContactUserids(contactUseridOptions.value, userids);
+function mergeContactMembers(members: WeworkMember[]) {
+  contactMemberOptions.value = mergeWeworkMembers(contactMemberOptions.value, members);
 }
 
 async function load() {
@@ -419,9 +430,12 @@ async function load() {
     redpackReady: !!data.redpackReady
   });
   missingRedpackFields.value = data.missingRedpackFields || [];
-  contactUseridOptions.value = mergeContactUserids(
-    contactUseridOptions.value,
-    splitContactUserids(form.contactUserids)
+  mergeContactMembers(
+    splitContactUserids(form.contactUserids).map((userid) => ({
+      userid,
+      detailAvailable: false,
+      bindingDuplicate: false
+    }))
   );
   form.corpSecret = '';
   form.apiV3Key = '';
@@ -512,6 +526,13 @@ onMounted(load);
 </script>
 
 <style scoped>
+.member-bound-text {
+  float: right;
+  margin-left: 16px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
 .card-header {
   display: flex;
   align-items: center;

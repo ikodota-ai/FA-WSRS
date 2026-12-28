@@ -34,6 +34,7 @@ export interface WeworkMember {
   detailAvailable: boolean;
   boundSalespersonId?: number;
   boundSalespersonName?: string;
+  boundSalespersonStoreName?: string;
   suggestedSalespersonId?: number;
   suggestedSalespersonName?: string;
   suggestionReason?: string;
@@ -56,6 +57,7 @@ export interface WeworkStaff {
 export interface WeworkSyncResult {
   syncedAt: string;
   detailFailureCount: number;
+  firstDetailErrorCode?: number | null;
   members: WeworkMember[];
 }
 

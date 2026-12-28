@@ -195,22 +195,20 @@
               <el-option
                 v-for="member in wecomMemberOptions"
                 :key="member.userid"
-                :label="member.name ? `${member.name}（${member.userid}）` : member.userid"
+                :label="formatWeworkMemberLabel(member)"
                 :value="member.userid"
                 :disabled="!!member.boundSalespersonId && member.boundSalespersonId !== profileDialog.id"
               >
-                <span>{{ member.name ? `${member.name}（${member.userid}）` : member.userid }}</span>
+                <span>{{ formatWeworkMemberLabel(member) }}</span>
                 <span v-if="member.boundSalespersonId && member.boundSalespersonId !== profileDialog.id" class="member-bound-text">
-                  已绑定：{{ member.boundSalespersonName || '其他店员' }}
+                  {{ formatWeworkBoundInfo(member) }}
                 </span>
               </el-option>
             </el-select>
             <el-button :loading="wecomMembersLoading" @click="loadWecomMembers(true).catch(() => undefined)">同步成员</el-button>
           </div>
           <span class="form-tip">仅显示企业微信「客户联系」可用成员；同名不会自动绑定，请确认后保存。</span>
-          <span v-if="wecomDetailFailureCount" class="form-tip warning-text">
-            {{ wecomDetailFailureCount }} 位成员详情读取失败，已降级显示 userid，仍可选择或手工输入。
-          </span>
+          <span v-if="wecomDetailFailureMessage" class="form-tip warning-text"> {{ wecomDetailFailureMessage }}仍可选择或手工输入。 </span>
         </el-form-item>
         <el-form-item label="专属联系二维码">
           <div v-if="profileDialog.wecomQrUrl" class="wecom-qr-preview">
@@ -275,6 +273,7 @@ import {
 import { listMerchant } from '@/api/fawrs/merchant';
 import { MerchantVO, SalespersonVO, StoreForm, StoreQuery, StoreVO } from '@/api/fawrs/types';
 import type { WeworkMember } from '@/api/fawrs/weworkConfig';
+import { formatWeworkBoundInfo, formatWeworkDetailFailure, formatWeworkMemberLabel } from '@/utils/wecomMember';
 import { withCurrentWecomMember } from './wecomProfileOptions';
 
 const { proxy } = getCurrentInstance() as any;
@@ -323,9 +322,9 @@ const profileDialog = reactive({
 const wecomMembers = ref<WeworkMember[]>([]);
 const wecomMembersLoading = ref(false);
 const wecomDetailFailureCount = ref(0);
-const wecomMemberOptions = computed(() =>
-  withCurrentWecomMember(wecomMembers.value, profileDialog.wecomUserId)
-);
+const wecomFirstDetailErrorCode = ref<number | null>(null);
+const wecomMemberOptions = computed(() => withCurrentWecomMember(wecomMembers.value, profileDialog.wecomUserId));
+const wecomDetailFailureMessage = computed(() => formatWeworkDetailFailure(wecomDetailFailureCount.value, wecomFirstDetailErrorCode.value));
 
 function merchantName(id: number) {
   const merchant = merchantOptions.value.find((m) => m.id === id);
@@ -484,6 +483,7 @@ async function loadWecomMembers(forceRefresh = false) {
     const res = await syncStoreWecomMembers(staffDrawer.storeId);
     wecomMembers.value = res.data?.members || [];
     wecomDetailFailureCount.value = res.data?.detailFailureCount || 0;
+    wecomFirstDetailErrorCode.value = res.data?.firstDetailErrorCode || null;
   } finally {
     wecomMembersLoading.value = false;
   }

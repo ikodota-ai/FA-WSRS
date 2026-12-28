@@ -31,11 +31,15 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class WeworkStaffMappingService {
+
+    private static final Pattern WEWORK_ERROR_CODE = Pattern.compile("errcode=(\\d+)");
 
     private final TenantWeworkConfigService configService;
     private final WeworkApiClient wecomApiClient;
@@ -63,6 +67,7 @@ public class WeworkStaffMappingService {
 
         List<MemberView> members = new ArrayList<>();
         int detailFailureCount = 0;
+        Integer firstDetailErrorCode = null;
         for (String userid : wecomApiClient.listFollowUsers(config)) {
             String name = null;
             String avatar = null;
@@ -74,6 +79,9 @@ public class WeworkStaffMappingService {
             } catch (RuntimeException ex) {
                 detailAvailable = false;
                 detailFailureCount++;
+                if (firstDetailErrorCode == null) {
+                    firstDetailErrorCode = extractErrorCode(ex);
+                }
             }
 
             StaffView bound = boundByUserid.get(userid);
@@ -97,13 +105,14 @@ public class WeworkStaffMappingService {
                 detailAvailable,
                 bound == null ? null : bound.salespersonId(),
                 bound == null ? null : bound.staffName(),
+                bound == null ? null : bound.storeName(),
                 suggestedId,
                 suggestedName,
                 suggestionReason,
                 bound != null && bound.bindingDuplicate()
             ));
         }
-        return new SyncResult(LocalDateTime.now(), detailFailureCount, members);
+        return new SyncResult(LocalDateTime.now(), detailFailureCount, firstDetailErrorCode, members);
     }
 
     public List<StaffView> listStaff(String tenantId, UserScope scope,
@@ -246,5 +255,10 @@ public class WeworkStaffMappingService {
 
     private String normalizeName(String name) {
         return name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private Integer extractErrorCode(RuntimeException exception) {
+        Matcher matcher = WEWORK_ERROR_CODE.matcher(Objects.toString(exception.getMessage(), ""));
+        return matcher.find() ? Integer.valueOf(matcher.group(1)) : null;
     }
 }
