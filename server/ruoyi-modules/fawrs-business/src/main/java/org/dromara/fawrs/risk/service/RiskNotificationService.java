@@ -1,0 +1,244 @@
+package org.dromara.fawrs.risk.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.dromara.common.core.exception.ServiceException;
+import org.dromara.common.core.utils.StringUtils;
+import org.dromara.common.tenant.helper.TenantHelper;
+import org.dromara.fawrs.integration.IntegrationProperties;
+import org.dromara.fawrs.notify.domain.NotifyLog;
+import org.dromara.fawrs.notify.service.NotifyService;
+import org.dromara.fawrs.qrcode.domain.TenantWeworkConfig;
+import org.dromara.fawrs.qrcode.service.TenantWeworkConfigService;
+import org.dromara.fawrs.qrcode.service.WeworkApiClient;
+import org.dromara.fawrs.risk.domain.QrcodeRiskAlert;
+import org.dromara.fawrs.risk.domain.QrcodeRiskDelivery;
+import org.dromara.fawrs.risk.domain.QrcodeRiskRecipient;
+import org.dromara.fawrs.risk.mapper.QrcodeRiskAlertMapper;
+import org.dromara.fawrs.risk.mapper.QrcodeRiskDeliveryMapper;
+import org.dromara.fawrs.risk.mapper.QrcodeRiskRecipientMapper;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class RiskNotificationService {
+
+    public static final String SCENE_RISK_ALERT = "risk_alert";
+
+    private final QrcodeRiskAlertMapper alertMapper;
+    private final QrcodeRiskRecipientMapper recipientMapper;
+    private final QrcodeRiskDeliveryMapper deliveryMapper;
+    private final RiskConfigService configService;
+    private final RiskAlertService alertService;
+    private final NotifyService notifyService;
+    private final WeworkApiClient weworkApiClient;
+    private final TenantWeworkConfigService weworkConfigService;
+    private final IntegrationProperties integrationProperties;
+
+    public void dispatchPending() {
+        LocalDateTime now = LocalDateTime.now();
+        List<QrcodeRiskAlert> pending = TenantHelper.ignore(() -> alertMapper.selectList(
+            new LambdaQueryWrapper<QrcodeRiskAlert>()
+                .eq(QrcodeRiskAlert::getStatus, QrcodeRiskAlert.STATUS_OPEN)
+                .isNull(QrcodeRiskAlert::getFirstNotifyTime)
+                .apply("find_in_set('NOTIFY', actions)")
+                .orderByAsc(QrcodeRiskAlert::getId)
+                .last("limit 100")));
+        for (QrcodeRiskAlert alert : pending) {
+            try {
+                TenantHelper.ignore(() -> dispatch(alert, false, now));
+            } catch (Exception e) {
+                log.warn("[风险通知] 首次通知处理失败 alertId={} : {}", alert.getId(), e.getMessage());
+            }
+        }
+    }
+
+    public void escalateSms() {
+        LocalDateTime now = LocalDateTime.now();
+        List<QrcodeRiskAlert> candidates = TenantHelper.ignore(() -> alertMapper.selectList(
+            new LambdaQueryWrapper<QrcodeRiskAlert>()
+                .eq(QrcodeRiskAlert::getStatus, QrcodeRiskAlert.STATUS_OPEN)
+                .isNotNull(QrcodeRiskAlert::getFirstNotifyTime)
+                .isNull(QrcodeRiskAlert::getSmsEscalatedTime)
+                .apply("find_in_set('NOTIFY', actions)")
+                .orderByAsc(QrcodeRiskAlert::getFirstNotifyTime)
+                .last("limit 100")));
+        for (QrcodeRiskAlert alert : candidates) {
+            try {
+                var config = configService.get(alert.getTenantId());
+                if (!escalationDue(config, alert, now)) {
+                    continue;
+                }
+                TenantHelper.ignore(() -> dispatch(alert, true, now));
+                alert.setSmsEscalatedTime(now);
+                alert.setUpdateTime(now);
+                TenantHelper.ignore(() -> alertMapper.updateById(alert));
+            } catch (Exception e) {
+                log.warn("[风险通知] 短信升级失败 alertId={} : {}", alert.getId(), e.getMessage());
+            }
+        }
+    }
+
+    public boolean escalationDue(org.dromara.fawrs.risk.domain.QrcodeRiskConfig config,
+                                  QrcodeRiskAlert alert, LocalDateTime now) {
+        if (!RiskPolicy.actions(alert.getActions()).contains(QrcodeRiskAlert.ACTION_NOTIFY)) {
+            return false;
+        }
+        if (config.getSmsEscalationMinutes() == null || config.getSmsEscalationMinutes() <= 0) {
+            return false;
+        }
+        if (alert.getFirstNotifyTime() == null || alert.getSmsEscalatedTime() != null) {
+            return false;
+        }
+        return !alert.getFirstNotifyTime().plusMinutes(config.getSmsEscalationMinutes()).isAfter(now);
+    }
+
+    private void dispatch(QrcodeRiskAlert alert, boolean escalation, LocalDateTime now) {
+        if (!RiskPolicy.actions(alert.getActions()).contains(QrcodeRiskAlert.ACTION_NOTIFY)) {
+            return;
+        }
+        var config = configService.get(alert.getTenantId());
+        List<QrcodeRiskRecipient> recipients = recipientMapper.selectList(
+            new LambdaQueryWrapper<QrcodeRiskRecipient>()
+                .eq(QrcodeRiskRecipient::getTenantId, alert.getTenantId())
+                .eq(QrcodeRiskRecipient::getStatus, "0")
+                .orderByAsc(QrcodeRiskRecipient::getId));
+        Set<String> channels = escalation ? Set.of(QrcodeRiskAlert.CHANNEL_SMS)
+            : RiskPolicy.actions(alert.getNotifyChannels());
+        boolean hasExternalTarget = recipients.stream().anyMatch(recipient -> channels.stream()
+            .anyMatch(channel -> supports(recipient, channel)
+                && StringUtils.isNotBlank(target(recipient, channel))));
+        String url = null;
+        if (hasExternalTarget) {
+            String rawToken = alertService.issueLink(alert.getId(), alert.getTenantId(), now);
+            url = handleUrl(rawToken);
+        }
+        if (url != null) {
+            for (QrcodeRiskRecipient recipient : recipients) {
+                for (String channel : channels) {
+                    if (QrcodeRiskAlert.CHANNEL_IN_APP.equals(channel)) {
+                        continue;
+                    }
+                    if (!supports(recipient, channel) || StringUtils.isBlank(target(recipient, channel))) {
+                        continue;
+                    }
+                    deliver(alert, recipient, channel, url, escalation, now);
+                }
+            }
+        }
+        if (!escalation) {
+            if (alert.getFirstNotifyTime() == null) {
+                alert.setFirstNotifyTime(now);
+            }
+            alert.setLastNotifyTime(now);
+            alert.setUpdateTime(now);
+            alertMapper.updateById(alert);
+        }
+    }
+
+    public void deliver(QrcodeRiskAlert alert, QrcodeRiskRecipient recipient, String channel,
+                        String url, boolean escalation, LocalDateTime now) {
+        QrcodeRiskDelivery delivery = new QrcodeRiskDelivery();
+        delivery.setTenantId(alert.getTenantId());
+        delivery.setAlertId(alert.getId());
+        delivery.setRecipientId(recipient.getId());
+        delivery.setChannel(channel);
+        delivery.setTarget(target(recipient, channel));
+        delivery.setEscalation(escalation ? "1" : "0");
+        delivery.setCreateTime(now);
+        try {
+            if (QrcodeRiskAlert.CHANNEL_WECOM.equals(channel)) {
+                TenantWeworkConfig config = weworkConfigService.getByTenant(alert.getTenantId());
+                if (config == null || StringUtils.isAnyBlank(config.getCorpId(),
+                    configServiceCorpSecret(config), config.getAgentId())) {
+                    throw new ServiceException("企微基础应用凭证未配置完整");
+                }
+                weworkApiClient.sendApplicationText(config, recipient.getWecomUserid(),
+                    content(alert, url));
+            } else {
+                String notifyChannel = QrcodeRiskAlert.CHANNEL_WECHAT_MP.equals(channel)
+                    ? NotifyLog.CHANNEL_WECHAT_MP : NotifyLog.CHANNEL_ALIYUN_SMS;
+                NotifyLog result = notifyService.sendDirect(alert.getTenantId(), SCENE_RISK_ALERT,
+                    notifyChannel, delivery.getTarget(), params(alert, url));
+                if (result == null || !NotifyLog.STATUS_SUCCESS.equals(result.getStatus())) {
+                    throw new ServiceException(result == null ? "通知通道未返回结果" : result.getError());
+                }
+            }
+            delivery.setStatus("0");
+        } catch (Exception e) {
+            delivery.setStatus("1");
+            delivery.setError(truncate(e.getMessage(), 500));
+            log.warn("[风险通知] 投递失败 alertId={} recipientId={} channel={} : {}",
+                alert.getId(), recipient.getId(), channel, e.getMessage());
+        }
+        deliveryMapper.insert(delivery);
+    }
+
+    private String configServiceCorpSecret(TenantWeworkConfig config) {
+        return config.getCorpSecretEnc();
+    }
+
+    private String content(QrcodeRiskAlert alert, String url) {
+        return "【售后风险预警】" + typeName(alert.getType()) + " "
+            + StringUtils.defaultIfBlank(alert.getTargetName(), String.valueOf(alert.getTargetId()))
+            + " 已触发 " + alert.getTriggerCount() + " 次成功领奖后退货，请及时核实处理：" + url;
+    }
+
+    private Map<String, String> params(QrcodeRiskAlert alert, String url) {
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("typeName", typeName(alert.getType()));
+        params.put("targetName", StringUtils.defaultIfBlank(alert.getTargetName(),
+            String.valueOf(alert.getTargetId())));
+        params.put("count", String.valueOf(alert.getTriggerCount()));
+        params.put("url", url);
+        params.put("content", content(alert, url));
+        return params;
+    }
+
+    private String typeName(String type) {
+        return switch (type) {
+            case QrcodeRiskAlert.TYPE_CODE -> "溯源码";
+            case QrcodeRiskAlert.TYPE_STAFF -> "店员";
+            case QrcodeRiskAlert.TYPE_STORE -> "门店";
+            default -> "售后";
+        };
+    }
+
+    private String target(QrcodeRiskRecipient recipient, String channel) {
+        return switch (channel) {
+            case QrcodeRiskAlert.CHANNEL_WECOM -> recipient.getWecomUserid();
+            case QrcodeRiskAlert.CHANNEL_WECHAT_MP -> recipient.getMpOpenid();
+            case QrcodeRiskAlert.CHANNEL_SMS -> recipient.getPhone();
+            default -> null;
+        };
+    }
+
+    private boolean supports(QrcodeRiskRecipient recipient, String channel) {
+        return RiskPolicy.actions(recipient.getChannels()).contains(channel);
+    }
+
+    private String handleUrl(String rawToken) {
+        String base = integrationProperties.getQrcode().getClaimBaseUrl();
+        if (StringUtils.isBlank(base)) {
+            throw new ServiceException("未配置领奖页面基址，无法生成风险处理链接");
+        }
+        int apiIndex = base.indexOf("/fawrs/qrcode/");
+        String root = apiIndex >= 0 ? base.substring(0, apiIndex) : StringUtils.removeEnd(base, "/");
+        return root + "/fawrs/risk/handle/" + rawToken;
+    }
+
+    private String truncate(String value, int max) {
+        if (value == null || value.length() <= max) {
+            return value;
+        }
+        return value.substring(0, max);
+    }
+}

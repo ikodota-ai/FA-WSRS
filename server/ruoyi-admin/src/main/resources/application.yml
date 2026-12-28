@@ -133,6 +133,7 @@ security:
     - /fawrs/qrcode/wework/callback
     - /fawrs/qrcode/wework/oauth
     - /fawrs/qrcode/wx-transfer/callback/**
+    - /fawrs/risk/handle/**
 
 # 多租户配置
 tenant:

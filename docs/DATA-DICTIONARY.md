@@ -1,6 +1,6 @@
 # FA-WSRS 数据字典（业务表）
 
-> 生成自开发库 `fawrs`（MySQL 5.7），随 V1-V36 迁移脚本持续演进；增量字段见各版本升级说明，框架表（sys_*）见 RuoYi-Vue-Plus 官方文档。
+> 生成自开发库 `fawrs`（MySQL 5.7），随 V1-V37 迁移脚本持续演进；增量字段见各版本升级说明，框架表（sys_*）见 RuoYi-Vue-Plus 官方文档。
 
 ## 组织域
 
@@ -55,6 +55,21 @@
 - `qrcode_payment_order.cycle_id`、`qrcode_claim_log.cycle_id`、`qrcode_add_intent.cycle_id`、`qrcode_scan_log.cycle_id`：将支付、领取、加微和扫码事件隔离到具体销售轮次。
 
 V36 同时把菜单 `9006` 调整为“售后中心”，新增 `900601`（导出）和 `900602`（处理），并补充企业套餐及现有角色授权。历史无码退货不生成虚构的 `sale_return_code`，售后页以 `legacyQuantity=true` 的数量汇总行展示。
+
+### V37 售后风险中心
+
+执行 V37 前先运行 `deploy/qrcode-v37-preflight.sql`。V37 新增以下六表，不改动历史订单、支付或退货记录：
+
+| 表 | 用途与关键约束 |
+|---|---|
+| `qrcode_risk_config` | 企业级规则，`tenant_id` 唯一；保存码/店员/门店的启用状态、1–100 阈值、0–365 天窗口、动作快照及通知升级配置 |
+| `qrcode_risk_recipient` | 通知负责人；保存姓名、企微 userid、公众号 openid、手机号、通道 CSV 和启停状态。仅管理接口可见完整目标 |
+| `qrcode_risk_event` | 每轮成功领奖后退货一条；`uk_qre_cycle(cycle_id)` 保证同一销售周期不重复计险，保存码、店员、商家、门店、订单、退货和支付证据 |
+| `qrcode_risk_alert` | 维度预警；`open_key` 在 OPEN 时为 `tenant:type:target`，全局唯一，解除时显式置 `NULL`；`token_hash` 为 SHA-256，`uk_qra_token_hash` 唯一，不保存随机 token 原文 |
+| `qrcode_risk_action` | 创建、追加、解除、生成链接等审计；保存操作人类型、名称、IP、UA 和时间。公开手机页不返回该表 |
+| `qrcode_risk_delivery` | 逐负责人逐通道投递结果；`target` 仅后台脱敏展示，错误信息截断保存，短信升级以 `escalation=1` 标记 |
+
+风险事件通过 `code_alert_id/staff_alert_id/store_alert_id` 分别归属三个维度的预警。解除只改变预警状态和对应拦截，不删除事件、支付单或退货单。菜单 `9015` 为风险中心，`901501/901502/901503` 分别对应处理、规则配置和负责人管理；仅企业 `admin` 与套餐 `900001` 自动补权。
 
 ### `factory_tenant` 厂家-批发商关联
 

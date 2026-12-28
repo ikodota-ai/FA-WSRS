@@ -25,6 +25,7 @@ import org.dromara.fawrs.qrcode.mapper.QrcodeClaimLogMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodePaymentOrderMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeWeworkBindMapper;
+import org.dromara.fawrs.risk.service.QrcodeRiskGuard;
 import org.dromara.fawrs.sales.domain.SaleOrder;
 import org.dromara.fawrs.sales.domain.SaleOrderQrcode;
 import org.dromara.fawrs.sales.mapper.SaleOrderMapper;
@@ -60,6 +61,7 @@ public class QrcodeClaimOrderService {
     private final QrcodeRewardDrawService rewardDrawService;
     private final QrcodeClaimConfigService claimConfigService;
     private final QrcodeCycleService cycleService;
+    private final QrcodeRiskGuard riskGuard;
 
     @Transactional(rollbackFor = Exception.class)
     public QrcodePaymentOrder createOrder(QrcodeClaimTicket ticket) {
@@ -428,6 +430,7 @@ public class QrcodeClaimOrderService {
         if (!QrcodeCodeCycle.STATUS_REPORTED.equals(cycle.getStatus())) {
             throw new ServiceException("该商品当前销售周期不可领取奖励");
         }
+        riskGuard.assertClaimAllowed(code, cycle);
         String userHash = DigestUtil.sha256Hex(bind.getExternalUserid());
         if (StringUtils.isNotBlank(code.getClaimInflightNo())) {
             QrcodePaymentOrder existing = findInflightByCode(code.getId(), cycle.getId());

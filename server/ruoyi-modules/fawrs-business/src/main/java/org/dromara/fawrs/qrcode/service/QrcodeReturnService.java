@@ -11,6 +11,7 @@ import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.mapper.QrcodeCodeCycleMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodePaymentOrderMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
+import org.dromara.fawrs.risk.service.RiskEvaluationService;
 import org.dromara.fawrs.sales.domain.SaleOrder;
 import org.dromara.fawrs.sales.domain.SaleReturnCode;
 import org.dromara.fawrs.sales.domain.SaleReturnOrder;
@@ -34,6 +35,7 @@ public class QrcodeReturnService {
     private final QrcodeCodeCycleMapper cycleMapper;
     private final QrcodePaymentOrderMapper paymentMapper;
     private final SaleReturnCodeMapper returnCodeMapper;
+    private final RiskEvaluationService riskEvaluationService;
 
     @Transactional(rollbackFor = Exception.class)
     public void apply(SaleOrder order, SaleReturnOrder returnOrder,
@@ -63,8 +65,21 @@ public class QrcodeReturnService {
                 .eq(QrcodePaymentOrder::getCycleId, cycle.getId())
                 .eq(QrcodePaymentOrder::getStatus, QrcodePaymentOrder.STATUS_SUCCESS));
             boolean paid = successPayments != null && successPayments > 0;
+            QrcodePaymentOrder successPayment = null;
             if (!paid && QrcodeCodeCycle.REWARD_SUCCESS.equals(cycle.getRewardOutcome())) {
                 throw new ServiceException("溯源码支付记录不一致，暂不能退货：" + selection.uniqueValue());
+            }
+            if (paid) {
+                successPayment = paymentMapper.selectOne(new LambdaQueryWrapper<QrcodePaymentOrder>()
+                    .eq(QrcodePaymentOrder::getCycleId, cycle.getId())
+                    .eq(QrcodePaymentOrder::getStatus, QrcodePaymentOrder.STATUS_SUCCESS)
+                    .orderByDesc(QrcodePaymentOrder::getSuccessTime)
+                    .orderByDesc(QrcodePaymentOrder::getId)
+                    .last("limit 1"));
+                if (successPayment == null) {
+                    throw new ServiceException("溯源码成功支付记录不存在，暂不能退货："
+                        + selection.uniqueValue());
+                }
             }
             String rewardOutcome = paid ? QrcodeCodeCycle.REWARD_SUCCESS
                 : StringUtils.defaultIfBlank(cycle.getRewardOutcome(), QrcodeCodeCycle.REWARD_NONE);
@@ -117,6 +132,10 @@ public class QrcodeReturnService {
                 .set(QrcodeUniqueCode::getReturnTime, now)
                 .set(QrcodeUniqueCode::getReturnOrderNo, returnOrder.getReturnNo())
                 .set(QrcodeUniqueCode::getUpdateTime, now));
+            if (paid) {
+                riskEvaluationService.recordPaidReturn(code, cycle, order, returnOrder,
+                    successPayment, now);
+            }
         }
     }
 

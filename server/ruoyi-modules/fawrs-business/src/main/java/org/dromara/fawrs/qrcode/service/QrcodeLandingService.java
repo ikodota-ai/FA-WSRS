@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.tenant.helper.TenantHelper;
 import org.dromara.fawrs.integration.IntegrationProperties;
@@ -18,6 +19,7 @@ import org.dromara.fawrs.org.mapper.StoreMapper;
 import org.dromara.fawrs.qrcode.domain.QrcodeActivity;
 import org.dromara.fawrs.qrcode.domain.QrcodeClaimTicket;
 import org.dromara.fawrs.qrcode.domain.QrcodeClaimLog;
+import org.dromara.fawrs.qrcode.domain.QrcodeCodeCycle;
 import org.dromara.fawrs.qrcode.domain.QrcodePaymentOrder;
 import org.dromara.fawrs.qrcode.domain.QrcodePrize;
 import org.dromara.fawrs.qrcode.domain.QrcodeScanLog;
@@ -30,6 +32,7 @@ import org.dromara.fawrs.qrcode.mapper.QrcodeClaimLogMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeScanLogMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeWeworkBindMapper;
+import org.dromara.fawrs.risk.service.QrcodeRiskGuard;
 import org.dromara.fawrs.sales.domain.SaleOrder;
 import org.dromara.fawrs.sales.domain.SaleOrderQrcode;
 import org.dromara.fawrs.sales.mapper.SaleOrderMapper;
@@ -80,6 +83,8 @@ public class QrcodeLandingService {
     private final QrcodeCustomerService customerService;
     private final QrcodeCustomerSessionService customerSessionService;
     private final QrcodeStaffWecomService staffWecomService;
+    private final QrcodeCycleService cycleService;
+    private final QrcodeRiskGuard riskGuard;
     private final WeworkApiClient weworkApiClient;
     private final IntegrationProperties integrationProperties;
 
@@ -123,6 +128,12 @@ public class QrcodeLandingService {
             if (QrcodeUniqueCode.STATUS_CLAIMED.equals(code.getStatus())) {
                 String when = code.getClaimTime() == null ? "" : TIME_FMT.format(code.getClaimTime());
                 return LandingModel.of("warn", "该奖励已于 " + when + " 领取", "谨防假冒/重复使用", trace, brand);
+            }
+            if (QrcodeUniqueCode.STATUS_REPORTED.equals(code.getStatus())) {
+                String riskReject = riskReject(code);
+                if (riskReject != null) {
+                    return LandingModel.of("warn", riskReject, "如有疑问请联系购买门店或客服", trace, brand);
+                }
             }
             if (!QrcodeUniqueCode.STATUS_REPORTED.equals(code.getStatus())) {
                 if (customer != null && hasVerifiedBind(code, customer)) {
@@ -529,11 +540,25 @@ public class QrcodeLandingService {
         if (!QrcodeUniqueCode.STATUS_REPORTED.equals(code.getStatus())) {
             return "该商品尚未完成销售登记，暂不能领取奖励";
         }
+        String riskReject = riskReject(code);
+        if (riskReject != null) {
+            return riskReject;
+        }
         String windowReject = windowReject(activity);
         if (windowReject != null) {
             return windowReject;
         }
         return null;
+    }
+
+    private String riskReject(QrcodeUniqueCode code) {
+        try {
+            QrcodeCodeCycle cycle = cycleService.requireCurrent(code);
+            riskGuard.assertClaimAllowed(code, cycle);
+            return null;
+        } catch (ServiceException e) {
+            return e.getMessage();
+        }
     }
 
     /** 活动状态与时间窗校验：返回文案，null=窗内可领 */

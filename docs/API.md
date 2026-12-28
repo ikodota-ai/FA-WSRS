@@ -348,3 +348,24 @@ V35 起提交体可传 `storeId`、`claimSalespersonId`：店员强制归属本�
 | POST | `/fawrs/after-sale/reactivate` | `fawrs:afterSale:handle` | 人工重新激活符合条件的历史已领奖已退货码；请求 `{codeId, reason}`，原因 5–500 字，写操作审计，不删除旧支付/领取记录 |
 
 `reactivate` 不用于正常新订单退货后的再次销售；正常流程由门店退货将码恢复未上报，下次上报自动创建下一周期。售后页的 `reactivatable=true` 仅表示满足历史异常码的基础状态条件，提交时服务端仍会复核支付、锁和数据权限。
+
+## V37 售后风险中心
+
+只有“成功领奖后退货”写入风险事件，未领奖退货不进入该统计。码、店员、门店三个维度独立归并；预警保存触发时的动作和通知通道快照。
+
+| 方法 | 路径 | 鉴权 / 权限 | 说明 |
+|---|---|---|---|
+| GET | `/fawrs/risk/alerts` | `fawrs:risk:list` | 预警分页；支持 `type/status/keyword/startDate/endDate`，按 `UserScope` 过滤关联事件 |
+| GET | `/fawrs/risk/alerts/{id}` | `fawrs:risk:list` | 预警、可见退货证据、脱敏通知投递和审计；跨门店预警只有具备全部关联数据范围者可解除 |
+| POST | `/fawrs/risk/alerts/{id}/release` | `fawrs:risk:handle` | 管理员解除，请求 `{reason}`；原因必填且不超过 500 字 |
+| POST | `/fawrs/risk/alerts/{id}/link` | `fawrs:risk:handle` | 生成新的一次性手机处理链接；旧链接随即失效，只返回后端相对路径 |
+| GET/PUT | `/fawrs/risk/config` | `fawrs:risk:config` | 读取/保存企业级阈值、窗口、动作、通知通道、短信升级和链接时长；要求全部商家数据范围 |
+| GET/POST | `/fawrs/risk/recipients` | `fawrs:risk:recipient` | 负责人列表/新增或编辑；按所选通道校验 userid、openid 或手机号；要求全部商家数据范围 |
+| DELETE | `/fawrs/risk/recipients/{id}` | `fawrs:risk:recipient` | 删除负责人，历史通知投递保留 |
+| GET | `/fawrs/risk/handle/{token}` | 免登录 | 手机核实页；响应 `no-store`，不加载管理端登录布局 |
+| GET | `/fawrs/risk/handle/{token}/detail` | 免登录 token | 公开只读详情，仅返回白名单字段；不返回 token 哈希、租户、IP、UA、openid 等 |
+| POST | `/fawrs/risk/handle/{token}` | 免登录 token | 负责人提交 `{reason}` 解除；token 校验、一次性使用、过期和审计均在服务端完成 |
+
+`NOTIFY` 动作关闭时不生成外部通知，也不执行短信升级；站内风险中心仍保留预警。码维度 `FREEZE_CODE_CLAIM` 暂停该码领奖；店员维度 `BLOCK_NEW_CLAIMS` 只拦截预警产生后新上报的周期，不追溯预警前已上报的码。佣金冻结动作仅保存规则，实际佣金结算/冲正由后续佣金模块执行。
+
+上线前先执行 `deploy/qrcode-v37-preflight.sql`，六个风险表和菜单 `9015/901501/901502/901503` 的预检结果应为空；再执行 `V37__after_sales_risk_center.sql`。迁移只自动授予企业 `admin` 角色和套餐 `900001`，商家、店长、店员默认无风险菜单。

@@ -38,8 +38,8 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class NotifyService {
 
-    private static final String STATUS_SUCCESS = "0";
-    private static final String STATUS_FAIL = "1";
+    public static final String STATUS_SUCCESS = "0";
+    public static final String STATUS_FAIL = "1";
 
     private final NotifyLogMapper notifyLogMapper;
     private final TenantNotifyMapper tenantNotifyMapper;
@@ -125,6 +125,16 @@ public class NotifyService {
         } else {
             TenantHelper.ignore(() -> notifyLogMapper.updateById(row));
         }
+    }
+
+    /**
+     * 向指定接收人发送单通道通知；返回的日志包含成功/失败状态，不向调用方抛发送异常。
+     */
+    public NotifyLog sendDirect(String tenantId, String scene, String channel, String target,
+                                Map<String, String> params) {
+        NotifyLog row = newLog(tenantId, scene, channel, target, params);
+        deliver(tenantId, scene, channel, target, params, row);
+        return row;
     }
 
     /**

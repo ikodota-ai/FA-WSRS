@@ -14,6 +14,9 @@ import java.time.LocalDateTime;
 @TableName("notify_log")
 public class NotifyLog {
 
+    public static final String STATUS_SUCCESS = "0";
+    public static final String STATUS_FAIL = "1";
+
     /** 场景：余额不足 */
     public static final String SCENE_LOW_BALANCE = "low_balance";
     /** 场景：充值成功 */

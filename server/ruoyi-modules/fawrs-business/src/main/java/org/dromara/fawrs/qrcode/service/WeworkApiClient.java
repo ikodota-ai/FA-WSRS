@@ -87,6 +87,22 @@ public class WeworkApiClient {
         log.info("[企微] 欢迎语已发送 tenant={} welcomeCode={}", config.getTenantId(), welcomeCode);
     }
 
+    /**
+     * 自建应用文本消息（风险预警等企业内部通知）。
+     */
+    public void sendApplicationText(TenantWeworkConfig config, String userid, String content) {
+        if (StringUtils.isBlank(config.getAgentId())) {
+            throw new ServiceException("企微应用 agentid 未配置");
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("touser", userid);
+        body.put("msgtype", "text");
+        body.put("agentid", config.getAgentId());
+        body.put("text", Map.of("content", content));
+        body.put("safe", 0);
+        postWithToken(config, "/cgi-bin/message/send", body);
+    }
+
     public JSONObject addContactWay(TenantWeworkConfig config, String state, List<String> userIds) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("type", 2);

@@ -11,6 +11,7 @@ import org.dromara.fawrs.qrcode.mapper.QrcodeCodeCycleMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodePaymentOrderMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
 import org.dromara.fawrs.qrcode.service.QrcodeReturnService;
+import org.dromara.fawrs.risk.service.RiskEvaluationService;
 import org.dromara.fawrs.sales.domain.SaleOrder;
 import org.dromara.fawrs.sales.domain.SaleReturnOrder;
 import org.dromara.fawrs.sales.domain.SaleReturnCode;
@@ -43,6 +44,7 @@ class QrcodeReturnServiceTest {
     @Mock private QrcodeCodeCycleMapper cycleMapper;
     @Mock private QrcodePaymentOrderMapper paymentMapper;
     @Mock private SaleReturnCodeMapper returnCodeMapper;
+    @Mock private RiskEvaluationService riskEvaluationService;
     @InjectMocks private QrcodeReturnService returnService;
 
     @BeforeAll
@@ -94,6 +96,10 @@ class QrcodeReturnServiceTest {
         when(codeMapper.selectOne(any())).thenReturn(code());
         when(cycleMapper.selectById(201L)).thenReturn(cycle());
         when(paymentMapper.selectCount(any())).thenReturn(0L, 1L);
+        QrcodePaymentOrder payment = new QrcodePaymentOrder();
+        payment.setId(301L);
+        payment.setAmountFen(188);
+        when(paymentMapper.selectOne(any())).thenReturn(payment);
         when(cycleMapper.update(isNull(), any())).thenReturn(1);
 
         returnService.apply(order(), returnOrder(), Map.of(901L, 902L), selections(), LocalDateTime.now());
@@ -101,6 +107,7 @@ class QrcodeReturnServiceTest {
         verify(cycleMapper).update(isNull(), any());
         verify(codeMapper).update(isNull(), any());
         verify(returnCodeMapper).insert(any(SaleReturnCode.class));
+        verify(riskEvaluationService).recordPaidReturn(any(), any(), any(), any(), any(), any());
     }
 
     @Test
