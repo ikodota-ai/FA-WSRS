@@ -28,6 +28,7 @@ import org.dromara.fawrs.qrcode.domain.QrcodeBatch;
 import org.dromara.fawrs.qrcode.domain.QrcodeBatchItem;
 import org.dromara.fawrs.qrcode.domain.QrcodeClaimLog;
 import org.dromara.fawrs.qrcode.domain.QrcodeClaimOwnerLog;
+import org.dromara.fawrs.qrcode.domain.QrcodeLocationRecord;
 import org.dromara.fawrs.qrcode.domain.QrcodePaymentOrder;
 import org.dromara.fawrs.qrcode.domain.QrcodeScanLog;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
@@ -53,6 +54,7 @@ import org.dromara.fawrs.qrcode.mapper.QrcodeBatchItemMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeBatchMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeClaimLogMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeClaimOwnerLogMapper;
+import org.dromara.fawrs.qrcode.mapper.QrcodeLocationRecordMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodePaymentOrderMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeScanLogMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
@@ -112,6 +114,7 @@ public class QrcodeRecordService {
     private final StoreMapper storeMapper;
     private final SalespersonMapper salespersonMapper;
     private final QrcodeClaimOwnerLogMapper claimOwnerLogMapper;
+    private final QrcodeLocationRecordMapper locationRecordMapper;
     private final UserScopeService userScopeService;
     private final QrcodeCodeStatusResolver statusResolver;
 
@@ -222,6 +225,11 @@ public class QrcodeRecordService {
         List<QrcodePaymentOrder> paymentOrders = paymentOrderMapper.selectList(
             new LambdaQueryWrapper<QrcodePaymentOrder>()
                 .eq(QrcodePaymentOrder::getCodeId, codeId).orderByAsc(QrcodePaymentOrder::getId));
+        List<QrcodeLocationRecord> locationRecords = locationRecordMapper.selectList(
+            new LambdaQueryWrapper<QrcodeLocationRecord>()
+                .eq(QrcodeLocationRecord::getCodeId, codeId)
+                .orderByDesc(QrcodeLocationRecord::getId)
+                .last("limit 50"));
 
         QrcodeCodeDetailView detail = new QrcodeCodeDetailView();
         detail.setCode(enrich(List.of(code)).get(0));
@@ -233,6 +241,7 @@ public class QrcodeRecordService {
         detail.setBindings(bindings);
         detail.setClaimLogs(claimLogs);
         detail.setClaimOwnerLogs(ownerLogs);
+        detail.setLocationRecords(locationRecords);
         detail.setPaymentOrders(enrichPayments(paymentOrders));
         detail.setTimeline(buildTimeline(code, scanLogs, bindings, claimLogs));
         return detail;

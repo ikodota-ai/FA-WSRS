@@ -158,8 +158,24 @@ export interface QrcodeCodeDetail {
   bindings: Record<string, any>[];
   claimLogs: Record<string, any>[];
   claimOwnerLogs: QrcodeClaimOwnerLog[];
+  locationRecords: QrcodeLocationRecord[];
   timeline: { time: string; event: string; title: string; detail?: string }[];
   paymentOrders: QrcodePaymentRecord[];
+}
+
+export interface QrcodeLocationRecord {
+  id: number;
+  cycleId?: number;
+  bindId?: number;
+  customerId?: number;
+  status: 'AUTHORIZED' | 'DENIED' | 'TIMEOUT' | 'UNSUPPORTED' | string;
+  latitude?: number | null;
+  longitude?: number | null;
+  accuracyM?: number | null;
+  failReason?: string | null;
+  ip?: string | null;
+  userAgent?: string | null;
+  createTime?: string;
 }
 
 export interface QrcodeClaimOwnerLog {

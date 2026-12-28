@@ -85,6 +85,7 @@ public class QrcodeLandingService {
     private final QrcodeStaffWecomService staffWecomService;
     private final QrcodeCycleService cycleService;
     private final QrcodeRiskGuard riskGuard;
+    private final QrcodeLocationService locationService;
     private final WeworkApiClient weworkApiClient;
     private final IntegrationProperties integrationProperties;
 
@@ -435,9 +436,31 @@ public class QrcodeLandingService {
             String amountText = amountPreview(activity);
             LandingModel model = LandingModel.of("ok", "恭喜获得现金红包 " + amountText,
                 "点击下方按钮领取，红包将发放到您的企业微信", trace, brand);
-            return model.withAction("/fawrs/qrcode/claim/do", "立即领取", true,
+            model = model.withAction("/fawrs/qrcode/claim/do", "立即领取", true,
                 List.of(new String[]{"c", c}, new String[]{"s", s}, new String[]{"uid", uid}));
+            return withClaimLocation(model, code, activity, uid);
         });
+    }
+
+    private LandingModel withClaimLocation(LandingModel model, QrcodeUniqueCode code,
+                                           QrcodeActivity activity, String uid) {
+        String policy = activity == null
+            ? QrcodeActivity.LOCATION_BEST_EFFORT : activity.locationPolicyOrDefault();
+        if (QrcodeActivity.LOCATION_DISABLED.equals(policy)) {
+            return model.withLocation(policy, false);
+        }
+        Long bindId = null;
+        if (StringUtils.isNotBlank(uid)) {
+            QrcodeWeworkBind bind = weworkBindMapper.selectOne(new LambdaQueryWrapper<QrcodeWeworkBind>()
+                .eq(QrcodeWeworkBind::getCodeId, code.getId())
+                .eq(QrcodeWeworkBind::getExternalUserid, uid)
+                .orderByDesc(QrcodeWeworkBind::getId)
+                .last("limit 1"));
+            bindId = bind == null ? null : bind.getId();
+        }
+        boolean authorized = locationService.hasRecentSuccess(code.getTenantId(), code.getId(),
+            code.getCurrentCycleId(), bindId, LocalDateTime.now());
+        return model.withLocation(policy, authorized);
     }
 
     public LandingModel ticketPage(String token, String ip, String ua) {
@@ -462,7 +485,8 @@ public class QrcodeLandingService {
         LandingModel model = renderClaimPage(code.getUniqueValue(), sign, bind.getExternalUserid(), true, ip, ua);
         if (model.actionUrl() != null && "/fawrs/qrcode/claim/do".equals(model.actionUrl())) {
             return model.withAction(model.actionUrl(), "确认领取", true,
-                List.<String[]>of(new String[]{"token", token}));
+                List.<String[]>of(new String[]{"c", code.getUniqueValue()},
+                    new String[]{"s", sign}, new String[]{"token", token}));
         }
         return model;
     }

@@ -57,6 +57,7 @@ public class QrcodeActivityService {
         boolean claimEnabled = resolveClaimEnabled(activity.getClaimEnabled(), true);
         activity.setClaimEnabled(claimEnabled ? "1" : "0");
         activity.setWecomStaffCheck(normalizeWecomStaffCheck(activity.getWecomStaffCheck()));
+        activity.setLocationPolicy(QrcodeActivity.normalizeLocationPolicy(activity.getLocationPolicy()));
         activity.setMallMode(normalizeMallMode(activity.getMallMode()));
         validateClaimConfig(activity, false);
         if (!claimEnabled) {
@@ -89,6 +90,7 @@ public class QrcodeActivityService {
             QrcodeActivity.claimEnabled(activity));
         body.setClaimEnabled(claimEnabled ? "1" : "0");
         body.setWecomStaffCheck(normalizeWecomStaffCheck(body.getWecomStaffCheck()));
+        body.setLocationPolicy(QrcodeActivity.normalizeLocationPolicy(body.getLocationPolicy()));
         body.setMallMode(normalizeMallMode(body.getMallMode()));
         validateClaimConfig(body, false);
         body.setId(activity.getId());
@@ -98,6 +100,7 @@ public class QrcodeActivityService {
         update.setName(body.getName());
         update.setClaimEnabled(body.getClaimEnabled());
         update.setWecomStaffCheck(body.getWecomStaffCheck());
+        update.setLocationPolicy(body.getLocationPolicy());
         update.setMallMode(body.getMallMode());
         update.setClaimStartTime(body.getClaimStartTime());
         update.setClaimEndTime(body.getClaimEndTime());

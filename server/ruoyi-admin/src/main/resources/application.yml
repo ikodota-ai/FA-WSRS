@@ -128,6 +128,7 @@ security:
     - /fawrs/qrcode/claim/ticket
     - /fawrs/qrcode/claim/do
     - /fawrs/qrcode/claim/result
+    - /fawrs/qrcode/location/report
     - /fawrs/qrcode/prizes
     - /fawrs/qrcode/wework/mock-add
     - /fawrs/qrcode/wework/callback

@@ -62,6 +62,7 @@ public class QrcodeClaimOrderService {
     private final QrcodeClaimConfigService claimConfigService;
     private final QrcodeCycleService cycleService;
     private final QrcodeRiskGuard riskGuard;
+    private final QrcodeLocationService locationService;
 
     @Transactional(rollbackFor = Exception.class)
     public QrcodePaymentOrder createOrder(QrcodeClaimTicket ticket) {
@@ -448,6 +449,7 @@ public class QrcodeClaimOrderService {
             throw new ServiceException(windowReject);
         }
         validateMerchantScope(code, activity);
+        locationService.assertClaimAllowed(activity, code, cycle, ticket.bindId(), LocalDateTime.now());
         TenantWeworkConfig config = configService.getByTenant(code.getTenantId());
         QrcodeRewardDecision reward = null;
         int amountFen;

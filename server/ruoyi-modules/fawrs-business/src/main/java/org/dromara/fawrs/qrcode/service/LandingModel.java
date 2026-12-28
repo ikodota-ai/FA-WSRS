@@ -22,7 +22,19 @@ public record LandingModel(String theme, String title, String detail, List<Strin
                            String actionUrl, String actionText, boolean actionPost,
                            List<String[]> actionHidden, String contactQrUrl,
                            String transferMchId, String transferAppId,
-                           String transferPackageInfo, String channelStatus) {
+                           String transferPackageInfo, String channelStatus,
+                           String locationPolicy, boolean locationAuthorized) {
+
+    public LandingModel(String theme, String title, String detail, List<String> traceLines,
+                        String brandName, String logo, String themeColor,
+                        String actionUrl, String actionText, boolean actionPost,
+                        List<String[]> actionHidden, String contactQrUrl,
+                        String transferMchId, String transferAppId,
+                        String transferPackageInfo, String channelStatus) {
+        this(theme, title, detail, traceLines, brandName, logo, themeColor, actionUrl, actionText,
+            actionPost, actionHidden, contactQrUrl, transferMchId, transferAppId,
+            transferPackageInfo, channelStatus, null, false);
+    }
 
     public LandingModel(String theme, String title, String detail, List<String> traceLines,
                         String brandName, String logo, String themeColor,
@@ -40,25 +52,34 @@ public record LandingModel(String theme, String title, String detail, List<Strin
 
     public LandingModel withAction(String url, String text, boolean post, List<String[]> hidden) {
         return new LandingModel(theme, title, detail, traceLines, brandName, logo, themeColor, url, text, post,
-            hidden, contactQrUrl, transferMchId, transferAppId, transferPackageInfo, channelStatus);
+            hidden, contactQrUrl, transferMchId, transferAppId, transferPackageInfo, channelStatus,
+            locationPolicy, locationAuthorized);
     }
 
     /** 真实「联系我」二维码引导（wework 凭证就绪时替代 Mock 按钮） */
     public LandingModel withContactQr(String qrUrl) {
         return new LandingModel(theme, title, detail, traceLines, brandName, logo, themeColor, null, null, false,
-            List.of(), qrUrl, transferMchId, transferAppId, transferPackageInfo, channelStatus);
+            List.of(), qrUrl, transferMchId, transferAppId, transferPackageInfo, channelStatus,
+            locationPolicy, locationAuthorized);
     }
 
     public LandingModel withTransfer(String mchId, String appId, String packageInfo, String status) {
         return new LandingModel(theme, title, detail, traceLines, brandName, logo, themeColor,
             actionUrl, actionText, actionPost, actionHidden, contactQrUrl,
-            mchId, appId, packageInfo, status);
+            mchId, appId, packageInfo, status, locationPolicy, locationAuthorized);
     }
 
     public LandingModel withTrace(List<String> traces) {
         return new LandingModel(theme, title, detail, traces, brandName, logo, themeColor,
             actionUrl, actionText, actionPost, actionHidden, contactQrUrl,
-            transferMchId, transferAppId, transferPackageInfo, channelStatus);
+            transferMchId, transferAppId, transferPackageInfo, channelStatus,
+            locationPolicy, locationAuthorized);
+    }
+
+    public LandingModel withLocation(String policy, boolean authorized) {
+        return new LandingModel(theme, title, detail, traceLines, brandName, logo, themeColor,
+            actionUrl, actionText, actionPost, actionHidden, contactQrUrl,
+            transferMchId, transferAppId, transferPackageInfo, channelStatus, policy, authorized);
     }
 
     /**

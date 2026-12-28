@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
+import org.dromara.common.core.exception.ServiceException;
+import org.dromara.common.core.utils.StringUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -36,6 +38,8 @@ public class QrcodeActivity {
     private String claimEnabled;
     /** 是否校验顾客添加当前领奖员工（0否 1是） */
     private String wecomStaffCheck;
+    /** 顾客定位策略 DISABLED/BEST_EFFORT/REQUIRED，默认 BEST_EFFORT */
+    private String locationPolicy;
     /** 商城分销检查模式；V35 仅支持 OFF */
     private String mallMode;
     /** 领奖开始时间 */
@@ -71,5 +75,26 @@ public class QrcodeActivity {
 
     public static boolean claimEnabled(QrcodeActivity activity) {
         return activity == null || !"0".equals(activity.getClaimEnabled());
+    }
+
+    public static final String LOCATION_DISABLED = "DISABLED";
+    public static final String LOCATION_BEST_EFFORT = "BEST_EFFORT";
+    public static final String LOCATION_REQUIRED = "REQUIRED";
+
+    public static String normalizeLocationPolicy(String value) {
+        if (StringUtils.isBlank(value)) {
+            return LOCATION_BEST_EFFORT;
+        }
+        String normalized = value.trim().toUpperCase();
+        if (!LOCATION_DISABLED.equals(normalized)
+            && !LOCATION_BEST_EFFORT.equals(normalized)
+            && !LOCATION_REQUIRED.equals(normalized)) {
+            throw new ServiceException("顾客定位策略只能为 DISABLED、BEST_EFFORT 或 REQUIRED");
+        }
+        return normalized;
+    }
+
+    public String locationPolicyOrDefault() {
+        return normalizeLocationPolicy(locationPolicy);
     }
 }

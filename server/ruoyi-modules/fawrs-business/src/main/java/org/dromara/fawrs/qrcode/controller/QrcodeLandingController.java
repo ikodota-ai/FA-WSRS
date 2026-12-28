@@ -221,6 +221,11 @@ public class QrcodeLandingController {
             case "warn" -> "!";
             default -> "×";
         };
+        boolean locationUi = model.locationPolicy() != null
+            && !"DISABLED".equals(model.locationPolicy())
+            && "/fawrs/qrcode/claim/do".equals(model.actionUrl());
+        boolean locationLocked = locationUi && "REQUIRED".equals(model.locationPolicy())
+            && !model.locationAuthorized();
         StringBuilder html = new StringBuilder();
         html.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">")
             .append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1\">")
@@ -240,6 +245,22 @@ public class QrcodeLandingController {
         if (model.detail() != null && !model.detail().isBlank()) {
             html.append("<div style=\"margin-top:10px;font-size:14px;color:#606266;line-height:1.7\">")
                 .append(escape(model.detail())).append("</div>");
+        }
+        if (locationUi) {
+            boolean required = "REQUIRED".equals(model.locationPolicy());
+            html.append("<div id=\"location-panel\" data-policy=\"").append(escape(model.locationPolicy()))
+                .append("\" data-authorized=\"").append(model.locationAuthorized())
+                .append("\" style=\"margin-top:18px;padding:14px;border-radius:12px;background:#f7f8fa;text-align:left\">")
+                .append("<div style=\"font-size:13px;font-weight:600;color:#303133\">领奖位置校验</div>")
+                .append("<div style=\"margin-top:6px;font-size:12px;color:#737780;line-height:1.6\">")
+                .append(required
+                    ? "本活动需授权一次粗略位置用于风控审计；拒绝、超时或不支持定位时不能领取。"
+                    : "为防止异常领奖，可授权一次粗略位置用于风控审计；拒绝或失败不影响领取。")
+                .append("不持续追踪轨迹，坐标仅保留 3 位小数。</div>")
+                .append("<div id=\"location-status\" style=\"margin-top:8px;font-size:12px;color:#909399\" aria-live=\"polite\"></div>")
+                .append("<button id=\"location-retry\" type=\"button\" style=\"display:none;margin-top:8px;padding:0;border:none;background:transparent;color:")
+                .append(color).append(";font-size:12px\">重新授权定位</button>")
+                .append("</div>");
         }
         if (model.transferPackageInfo() != null && !model.transferPackageInfo().isBlank()) {
             String statusUrl = model.actionUrl() == null ? "" : model.actionUrl();
@@ -273,8 +294,11 @@ public class QrcodeLandingController {
                     html.append("<input type=\"hidden\" name=\"").append(escape(hidden[0])).append("\" value=\"")
                         .append(escape(hidden[1])).append("\">");
                 }
-                html.append("<button type=\"submit\" style=\"margin-top:22px;width:100%;height:46px;border:none;border-radius:23px;background:")
-                    .append(color).append(";color:#fff;font-size:16px;font-weight:600\">")
+                html.append("<button type=\"submit\"").append(locationUi ? " id=\"claim-submit\"" : "")
+                    .append(locationLocked ? " disabled=\"disabled\"" : "")
+                    .append(" style=\"margin-top:22px;width:100%;height:46px;border:none;border-radius:23px;background:")
+                    .append(color).append(";color:#fff;font-size:16px;font-weight:600")
+                    .append(locationLocked ? ";opacity:.55" : "").append("\">")
                     .append(escape(model.actionText())).append("</button></form>");
             } else {
                 html.append("<a href=\"").append(escape(model.actionUrl()))
@@ -282,6 +306,9 @@ public class QrcodeLandingController {
                     .append(color).append(";color:#fff;font-size:16px;font-weight:600;text-decoration:none\">")
                     .append(escape(model.actionText())).append("</a>");
             }
+        }
+        if (locationUi) {
+            appendLocationScript(html);
         }
         html.append("</div>");
         if (model.traceLines() != null && !model.traceLines().isEmpty()) {
@@ -297,6 +324,57 @@ public class QrcodeLandingController {
         html.append("<div style=\"text-align:center;font-size:12px;color:#a0a4ab;padding-bottom:24px\">一物一码 · 正品保障</div>")
             .append("</body></html>");
         return html.toString();
+    }
+
+    private void appendLocationScript(StringBuilder html) {
+        html.append("<script>(function(){")
+            .append("var panel=document.getElementById('location-panel');if(!panel)return;")
+            .append("var form=document.querySelector('form[action=\"/fawrs/qrcode/claim/do\"]');")
+            .append("var claim=document.getElementById('claim-submit');")
+            .append("var statusEl=document.getElementById('location-status');")
+            .append("var retry=document.getElementById('location-retry');")
+            .append("var policy=panel.getAttribute('data-policy');")
+            .append("var cInput=form?form.querySelector('input[name=\"c\"]'):null;")
+            .append("var storageKey='fawrs-location-denied:'+(cInput?cInput.value:'unknown');")
+            .append("var tried=false;")
+            .append("function setStatus(text){if(statusEl)statusEl.textContent=text;}")
+            .append("function unlock(){if(claim){claim.disabled=false;claim.style.opacity='1';}}")
+            .append("function allowContinue(){if(policy!=='REQUIRED'){unlock();}}")
+            .append("function postReport(payload){if(!form)return;")
+            .append("['c','s','token','uid'].forEach(function(name){var input=form.querySelector('input[name=\"'+name+'\"]');")
+            .append("if(input)payload[name]=input.value;});")
+            .append("fetch('/fawrs/qrcode/location/report',{method:'POST',headers:{'Content-Type':'application/json'},")
+            .append("body:JSON.stringify(payload),credentials:'same-origin'})")
+            .append(".then(function(response){return response.json().catch(function(){return null;}).then(function(body){")
+            .append("return {httpOk:response.ok,body:body};});})")
+            .append(".then(function(result){var ok=result.httpOk&&result.body&&result.body.code===200;")
+            .append("if(payload.status==='AUTHORIZED'&&ok){setStatus('定位已验证，可以继续领取');unlock();}")
+            .append("else if(payload.status==='AUTHORIZED'){setStatus((result.body&&result.body.msg)||'定位上报失败，请重试');")
+            .append("if(policy!=='REQUIRED')allowContinue();}")
+            .append("else{setStatus(policy==='REQUIRED'?'未获得定位，暂时不能领取；请重新授权':'未获得定位，不影响继续领取，可按需重试');")
+            .append("allowContinue();}})")
+            .append(".catch(function(){setStatus('定位上报失败，请检查网络后重试');allowContinue();});}")
+            .append("function reportFailure(status,reason){try{sessionStorage.setItem(storageKey,'1');}catch(e){}")
+            .append("if(retry)retry.style.display='block';postReport({status:status,failReason:reason||status});")
+            .append("if(policy!=='REQUIRED')allowContinue();}")
+            .append("function locate(manual){if(tried&&!manual)return;tried=true;")
+            .append("if(!manual){try{if(sessionStorage.getItem(storageKey)==='1'){")
+            .append("setStatus(policy==='REQUIRED'?'此前未授权定位，请点击重新授权':'此前未获得定位，可继续领取或重新授权');")
+            .append("if(retry)retry.style.display='block';allowContinue();return;}}catch(e){}}")
+            .append("if(!navigator.geolocation){reportFailure('UNSUPPORTED','当前浏览器不支持定位');return;}")
+            .append("setStatus('正在获取粗略位置…');")
+            .append("navigator.geolocation.getCurrentPosition(function(position){")
+            .append("try{sessionStorage.removeItem(storageKey);}catch(e){}")
+            .append("if(retry)retry.style.display='none';")
+            .append("postReport({status:'AUTHORIZED',latitude:position.coords.latitude,")
+            .append("longitude:position.coords.longitude,accuracy:Math.round(position.coords.accuracy||0),failReason:null});")
+            .append("},function(error){var status=error.code===1?'DENIED':error.code===3?'TIMEOUT':'UNSUPPORTED';")
+            .append("reportFailure(status,error.message||status);}," )
+            .append("{enableHighAccuracy:false,timeout:5000,maximumAge:300000});}")
+            .append("if(retry)retry.addEventListener('click',function(){try{sessionStorage.removeItem(storageKey);}catch(e){}locate(true);});")
+            .append("if(panel.getAttribute('data-authorized')==='true'){setStatus('近期已完成定位验证');unlock();}")
+            .append("else{locate(false);}")
+            .append("})();</script>");
     }
 
     private String escape(String text) {

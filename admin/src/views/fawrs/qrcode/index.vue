@@ -126,6 +126,16 @@
             <el-switch v-model="form.wecomStaffCheck" active-text="必须添加本单归属员工" inactive-text="不单独校验员工" />
             <div class="el-upload__tip">开启后，顾客必须添加本单领奖归属员工的企业微信；关闭后仍执行原有企微付款身份校验。</div>
           </el-form-item>
+          <el-form-item label="顾客定位">
+            <el-radio-group v-model="form.locationPolicy">
+              <el-radio-button value="DISABLED">不采集</el-radio-button>
+              <el-radio-button value="BEST_EFFORT">尽力采集（默认）</el-radio-button>
+              <el-radio-button value="REQUIRED">必须授权</el-radio-button>
+            </el-radio-group>
+            <div class="el-upload__tip">
+              仅在领奖页尝试一次低精度定位；拒绝、超时或不支持时，“尽力采集”不影响领奖，“必须授权”在定位成功前不能创建支付单。
+            </div>
+          </el-form-item>
           <el-form-item label="领奖时间窗" prop="timeRange">
             <el-date-picker
               v-model="form.timeRange"
@@ -314,6 +324,7 @@ const form = reactive({
   name: '',
   claimEnabled: true,
   wecomStaffCheck: false,
+  locationPolicy: 'BEST_EFFORT',
   timeRange: [] as string[],
   quantityMode: 'auto' as QrcodePrizeQuantityMode,
   prizes: [] as QrcodePrize[],
@@ -397,6 +408,7 @@ function resetForm() {
   form.name = '';
   form.claimEnabled = true;
   form.wecomStaffCheck = false;
+  form.locationPolicy = 'BEST_EFFORT';
   form.timeRange = [];
   form.quantityMode = 'auto';
   form.prizes = [];
@@ -423,6 +435,7 @@ async function handleUpdate(row: any) {
   form.name = data.name;
   form.claimEnabled = data.claimEnabled !== '0';
   form.wecomStaffCheck = data.wecomStaffCheck === '1';
+  form.locationPolicy = data.locationPolicy || 'BEST_EFFORT';
   form.timeRange = data.claimStartTime ? [data.claimStartTime, data.claimEndTime] : [];
   form.budgetYuan = (data.budgetLimitFen || 0) / 100;
   form.merchantIds = parseMerchantScope(data.merchantScope);
@@ -469,6 +482,7 @@ function buildPayload() {
     name: form.name,
     claimEnabled: form.claimEnabled ? '1' : '0',
     wecomStaffCheck: form.wecomStaffCheck ? '1' : '0',
+    locationPolicy: form.locationPolicy,
     mallMode: 'OFF',
     claimStartTime: form.claimEnabled ? form.timeRange?.[0] || null : null,
     claimEndTime: form.claimEnabled ? form.timeRange?.[1] || null : null,

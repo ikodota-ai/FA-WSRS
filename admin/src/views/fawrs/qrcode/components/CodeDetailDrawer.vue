@@ -156,6 +156,27 @@
         <el-empty v-else description="暂无发放单" :image-size="56" />
 
         <el-collapse class="raw-records">
+          <el-collapse-item title="顾客定位记录" name="locations">
+            <el-table :data="detail.locationRecords || []" border size="small" empty-text="暂无定位记录">
+              <el-table-column label="时间" prop="createTime" width="165" />
+              <el-table-column label="状态" width="105">
+                <template #default="scope">
+                  <el-tag size="small" :type="locationStatusType(scope.row.status)">
+                    {{ locationStatusText(scope.row.status) }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="粗略坐标 / 精度" min-width="190">
+                <template #default="scope">{{ locationText(scope.row) }}</template>
+              </el-table-column>
+              <el-table-column label="周期" prop="cycleId" width="80" />
+              <el-table-column label="失败原因" prop="failReason" min-width="150" show-overflow-tooltip>
+                <template #default="scope">{{ scope.row.failReason || '-' }}</template>
+              </el-table-column>
+              <el-table-column label="IP" prop="ip" width="130" />
+              <el-table-column label="User-Agent" prop="userAgent" min-width="180" show-overflow-tooltip />
+            </el-table>
+          </el-collapse-item>
           <el-collapse-item title="原始扫码记录" name="scans">
             <el-table :data="detail.scanLogs || []" border size="small" empty-text="暂无扫码记录">
               <el-table-column label="时间" prop="createTime" width="165" />
@@ -183,7 +204,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
-import { getCodeRecord, QrcodeCodeDetail, QrcodeIdentityType, QrcodePaymentRecord, syncPaymentRecord } from '@/api/fawrs/qrcodeRecord';
+import { getCodeRecord, QrcodeCodeDetail, QrcodeIdentityType, QrcodeLocationRecord, QrcodePaymentRecord, syncPaymentRecord } from '@/api/fawrs/qrcodeRecord';
 import { checkPermi } from '@/utils/permission';
 import ClaimOwnerAssignDialog from './ClaimOwnerAssignDialog.vue';
 import CustomerIdentityDialog from './CustomerIdentityDialog.vue';
@@ -306,6 +327,29 @@ function money(value?: any) {
   if (value == null || value === '') return '-';
   const numeric = Number(value);
   return Number.isFinite(numeric) ? `¥${numeric.toFixed(2)}` : String(value);
+}
+
+function locationStatusText(status: string) {
+  const texts: Record<string, string> = {
+    AUTHORIZED: '已授权',
+    DENIED: '已拒绝',
+    TIMEOUT: '超时',
+    UNSUPPORTED: '不支持'
+  };
+  return texts[status] || status || '-';
+}
+
+function locationStatusType(status: string): 'success' | 'warning' | 'danger' | 'info' {
+  if (status === 'AUTHORIZED') return 'success';
+  if (status === 'DENIED') return 'danger';
+  if (status === 'TIMEOUT') return 'warning';
+  return 'info';
+}
+
+function locationText(row: QrcodeLocationRecord) {
+  if (row.latitude == null || row.longitude == null) return '-';
+  const accuracy = row.accuracyM == null ? '-' : `±${row.accuracyM}m`;
+  return `${Number(row.latitude).toFixed(3)}, ${Number(row.longitude).toFixed(3)}（${accuracy}）`;
 }
 </script>
 
