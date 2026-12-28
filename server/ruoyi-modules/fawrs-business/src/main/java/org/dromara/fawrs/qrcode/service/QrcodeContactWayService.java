@@ -52,9 +52,6 @@ public class QrcodeContactWayService {
     public ContactQr createOrReuse(QrcodeUniqueCode code, Long claimSalespersonId) {
         return TenantHelper.dynamic(code.getTenantId(), () -> {
             TenantWeworkConfig config = configService.getByTenant(code.getTenantId());
-            if (!configService.contactReady(config)) {
-                throw new ServiceException("企业微信客户联系尚未配置完整，请联系企业管理员");
-            }
             Salesperson claimOwner = null;
             if (claimSalespersonId != null) {
                 claimOwner = salespersonMapper.selectById(claimSalespersonId);
@@ -67,6 +64,7 @@ public class QrcodeContactWayService {
                     throw new ServiceException("领奖归属员工尚未配置可用的企业微信成员");
                 }
             }
+            ensureContactChannelReady(configService, config, claimOwner);
             LocalDateTime now = LocalDateTime.now();
             LambdaQueryWrapper<QrcodeAddIntent> existingQuery = new LambdaQueryWrapper<QrcodeAddIntent>()
                 .eq(QrcodeAddIntent::getTenantId, code.getTenantId())
@@ -117,6 +115,17 @@ public class QrcodeContactWayService {
                 throw ex;
             }
         });
+    }
+
+    static void ensureContactChannelReady(TenantWeworkConfigService configService,
+                                          TenantWeworkConfig config,
+                                          Salesperson claimOwner) {
+        if (!configService.msgReady(config)) {
+            throw new ServiceException("企业微信基础应用或回调配置尚未完整");
+        }
+        if (claimOwner == null && StringUtils.isBlank(config.getContactUserids())) {
+            throw new ServiceException("未配置全局接待成员，请选择企微成员");
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)

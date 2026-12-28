@@ -1,6 +1,7 @@
 import request from '@/utils/request';
 import { AxiosPromise } from 'axios';
 import { SalespersonVO, StoreForm, StoreQuery, StoreVO } from './types';
+import type { WeworkQrView, WeworkSyncResult } from './weworkConfig';
 
 // 门店分页列表
 export function listStore(query: StoreQuery): AxiosPromise<StoreVO[]> {
@@ -89,6 +90,25 @@ export function updateSalespersonWecomProfile(
     url: `/fawrs/org/salesperson/profile/${storeId}/${id}`,
     method: 'put',
     data
+  });
+}
+
+export function syncStoreWecomMembers(storeId: number): AxiosPromise<WeworkSyncResult> {
+  return request({
+    url: `/fawrs/org/salesperson/wecom-members/${storeId}`,
+    method: 'get'
+  });
+}
+
+export function generateStoreSalespersonQrcode(
+  storeId: number,
+  id: number,
+  forceRefresh: boolean
+): AxiosPromise<WeworkQrView> {
+  return request({
+    url: `/fawrs/org/salesperson/qrcode/${storeId}/${id}`,
+    method: 'post',
+    data: { forceRefresh }
   });
 }
 

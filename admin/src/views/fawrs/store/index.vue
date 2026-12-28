@@ -177,16 +177,73 @@
       </div>
     </el-drawer>
 
-    <el-dialog v-model="profileDialog.visible" title="员工领奖资料" width="520px" append-to-body>
+    <el-dialog v-model="profileDialog.visible" title="员工领奖资料" width="560px" append-to-body>
       <el-form label-width="130px">
         <el-form-item label="员工">{{ profileDialog.name }}</el-form-item>
-        <el-form-item label="企微成员 userid">
-          <el-input v-model="profileDialog.wecomUserId" placeholder="企业微信通讯录中的成员 UserID" maxlength="128" />
+        <el-form-item label="企微成员">
+          <div class="wecom-member-row">
+            <el-select
+              v-model="profileDialog.wecomUserId"
+              filterable
+              allow-create
+              default-first-option
+              :loading="wecomMembersLoading"
+              placeholder="搜索姓名或 userid，也可直接输入"
+              class="wecom-member-select"
+              @change="handleWecomUseridChange"
+            >
+              <el-option
+                v-for="member in wecomMemberOptions"
+                :key="member.userid"
+                :label="member.name ? `${member.name}（${member.userid}）` : member.userid"
+                :value="member.userid"
+                :disabled="!!member.boundSalespersonId && member.boundSalespersonId !== profileDialog.id"
+              >
+                <span>{{ member.name ? `${member.name}（${member.userid}）` : member.userid }}</span>
+                <span v-if="member.boundSalespersonId && member.boundSalespersonId !== profileDialog.id" class="member-bound-text">
+                  已绑定：{{ member.boundSalespersonName || '其他店员' }}
+                </span>
+              </el-option>
+            </el-select>
+            <el-button :loading="wecomMembersLoading" @click="loadWecomMembers(true).catch(() => undefined)">同步成员</el-button>
+          </div>
+          <span class="form-tip">仅显示企业微信「客户联系」可用成员；同名不会自动绑定，请确认后保存。</span>
+          <span v-if="wecomDetailFailureCount" class="form-tip warning-text">
+            {{ wecomDetailFailureCount }} 位成员详情读取失败，已降级显示 userid，仍可选择或手工输入。
+          </span>
         </el-form-item>
         <el-form-item label="专属联系二维码">
-          <el-input v-model="profileDialog.wecomQrUrl" placeholder="可选；无法实时生成「联系我」二维码时使用" maxlength="512" />
+          <div v-if="profileDialog.wecomQrUrl" class="wecom-qr-preview">
+            <el-image
+              :src="profileDialog.wecomQrUrl"
+              fit="contain"
+              :preview-src-list="[profileDialog.wecomQrUrl]"
+              preview-teleported
+            />
+          </div>
+          <div>
+            <el-button type="primary" plain :loading="profileDialog.qrGenerating" @click="generateWecomQr">
+              {{ profileDialog.wecomQrUrl ? '重新生成二维码' : '保存并生成二维码' }}
+            </el-button>
+          </div>
+          <span class="form-tip">生成前会先保存当前成员绑定；顾客添加该员工后，仍需通过企微关系校验才能领奖。</span>
         </el-form-item>
-        <el-alert type="info" :closable="false" title="开启当前员工企微校验后，顾客需添加本次领奖归属员工；仅添加企业内其他员工不能通过。" />
+        <el-collapse>
+          <el-collapse-item title="手工/兜底资料" name="legacy">
+            <el-form-item label="二维码 URL">
+              <el-input
+                v-model="profileDialog.wecomQrUrl"
+                placeholder="无法自动生成时，可手工填写员工固定二维码图片 URL"
+                maxlength="512"
+              />
+            </el-form-item>
+          </el-collapse-item>
+        </el-collapse>
+        <el-alert
+          type="info"
+          :closable="false"
+          title="更换企微成员后旧二维码会清除。开启员工校验时，顾客必须添加本次领奖归属员工，仅添加企业内其他员工不能通过。"
+        />
       </el-form>
       <template #footer>
         <el-button @click="profileDialog.visible = false">取消</el-button>
@@ -197,24 +254,28 @@
 </template>
 
 <script setup name="FawrsStore" lang="ts">
-import { getCurrentInstance, onMounted, reactive, ref } from 'vue';
+import { computed, getCurrentInstance, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus';
 import {
   addSalesperson,
   addStore,
   changeSalespersonStatus,
   changeStoreStatus,
+  generateStoreSalespersonQrcode,
   listSalesperson,
   listStore,
   resetSalespersonPassword,
   resetStorePassword,
   setDefaultSalesperson,
   setStoreClaimOwner,
+  syncStoreWecomMembers,
   updateSalespersonWecomProfile,
   updateStore
 } from '@/api/fawrs/store';
 import { listMerchant } from '@/api/fawrs/merchant';
 import { MerchantVO, SalespersonVO, StoreForm, StoreQuery, StoreVO } from '@/api/fawrs/types';
+import type { WeworkMember } from '@/api/fawrs/weworkConfig';
+import { withCurrentWecomMember } from './wecomProfileOptions';
 
 const { proxy } = getCurrentInstance() as any;
 
@@ -252,11 +313,19 @@ const staffDrawer = reactive({
 const profileDialog = reactive({
   visible: false,
   saving: false,
+  qrGenerating: false,
   id: 0,
   name: '',
+  originalWecomUserId: '',
   wecomUserId: '',
   wecomQrUrl: ''
 });
+const wecomMembers = ref<WeworkMember[]>([]);
+const wecomMembersLoading = ref(false);
+const wecomDetailFailureCount = ref(0);
+const wecomMemberOptions = computed(() =>
+  withCurrentWecomMember(wecomMembers.value, profileDialog.wecomUserId)
+);
 
 function merchantName(id: number) {
   const merchant = merchantOptions.value.find((m) => m.id === id);
@@ -397,23 +466,73 @@ async function handleSetClaimOwner(row: SalespersonVO) {
 function openWecomProfile(row: SalespersonVO) {
   profileDialog.id = row.id;
   profileDialog.name = row.name;
+  profileDialog.originalWecomUserId = row.wecomUserId || '';
   profileDialog.wecomUserId = row.wecomUserId || '';
   profileDialog.wecomQrUrl = row.wecomQrUrl || '';
   profileDialog.visible = true;
+  if (!wecomMembers.value.length) {
+    void loadWecomMembers().catch(() => undefined);
+  }
+}
+
+async function loadWecomMembers(forceRefresh = false) {
+  if (wecomMembersLoading.value || (!forceRefresh && wecomMembers.value.length)) {
+    return;
+  }
+  wecomMembersLoading.value = true;
+  try {
+    const res = await syncStoreWecomMembers(staffDrawer.storeId);
+    wecomMembers.value = res.data?.members || [];
+    wecomDetailFailureCount.value = res.data?.detailFailureCount || 0;
+  } finally {
+    wecomMembersLoading.value = false;
+  }
+}
+
+function handleWecomUseridChange() {
+  const next = profileDialog.wecomUserId.trim();
+  if (next !== profileDialog.originalWecomUserId && profileDialog.wecomQrUrl) {
+    profileDialog.wecomQrUrl = '';
+    ElMessage.info('企微成员已变更，原专属二维码已清除，请重新生成或填写新二维码');
+  }
+}
+
+async function persistWecomProfile() {
+  const userid = profileDialog.wecomUserId.trim();
+  if (!userid) {
+    ElMessage.warning('请选择或输入企微成员 userid');
+    return false;
+  }
+  await updateSalespersonWecomProfile(staffDrawer.storeId, profileDialog.id, {
+    wecomUserId: userid,
+    wecomQrUrl: profileDialog.wecomQrUrl.trim()
+  });
+  profileDialog.originalWecomUserId = userid;
+  return true;
 }
 
 async function saveWecomProfile() {
   profileDialog.saving = true;
   try {
-    await updateSalespersonWecomProfile(staffDrawer.storeId, profileDialog.id, {
-      wecomUserId: profileDialog.wecomUserId.trim(),
-      wecomQrUrl: profileDialog.wecomQrUrl.trim()
-    });
+    if (!(await persistWecomProfile())) return;
     ElMessage.success('领奖资料已保存');
     profileDialog.visible = false;
     await loadStaff();
   } finally {
     profileDialog.saving = false;
+  }
+}
+
+async function generateWecomQr() {
+  profileDialog.qrGenerating = true;
+  try {
+    if (!(await persistWecomProfile())) return;
+    const res = await generateStoreSalespersonQrcode(staffDrawer.storeId, profileDialog.id, true);
+    profileDialog.wecomQrUrl = res.data.qrUrl;
+    ElMessage.success('企微专属二维码已生成');
+    await loadStaff();
+  } finally {
+    profileDialog.qrGenerating = false;
   }
 }
 
@@ -437,3 +556,46 @@ onMounted(() => {
   loadMerchants();
 });
 </script>
+
+<style scoped>
+.wecom-member-row {
+  display: flex;
+  width: 100%;
+  gap: 8px;
+}
+
+.wecom-member-select {
+  flex: 1;
+}
+
+.member-bound-text {
+  float: right;
+  margin-left: 16px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+.wecom-qr-preview {
+  margin-bottom: 10px;
+}
+
+.wecom-qr-preview .el-image {
+  width: 148px;
+  height: 148px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 4px;
+}
+
+.form-tip {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.warning-text {
+  color: var(--el-color-warning);
+}
+</style>

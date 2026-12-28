@@ -9,6 +9,11 @@ import org.dromara.fawrs.org.domain.Salesperson;
 import org.dromara.fawrs.org.domain.Store;
 import org.dromara.fawrs.org.mapper.StoreMapper;
 import org.dromara.fawrs.org.service.SalespersonService;
+import org.dromara.fawrs.org.service.SalespersonWecomService;
+import org.dromara.fawrs.qrcode.dto.WeworkStaffModels.QrBody;
+import org.dromara.fawrs.qrcode.dto.WeworkStaffModels.QrView;
+import org.dromara.fawrs.qrcode.dto.WeworkStaffModels.SyncResult;
+import org.dromara.fawrs.qrcode.service.WeworkStaffMappingService;
 import org.dromara.fawrs.scope.UserScope;
 import org.dromara.fawrs.scope.UserScopeService;
 import org.springframework.web.bind.annotation.*;
@@ -26,19 +31,22 @@ import java.util.Map;
 public class SalespersonController {
 
     private final SalespersonService salespersonService;
+    private final SalespersonWecomService salespersonWecomService;
     private final UserScopeService userScopeService;
     private final StoreMapper storeMapper;
+    private final WeworkStaffMappingService staffMappingService;
 
     /**
      * 门店可见性校验（子账号数据范围；服务层与门店端共用，闸放此处）
      */
-    private void checkStoreVisible(Long storeId) {
+    private UserScope checkStoreVisible(Long storeId) {
         Store store = storeMapper.selectById(storeId);
         if (store == null) {
             throw new ServiceException("门店不存在");
         }
         UserScope scope = userScopeService.current();
         userScopeService.checkStoreVisible(scope, store.getMerchantId(), store.getId());
+        return scope;
     }
 
     @GetMapping("/list/{storeId}")
@@ -80,9 +88,25 @@ public class SalespersonController {
     @PutMapping("/profile/{storeId}/{id}")
     public R<Void> updateProfile(@PathVariable Long storeId, @PathVariable Long id,
                                  @RequestBody Map<String, String> body) {
-        checkStoreVisible(storeId);
-        salespersonService.updateWecomProfile(id, storeId,
-            body.get("wecomUserId"), body.get("wecomQrUrl"));
+        UserScope scope = checkStoreVisible(storeId);
+        salespersonWecomService.updateManualProfile(LoginHelper.getTenantId(), id, storeId,
+            body.get("wecomUserId"), body.get("wecomQrUrl"), scope);
         return R.ok();
+    }
+
+    @GetMapping("/wecom-members/{storeId}")
+    public R<SyncResult> syncWecomMembers(@PathVariable Long storeId) {
+        UserScope scope = checkStoreVisible(storeId);
+        return R.ok(staffMappingService.syncMembers(LoginHelper.getTenantId(), scope));
+    }
+
+    @PostMapping("/qrcode/{storeId}/{id}")
+    public R<QrView> generateStaffQr(@PathVariable Long storeId, @PathVariable Long id,
+                                     @RequestBody(required = false) QrBody body) {
+        UserScope scope = checkStoreVisible(storeId);
+        String tenantId = LoginHelper.getTenantId();
+        salespersonWecomService.requireBelonging(tenantId, id, storeId);
+        boolean forceRefresh = body != null && Boolean.TRUE.equals(body.forceRefresh());
+        return R.ok(staffMappingService.generateQr(tenantId, scope, id, forceRefresh));
     }
 }

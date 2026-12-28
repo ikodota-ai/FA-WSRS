@@ -99,6 +99,42 @@ public class WeworkApiClient {
         return postWithToken(config, "/cgi-bin/externalcontact/add_contact_way", body);
     }
 
+    public JSONObject addFixedContactWay(TenantWeworkConfig config, String userid) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("type", 2);
+        body.put("scene", 2);
+        body.put("is_temp", false);
+        body.put("user", List.of(userid));
+        body.put("remark", "员工领奖联系码");
+        body.put("skip_verify", true);
+        return postWithToken(config, "/cgi-bin/externalcontact/add_contact_way", body);
+    }
+
+    public List<String> listFollowUsers(TenantWeworkConfig config) {
+        JSONObject json = getWithToken(config, "/cgi-bin/externalcontact/get_follow_user_list");
+        JSONArray followUsers = json.getJSONArray("follow_user");
+        Set<String> userIds = new LinkedHashSet<>();
+        if (followUsers != null) {
+            for (int index = 0; index < followUsers.size(); index++) {
+                String userid = followUsers.getStr(index);
+                if (StringUtils.isNotBlank(userid)) {
+                    userIds.add(userid.trim());
+                }
+            }
+        }
+        return List.copyOf(userIds);
+    }
+
+    public WeworkUserDetail getUserDetail(TenantWeworkConfig config, String userid) {
+        if (StringUtils.isBlank(userid)) {
+            throw new ServiceException("企微成员 userid 不能为空");
+        }
+        String path = "/cgi-bin/user/get?userid="
+            + URLEncoder.encode(userid, StandardCharsets.UTF_8);
+        JSONObject json = getWithToken(config, path);
+        return new WeworkUserDetail(userid, json.getStr("name"), json.getStr("avatar"));
+    }
+
     public WeworkExternalContact getExternalContact(TenantWeworkConfig config, String externalUserid) {
         if (StringUtils.isBlank(externalUserid)) {
             throw new ServiceException("企微外部联系人不能为空");
@@ -197,5 +233,8 @@ public class WeworkApiClient {
     private String apiBase() {
         String base = properties.getQrcode().getWeworkApiBase();
         return StringUtils.isBlank(base) ? "https://qyapi.weixin.qq.com" : base;
+    }
+
+    public record WeworkUserDetail(String userid, String name, String avatar) {
     }
 }

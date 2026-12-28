@@ -4,8 +4,8 @@
       <template #header>
         <div class="card-header">
           <span>企微凭证（活码领奖链路）</span>
-          <el-tag v-if="form.contactReady && form.redpackReady" type="success">客户联系与红包链路就绪</el-tag>
-          <el-tag v-else-if="form.contactReady" type="success">客户联系就绪，红包待配置</el-tag>
+          <el-tag v-if="form.msgReady && form.redpackReady" type="success">基础通信与红包配置已保存</el-tag>
+          <el-tag v-else-if="form.msgReady" type="success">基础通信已保存，红包待配置</el-tag>
           <el-tag v-else-if="form.provider !== 'mock'" type="warning">企微或转账材料未配置完整</el-tag>
           <el-tag v-else type="info">Mock 模拟通道</el-tag>
         </div>
@@ -81,21 +81,39 @@
 
         <el-tab-pane label="客户联系与加微意图" name="contact">
           <el-alert
-            :type="form.contactReady ? 'success' : 'warning'"
+            :type="form.msgReady ? 'success' : 'warning'"
             :closable="false"
             class="mb-4"
-            :title="`客户联系：${form.contactReady ? '就绪' : '未就绪'}${missingContactText ? `；缺失：${missingContactText}` : ''}`"
+            :title="`基础通信：${form.msgReady ? '就绪' : '未就绪'}${missingContactText ? `；缺失：${missingContactText}` : ''}；全局接待池：${contactUseridList.length ? '已配置' : '未配置（仅影响无明确归属员工的场景）'}`"
           />
-          <el-form :model="form" label-width="180px" style="max-width: 820px">
-            <el-form-item label="接待成员 userid">
-              <el-input v-model="form.contactUserids" placeholder="多个成员用英文逗号分隔；临时「联系我」将使用这些成员" />
+          <el-form :model="form" label-width="180px" style="max-width: 1180px">
+            <el-form-item label="全局接待池">
+              <el-select
+                v-model="contactUseridList"
+                multiple
+                filterable
+                allow-create
+                default-first-option
+                placeholder="选择或输入企微成员 userid"
+                style="width: 100%"
+              >
+                <el-option v-for="userid in contactUseridOptions" :key="userid" :label="userid" :value="userid" />
+              </el-select>
+              <span class="form-tip">仅用于没有明确领奖归属员工的场景；员工归属活动优先使用店员自己的企微成员。</span>
             </el-form-item>
-            <el-form-item label="「联系我」config_id">
-              <el-input v-model="form.contactConfigId" placeholder="固定联系我配置可选；按码创建临时渠道时由 API 生成" />
+            <el-form-item label="店员成员映射">
+              <WeworkStaffMapping @members-synced="mergeContactUseridOptions($event.map((member) => member.userid))" />
             </el-form-item>
-            <el-form-item label="固定联系我二维码 URL">
-              <el-input v-model="form.contactQrUrl" placeholder="无法使用临时联系我 API 时的兜底展示，不视为已加微凭证" />
-            </el-form-item>
+            <el-collapse class="legacy-contact">
+              <el-collapse-item title="历史/高级固定联系我配置" name="legacy">
+                <el-form-item label="「联系我」config_id">
+                  <el-input v-model="form.contactConfigId" placeholder="历史固定配置；按码创建临时渠道时由 API 生成" />
+                </el-form-item>
+                <el-form-item label="固定联系我二维码 URL">
+                  <el-input v-model="form.contactQrUrl" placeholder="历史固定码地址，不视为顾客已加微凭证" />
+                </el-form-item>
+              </el-collapse-item>
+            </el-collapse>
             <el-form-item>
               <el-button
                 type="primary"
@@ -266,6 +284,8 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, UploadFile } from 'element-plus';
 import { getWeworkConfig, saveWeworkConfig, testWeworkConnection, uploadWeworkPayCert } from '@/api/fawrs/weworkConfig';
+import WeworkStaffMapping from './components/WeworkStaffMapping.vue';
+import { mergeContactUserids, splitContactUserids } from './contactOptions';
 
 type ConfigSection = 'basic' | 'contact' | 'payout';
 
@@ -275,6 +295,7 @@ const testingConnection = ref(false);
 const certUploading = ref(false);
 const certFile = ref<File>();
 const missingRedpackFields = ref<string[]>([]);
+const contactUseridOptions = ref<string[]>([]);
 const fieldLabels: Record<string, string> = {
   provider: '切换为企业微信通道',
   corpId: 'corpid',
@@ -341,6 +362,12 @@ const form = reactive({
 });
 
 const missingText = computed(() => missingRedpackFields.value.map((field) => fieldLabels[field] || field).join('、'));
+const contactUseridList = computed<string[]>({
+  get: () => splitContactUserids(form.contactUserids),
+  set: (values) => {
+    form.contactUserids = mergeContactUserids(values).join(',');
+  }
+});
 const missingContactText = computed(() => {
   const missing: string[] = [];
   if (!form.corpId) missing.push('corpId');
@@ -348,9 +375,12 @@ const missingContactText = computed(() => {
   if (!form.agentId) missing.push('agentId');
   if (!form.callbackToken) missing.push('callbackToken');
   if (!form.hasCallbackAesKey) missing.push('callbackAesKey');
-  if (!form.contactUserids) missing.push('contactUserids');
   return missing.map((field) => fieldLabels[field] || field).join('、');
 });
+
+function mergeContactUseridOptions(userids: string[]) {
+  contactUseridOptions.value = mergeContactUserids(contactUseridOptions.value, userids);
+}
 
 async function load() {
   const res = await getWeworkConfig();
@@ -389,6 +419,10 @@ async function load() {
     redpackReady: !!data.redpackReady
   });
   missingRedpackFields.value = data.missingRedpackFields || [];
+  contactUseridOptions.value = mergeContactUserids(
+    contactUseridOptions.value,
+    splitContactUserids(form.contactUserids)
+  );
   form.corpSecret = '';
   form.apiV3Key = '';
   form.apiV2Key = '';
