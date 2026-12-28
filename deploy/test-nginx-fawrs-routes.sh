@@ -19,12 +19,14 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$TMP_DIR/backend/fawrs/product" "$TMP_DIR/backend/fawrs/qrcode" \
-  "$TMP_DIR/backend/fawrs/wechatopen" "$TMP_DIR/backend/fawrs/pay"
+  "$TMP_DIR/backend/fawrs/wechatopen" "$TMP_DIR/backend/fawrs/pay" \
+  "$TMP_DIR/backend/fawrs/risk/handle"
 printf 'BACKEND-NOTIFY\n' > "$TMP_DIR/backend/fawrs/notify"
 printf 'BACKEND-PRODUCT\n' > "$TMP_DIR/backend/fawrs/product/list"
 printf 'BACKEND-QR\n' > "$TMP_DIR/backend/fawrs/qrcode/r"
 printf 'BACKEND-WECHAT\n' > "$TMP_DIR/backend/fawrs/wechatopen/landing"
 printf 'BACKEND-PAY\n' > "$TMP_DIR/backend/fawrs/pay/notify"
+printf 'BACKEND-RISK\n' > "$TMP_DIR/backend/fawrs/risk/handle/token"
 
 python3 -m http.server "$BACKEND_PORT" --bind 127.0.0.1 --directory "$TMP_DIR/backend" >"$TMP_DIR/backend.log" 2>&1 &
 BACKEND_PID=$!
@@ -90,5 +92,6 @@ assert_response '/fawrs/product/list' 'application/json' 'BACKEND-PRODUCT'
 assert_response '/fawrs/qrcode/r' 'text/html' 'BACKEND-QR'
 assert_response '/fawrs/wechatopen/landing' 'text/html' 'BACKEND-WECHAT'
 assert_response '/fawrs/pay/notify' '*/*' 'BACKEND-PAY'
+assert_response '/fawrs/risk/handle/token' 'text/html,application/xhtml+xml' 'BACKEND-RISK'
 
-echo 'PASS: Admin 页面刷新回 SPA，接口与微信/领奖路径继续直转后端'
+echo 'PASS: Admin 页面刷新回 SPA，接口、领奖和手机风控页继续直转后端'

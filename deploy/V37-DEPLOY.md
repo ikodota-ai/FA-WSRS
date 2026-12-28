@@ -12,7 +12,7 @@
 
 全新 OEM 空库直接导入最新的 `server/script/sql/fawrs/fawrs-oem-seed.sql` 即可，该种子已包含 V37 的六张表、菜单和套餐权限，无需再次执行 V37 迁移。
 
-公开手机页路径为 `/fawrs/risk/handle/{token}`，经过现有 `/prod-api/` 反向代理访问，无需新增 Nginx 站点。确保公网 HTTPS 可访问；不要把随机 token 原文写入日志或公开截图。
+公开手机页路径为 `/fawrs/risk/handle/{token}`，经过现有 `/prod-api/` 反向代理访问，无需新增 Nginx 站点。若站点使用“浏览器 HTML 请求回退 Admin SPA”的规则，必须让 `^/fawrs/risk/` 优先直转后端；可将 `deploy/nginx-fawrs-routes.conf` 的两个 location 合并到宝塔站点，执行 `nginx -t && nginx -s reload`。确保公网 HTTPS 可访问；不要把随机 token 原文写入日志或公开截图。
 
 本阶段尚未建立佣金台账，因此 `FREEZE_STAFF_COMMISSION` 只保存风险动作并供后续阶段读取，不会冻结一笔尚不存在的佣金；当前实际出款拦截为 `FREEZE_CODE_CLAIM` 和 `BLOCK_NEW_CLAIMS`。
 
