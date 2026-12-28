@@ -51,6 +51,10 @@ deploy_web() {
   rm -rf "$staging_dir"
   mkdir -p "$staging_dir"
   cp -a "$source_dir/." "$staging_dir/"
+  if [[ -d "$live_dir/assets" ]]; then
+    mkdir -p "$staging_dir/assets"
+    cp -an "$live_dir/assets/." "$staging_dir/assets/"
+  fi
   if [[ "$(id -u)" -eq 0 && -n "$owner" ]]; then
     chown -R "$owner" "$staging_dir"
   fi
