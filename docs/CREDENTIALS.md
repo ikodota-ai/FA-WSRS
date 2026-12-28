@@ -96,6 +96,7 @@
 - **回调登记**（第三方平台详情 → 开发配置）：
   - **授权事件 URL**：`https://<域名>/fawrs/wechatopen/notify`（收 component_verify_ticket + 授权/取消授权事件；保存时微信立即推 ticket，必须已能正确验签应答 success）
   - **消息与事件 URL**：`https://<域名>/fawrs/wechatopen/notify/$APPID$`（必须保留字面量 `$APPID$`；微信推送时会替换为授权小程序 AppID。审核结果等授权方事件走此地址，后端按路径 AppID 定位租户）
+  - `COMPONENT_AES_KEY` 必须是 **43 位 EncodingAESKey**，不是 64 位十六进制字符串；四项 Component 凭证必须属于同一个平台型第三方平台。修改服务器 `.env` 后执行 `systemctl restart fawrs-server`。
   - 授权发起页域名 / 授权测试公众号/小程序列表（测试阶段必须登记授权方）
   - 白名单 IP：component_access_token 获取需要
 - **权限集**：[微信开发者平台](https://developers.weixin.qq.com/platform/)扫码登录 → 我的业务 → 第三方平台 → 权限集 → 管理权限集；代发最小必选为 **ID 18「小程序开发与数据分析」**（含代码上传、提审、发布、服务器域名等，属于互斥权限集）。编辑后立即生效、无需全网发布；已授权账号需重新扫码更新授权。若看不到第三方平台，确认当前账号是该平台管理员或开发者。

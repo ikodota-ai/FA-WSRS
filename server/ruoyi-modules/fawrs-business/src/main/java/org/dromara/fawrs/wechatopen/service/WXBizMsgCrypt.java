@@ -37,7 +37,7 @@ public class WXBizMsgCrypt {
 
     public WXBizMsgCrypt(String token, String encodingAesKey, String appId) {
         if (StringUtils.isBlank(encodingAesKey) || encodingAesKey.length() != 43) {
-            throw new WXBizMsgCryptException("EncodingAESKey 非法（应为 43 位字符）：" + encodingAesKey);
+            throw new WXBizMsgCryptException("EncodingAESKey 非法（应为 43 位字符，请检查第三方平台配置）");
         }
         this.token = token;
         this.aesKey = Base64.getDecoder().decode(encodingAesKey + "=");

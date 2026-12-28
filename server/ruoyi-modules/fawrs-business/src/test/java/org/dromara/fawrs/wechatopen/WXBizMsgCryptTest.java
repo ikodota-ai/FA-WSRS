@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -82,7 +83,12 @@ class WXBizMsgCryptTest {
     @Test
     @DisplayName("EncodingAESKey 非 43 位构造即拒绝")
     void rejectBadKey() {
-        assertThrows(WXBizMsgCrypt.WXBizMsgCryptException.class, () -> new WXBizMsgCrypt(TOKEN, "short", APP_ID));
+        String invalidKey = "short-sensitive-value";
+        WXBizMsgCrypt.WXBizMsgCryptException error = assertThrows(
+            WXBizMsgCrypt.WXBizMsgCryptException.class,
+            () -> new WXBizMsgCrypt(TOKEN, invalidKey, APP_ID));
+        assertTrue(error.getMessage().contains("43 位"));
+        assertFalse(error.getMessage().contains(invalidKey));
     }
 
     @Test
