@@ -164,7 +164,7 @@ GET /fawrs/screen/events?channel=ALL&limit=30&direction=ALL
 ## 5. 4K 与性能
 
 - 保留 1920×1080 设计舞台，按 `min(vw/1920, vh/1080)` 等比缩放并居中，避免不同分辨率下布局错位。
-- ECharts 初始化像素比取 `max(devicePixelRatio, min(scale, 2))`；缩放档位明显变化时重建图表，避免 4K 画布发虚，像素比最高为 2，控制显存占用。
+- ECharts 初始化像素比取 `min(2, max(devicePixelRatio, scale))`；缩放档位明显变化时重建图表，避免 4K 画布发虚，像素比最高为 2，控制显存占用。
 - 组件卸载时清理定时器、监听器、ECharts 实例和地图请求。
 - 统计查询保持 5 秒 Redis 缓存；商品明细和事件明细批量查询，禁止逐单查询商品与组织名称。
 
