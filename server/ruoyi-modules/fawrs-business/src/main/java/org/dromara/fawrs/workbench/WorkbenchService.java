@@ -53,11 +53,12 @@ public class WorkbenchService {
         // 规模计数同样按范围：全量=全部正常门店/商家；受限=可见门店数/可见商家数
         if (scope.all()) {
             result.put("storeCount", storeMapper.selectCount(
-                new LambdaQueryWrapper<Store>().eq(Store::getStatus, "0")));
+                new LambdaQueryWrapper<Store>().eq(Store::getOrgType, Store.ORG_STORE).eq(Store::getStatus, "0")));
             result.put("merchantCount", merchantMapper.selectCount(
                 new LambdaQueryWrapper<Merchant>().eq(Merchant::getStatus, "0")));
         } else {
-            LambdaQueryWrapper<Store> storeWrapper = new LambdaQueryWrapper<Store>().eq(Store::getStatus, "0");
+            LambdaQueryWrapper<Store> storeWrapper = new LambdaQueryWrapper<Store>()
+                .eq(Store::getOrgType, Store.ORG_STORE).eq(Store::getStatus, "0");
             userScopeService.applyStoreQuery(storeWrapper, Store::getMerchantId, Store::getId, scope);
             result.put("storeCount", storeMapper.selectCount(storeWrapper));
             LambdaQueryWrapper<Merchant> merchantWrapper = new LambdaQueryWrapper<Merchant>().eq(Merchant::getStatus, "0");

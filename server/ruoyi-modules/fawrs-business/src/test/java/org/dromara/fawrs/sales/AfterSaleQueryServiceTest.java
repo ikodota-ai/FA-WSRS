@@ -11,10 +11,12 @@ import org.dromara.fawrs.qrcode.mapper.QrcodeCodeCycleMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
 import org.dromara.fawrs.sales.domain.SaleReturnCode;
 import org.dromara.fawrs.sales.domain.SaleReturnOrder;
+import org.dromara.fawrs.sales.domain.SaleOrder;
 import org.dromara.fawrs.sales.dto.AfterSaleOrderView;
 import org.dromara.fawrs.sales.dto.AfterSaleQuery;
 import org.dromara.fawrs.sales.mapper.SaleReturnCodeMapper;
 import org.dromara.fawrs.sales.mapper.SaleReturnOrderMapper;
+import org.dromara.fawrs.sales.mapper.SaleOrderMapper;
 import org.dromara.fawrs.sales.service.AfterSaleQueryService;
 import org.dromara.fawrs.scope.UserScope;
 import org.dromara.fawrs.scope.UserScopeService;
@@ -23,6 +25,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -30,6 +33,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
@@ -44,6 +48,7 @@ class AfterSaleQueryServiceTest {
     @Mock private QrcodeCodeCycleMapper cycleMapper;
     @Mock private SaleReturnCodeMapper returnCodeMapper;
     @Mock private SaleReturnOrderMapper returnOrderMapper;
+    @Mock private SaleOrderMapper orderMapper;
     @Mock private UserScopeService userScopeService;
     @InjectMocks private AfterSaleQueryService afterSaleQueryService;
 
@@ -53,6 +58,7 @@ class AfterSaleQueryServiceTest {
         TableInfoHelper.initTableInfo(assistant, QrcodeUniqueCode.class);
         TableInfoHelper.initTableInfo(assistant, SaleReturnCode.class);
         TableInfoHelper.initTableInfo(assistant, SaleReturnOrder.class);
+        TableInfoHelper.initTableInfo(assistant, SaleOrder.class);
     }
 
     @Test
@@ -81,6 +87,23 @@ class AfterSaleQueryServiceTest {
         TableDataInfo<AfterSaleOrderView> result = afterSaleQueryService.page(query, new PageQuery(10, 1));
 
         assertEquals(0, result.getTotal());
+        verify(returnOrderMapper, never()).selectPage(any(), any());
+    }
+
+    @Test
+    void businessChannelFiltersReturnOrdersThroughOriginalSales() {
+        when(userScopeService.current()).thenReturn(UserScope.unrestricted());
+        when(orderMapper.selectList(any())).thenReturn(java.util.List.of());
+        AfterSaleQuery query = new AfterSaleQuery();
+        query.setBusinessChannel("WAREHOUSE");
+
+        TableDataInfo<AfterSaleOrderView> result = afterSaleQueryService.page(query, new PageQuery(10, 1));
+
+        assertEquals(0, result.getTotal());
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SaleOrder>> captor =
+            ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class);
+        verify(orderMapper).selectList(captor.capture());
+        assertTrue(captor.getValue().getSqlSegment().contains("business_channel"));
         verify(returnOrderMapper, never()).selectPage(any(), any());
     }
 }

@@ -18,6 +18,9 @@ public class SaleReturnBody {
     @NotNull(message = "原销售单不能为空")
     private Long orderId;
 
+    /** 企业仓库退货时由请求带入；普通门店不传 */
+    private Long warehouseId;
+
     /** 类型：partial 部分退 / void 整单作废 */
     @NotBlank(message = "退货类型不能为空")
     private String type;

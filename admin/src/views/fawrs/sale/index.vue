@@ -7,6 +7,13 @@
             <el-option v-for="store in storeOptions" :key="store.id" :label="store.name" :value="store.id" />
           </el-select>
         </el-form-item>
+        <el-form-item label="渠道">
+          <el-select v-model="queryParams.businessChannel" placeholder="全部渠道" clearable style="width: 140px">
+            <el-option label="门店销售" value="STORE" />
+            <el-option label="仓库发货" value="WAREHOUSE" />
+            <el-option label="商城销售" value="MALL" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="状态">
           <el-select v-model="queryParams.status" placeholder="全部" clearable style="width: 140px">
             <el-option label="已提交" value="submitted" />
@@ -37,8 +44,8 @@
       <template #header>
         <el-row :gutter="10" class="mb8">
           <el-col :span="1.5">
-            <el-button v-hasPermi="['fawrs:mallSale:import']" type="success" plain icon="Upload" @click="mallImportVisible = true">
-              商城补报
+            <el-button type="primary" plain icon="ShoppingCart" @click="goMallOrders">
+              前往商城履约
             </el-button>
           </el-col>
         </el-row>
@@ -46,8 +53,21 @@
       <el-table v-loading="loading" :data="saleList">
         <el-table-column label="单号" prop="orderNo" width="180" />
         <el-table-column label="外部订单号" prop="externalOrderNo" width="170" :show-overflow-tooltip="true" />
-        <el-table-column label="门店" width="150" :show-overflow-tooltip="true">
+        <el-table-column label="商家" width="140" :show-overflow-tooltip="true">
+          <template #default="scope">{{ merchantLabel(scope.row) }}</template>
+        </el-table-column>
+        <el-table-column label="门店/仓库" width="150" :show-overflow-tooltip="true">
           <template #default="scope">{{ storeName(scope.row.storeId) }}</template>
+        </el-table-column>
+        <el-table-column label="渠道" width="105" align="center">
+          <template #default="scope">
+            <el-tag :type="scope.row.businessChannel === 'WAREHOUSE' ? 'warning' : 'info'" effect="plain">
+              {{ channelLabel(scope.row.businessChannel) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作人" prop="reportOperatorName" width="110" show-overflow-tooltip>
+          <template #default="scope">{{ scope.row.reportOperatorName || '—' }}</template>
         </el-table-column>
         <el-table-column label="业务日期" prop="bizDate" width="110" align="center" />
         <el-table-column label="件数" prop="totalQty" width="80" align="right" />
@@ -89,7 +109,10 @@
       <div v-loading="drawer.loading">
         <el-descriptions :column="2" border>
           <el-descriptions-item label="单号" :span="2">{{ detail.order?.orderNo }}</el-descriptions-item>
-          <el-descriptions-item label="门店">{{ detail.storeName || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="商家">{{ detail.merchantName || merchantLabel(detail.order) }}</el-descriptions-item>
+          <el-descriptions-item label="门店/仓库">{{ detail.warehouseName || detail.storeName || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="渠道">{{ channelLabel(detail.order?.businessChannel) }}</el-descriptions-item>
+          <el-descriptions-item label="操作人">{{ detail.operatorName || detail.order?.reportOperatorName || '—' }}</el-descriptions-item>
           <el-descriptions-item label="业务日期">{{ detail.order?.bizDate }}</el-descriptions-item>
           <el-descriptions-item label="状态">
             <el-tag :type="statusTagType(detail.order?.status)">{{ statusLabel(detail.order?.status) }}</el-tag>
@@ -123,24 +146,31 @@
         </el-table>
       </div>
     </el-drawer>
-
-    <MallSaleImportDialog v-model="mallImportVisible" @imported="getList" />
   </div>
 </template>
 
 <script setup name="FawrsSale" lang="ts">
 import { onMounted, reactive, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { getSaleDetail, listSale } from '@/api/fawrs/sale';
 import { listStore } from '@/api/fawrs/store';
-import { SaleDetail, SaleOrderVO, SaleQuery, StoreVO } from '@/api/fawrs/types';
-import MallSaleImportDialog from './MallSaleImportDialog.vue';
+import { listWarehouse } from '@/api/fawrs/warehouse';
+import { listMerchant } from '@/api/fawrs/merchant';
+import { MerchantVO, SaleDetail, SaleOrderVO, SaleQuery, StoreVO } from '@/api/fawrs/types';
+import { WarehouseVO } from '@/api/fawrs/warehouseTypes';
 import { saleSourceLabel, saleSourceTagType } from './mallSaleImportUtils';
+import { warehouseChannelLabel, warehouseMerchantLabel } from '../warehouse/warehouseUtils';
 
 const loading = ref(false);
 const saleList = ref<SaleOrderVO[]>([]);
 const total = ref(0);
 const storeOptions = ref<StoreVO[]>([]);
+const warehouseOptions = ref<WarehouseVO[]>([]);
+const merchantOptions = ref<MerchantVO[]>([]);
 const dateRange = ref<[string, string] | null>(null);
+const route = useRoute();
+const router = useRouter();
+const defaultChannel = (route.query.channel as string) || 'STORE';
 
 const queryParams = reactive<SaleQuery>({
   pageNum: 1,
@@ -148,13 +178,13 @@ const queryParams = reactive<SaleQuery>({
   storeId: undefined,
   status: '',
   keyword: '',
+  businessChannel: defaultChannel,
   startDate: undefined,
   endDate: undefined
 });
 
 const drawer = reactive({ visible: false, loading: false });
 const detail = ref<Partial<SaleDetail>>({});
-const mallImportVisible = ref(false);
 
 const STATUS_LABELS: Record<string, string> = {
   submitted: '已提交',
@@ -189,7 +219,22 @@ function erpTagType(status?: string) {
 }
 
 function storeName(storeId?: number) {
-  return storeOptions.value.find((store) => store.id === storeId)?.name || `#${storeId}`;
+  return (
+    storeOptions.value.find((store) => store.id === storeId)?.name ||
+    warehouseOptions.value.find((warehouse) => warehouse.id === storeId)?.name ||
+    `#${storeId}`
+  );
+}
+
+function channelLabel(channel?: string) {
+  return warehouseChannelLabel(channel);
+}
+
+function merchantLabel(row?: SaleOrderVO) {
+  if (!row) return '-';
+  const merchantName =
+    row.merchantName || merchantOptions.value.find((merchant) => merchant.id === row.merchantId)?.name;
+  return warehouseMerchantLabel({ ...row, merchantName });
 }
 
 async function getList() {
@@ -214,8 +259,13 @@ function resetQuery() {
   queryParams.storeId = undefined;
   queryParams.status = '';
   queryParams.keyword = '';
+  queryParams.businessChannel = defaultChannel;
   dateRange.value = null;
   handleQuery();
+}
+
+function goMallOrders() {
+  void router.push('/fawrs/mall-order');
 }
 
 async function handleDetail(row: SaleOrderVO) {
@@ -231,8 +281,14 @@ async function handleDetail(row: SaleOrderVO) {
 }
 
 async function loadStoreOptions() {
-  const res = await listStore({ pageNum: 1, pageSize: 200 });
-  storeOptions.value = res.rows;
+  const [storeRes, warehouseRes, merchantRes]: any[] = await Promise.all([
+    listStore({ pageNum: 1, pageSize: 200, orgType: 'STORE' }),
+    listWarehouse({ pageNum: 1, pageSize: 200 }),
+    listMerchant({ pageNum: 1, pageSize: 200 })
+  ]);
+  storeOptions.value = storeRes.rows || [];
+  warehouseOptions.value = warehouseRes.rows || [];
+  merchantOptions.value = merchantRes.rows || [];
 }
 
 onMounted(() => {

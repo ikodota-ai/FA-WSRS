@@ -13,7 +13,7 @@ export interface TableData<T = any> {
   msg: string;
 }
 
-export type StoreIdentity = 'merchant' | 'store' | 'staff';
+export type StoreIdentity = 'merchant' | 'store' | 'staff' | 'employee';
 
 export interface LoginResult {
   access_token: string;
@@ -26,6 +26,8 @@ export interface LoginResult {
   storeCode?: string;
   storeName?: string;
   tenantId?: string;
+  username?: string;
+  permissions?: string[];
 }
 
 export interface BrandInfo {
@@ -62,7 +64,9 @@ export interface SaleOrderVO {
   id: number;
   orderNo: string;
   storeId: number;
-  merchantId: number;
+  merchantId?: number | null;
+  businessChannel?: string;
+  reportOperatorName?: string;
   status: string;
   source: string;
   totalQty: number;
@@ -159,9 +163,48 @@ export interface Salesperson {
 
 export interface StoreOption {
   id: number;
-  merchantId: number;
+  merchantId?: number | null;
   code: string;
   name: string;
+  orgType?: 'STORE' | 'WAREHOUSE';
+  contactName?: string;
+  contactPhone?: string;
   status: string;
   accountSalespersonId?: number;
+}
+
+export interface WarehouseScanResult {
+  barcode?: string;
+  productCode?: string;
+  productName?: string;
+  colorName?: string;
+  sizeName?: string;
+  skuId?: number;
+  qrcode?: {
+    uniqueValue: string;
+    traceCode?: string;
+    skuId?: number;
+    activityId?: number;
+  };
+}
+
+export interface WarehouseReturnScanResult {
+  orderId: number;
+  orderNo: string;
+  orderItemId: number;
+  codeId: number;
+  cycleId: number;
+  uniqueValue: string;
+  cycleStatus?: string;
+  rewardOutcome?: string;
+  productName?: string;
+  colorName?: string;
+  sizeName?: string;
+}
+
+export interface WarehouseShipResult {
+  orderId: number;
+  orderNo: string;
+  totalQty?: number;
+  duplicated?: boolean;
 }

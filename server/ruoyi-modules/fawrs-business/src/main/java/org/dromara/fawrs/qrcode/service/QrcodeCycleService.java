@@ -12,6 +12,7 @@ import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
 import org.dromara.fawrs.sales.domain.SaleOrder;
 import org.dromara.fawrs.sales.domain.SaleOrderItem;
 import org.dromara.fawrs.sales.domain.SaleOrderQrcode;
+import org.dromara.fawrs.sales.service.SaleSubmitOptions;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -64,7 +65,9 @@ public class QrcodeCycleService {
             .set(QrcodeUniqueCode::getCurrentCycleId, cycle.getId())
             .set(QrcodeUniqueCode::getUpdateTime, now));
         code.setCurrentCycleId(cycle.getId());
-        commissionService.onReported(code, order, item, cycle, now);
+        if (!SaleSubmitOptions.CHANNEL_MALL.equals(order.getBusinessChannel())) {
+            commissionService.onReported(code, order, item, cycle, now);
+        }
         return cycle;
     }
 

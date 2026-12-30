@@ -201,7 +201,8 @@ public class QrcodeRecordService {
         }
 
         SaleOrder order = latestOrdersByCode(List.of(code)).get(codeId);
-        Merchant merchant = order == null ? null : merchantMapper.selectById(order.getMerchantId());
+        Merchant merchant = order == null || order.getMerchantId() == null
+            ? null : merchantMapper.selectById(order.getMerchantId());
         Store store = order == null ? null : storeMapper.selectById(order.getStoreId());
 
         List<QrcodeScanLog> scanLogs = scanLogMapper.selectList(new LambdaQueryWrapper<QrcodeScanLog>()

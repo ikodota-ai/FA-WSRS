@@ -7,7 +7,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.tenant.helper.TenantHelper;
 import org.dromara.fawrs.org.domain.Salesperson;
+import org.dromara.fawrs.org.domain.Store;
 import org.dromara.fawrs.org.mapper.SalespersonMapper;
+import org.dromara.fawrs.org.mapper.StoreMapper;
 import org.dromara.fawrs.qrcode.domain.QrcodeActivity;
 import org.dromara.fawrs.qrcode.domain.QrcodeWeworkCustomer;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
@@ -23,6 +25,7 @@ import java.time.LocalDateTime;
 public class QrcodeStaffWecomService {
 
     private final SalespersonMapper salespersonMapper;
+    private final StoreMapper storeMapper;
     private final TenantWeworkConfigService configService;
     private final WeworkApiClient weworkApiClient;
     private final QrcodeCustomerService customerService;
@@ -32,11 +35,17 @@ public class QrcodeStaffWecomService {
         if (activity == null || !"1".equals(activity.getWecomStaffCheck())) {
             return QrcodeStaffWecomPolicy.evaluate(activity, code, null, externalUserid, null);
         }
-        if (code == null || code.getClaimSalespersonId() == null) {
+        if (code == null) {
             return QrcodeStaffWecomPolicy.evaluate(activity, code, null, externalUserid, null);
         }
         return TenantHelper.dynamic(code.getTenantId(), () -> {
-            Salesperson staff = salespersonMapper.selectById(code.getClaimSalespersonId());
+            Store reportStore = code.getReportStoreId() == null ? null
+                : storeMapper.selectById(code.getReportStoreId());
+            if (reportStore != null && Store.ORG_WAREHOUSE.equals(reportStore.getOrgType())) {
+                return checkWarehouse(code, activity, externalUserid);
+            }
+            Salesperson staff = code.getClaimSalespersonId() == null ? null
+                : salespersonMapper.selectById(code.getClaimSalespersonId());
             if (staff == null || !StringUtils.equals(staff.getTenantId(), code.getTenantId())
                 || !"0".equals(staff.getStatus())) {
                 staff = null;
@@ -64,6 +73,29 @@ public class QrcodeStaffWecomService {
             saveUnionid(code, staff, externalUserid, config, contact);
             return QrcodeStaffWecomPolicy.evaluate(activity, code, staff, externalUserid, contact);
         });
+    }
+
+    private StaffCheckResult checkWarehouse(QrcodeUniqueCode code, QrcodeActivity activity,
+                                            String externalUserid) {
+        TenantWeworkConfig config = configService.getByTenant(code.getTenantId());
+        String configuredUserids = config == null ? null : config.getContactUserids();
+        StaffCheckResult precheck = QrcodeStaffWecomPolicy.evaluateWarehouse(
+            activity, configuredUserids, externalUserid, null);
+        if (!precheck.passed() && !"IDENTITY_ERROR".equals(precheck.result())) {
+            return precheck;
+        }
+        WeworkExternalContact contact;
+        try {
+            contact = weworkApiClient.getExternalContact(config, externalUserid);
+        } catch (Exception exception) {
+            log.warn("[活码领奖] 仓库企微关系核验失败 tenant={} codeId={}",
+                code.getTenantId(), code.getId());
+            return new StaffCheckResult(false, "IDENTITY_ERROR",
+                "暂时无法核验企业微信关系，请稍后重试", null);
+        }
+        saveUnionid(code, null, externalUserid, config, contact);
+        return QrcodeStaffWecomPolicy.evaluateWarehouse(
+            activity, configuredUserids, externalUserid, contact);
     }
 
     public Salesperson owner(QrcodeUniqueCode code) {

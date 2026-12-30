@@ -247,6 +247,9 @@ public class QrcodeReportService {
 
     private void validateMerchantScope(SaleOrder order, QrcodeUniqueCode code,
                                        Map<Long, QrcodeActivity> activityCache) {
+        if ("WAREHOUSE".equals(order.getBusinessChannel()) || order.getMerchantId() == null) {
+            return;
+        }
         QrcodeActivity activity = activityCache.computeIfAbsent(code.getActivityId(), activityMapper::selectById);
         if (activity == null || StringUtils.isBlank(activity.getMerchantScope())) {
             return;

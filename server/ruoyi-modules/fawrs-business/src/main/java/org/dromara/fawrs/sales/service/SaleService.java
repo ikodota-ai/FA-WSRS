@@ -21,8 +21,11 @@ import org.dromara.fawrs.masterdata.domain.ProductSku;
 import org.dromara.fawrs.masterdata.service.ProductService;
 import org.dromara.fawrs.org.domain.Salesperson;
 import org.dromara.fawrs.org.domain.Store;
+import org.dromara.fawrs.org.domain.Merchant;
+import org.dromara.fawrs.org.mapper.MerchantMapper;
 import org.dromara.fawrs.org.mapper.SalespersonMapper;
 import org.dromara.fawrs.org.mapper.StoreMapper;
+import org.dromara.fawrs.org.service.WarehouseAccessService;
 import org.dromara.fawrs.qrcode.service.QrcodeReportService;
 import org.dromara.fawrs.qrcode.service.ClaimOwnerAssignment;
 import org.dromara.fawrs.qrcode.domain.QrcodeCodeCycle;
@@ -72,6 +75,8 @@ public class SaleService {
     private final UserScopeService userScopeService;
     private final SalespersonMapper salespersonMapper;
     private final StoreMapper storeMapper;
+    private final MerchantMapper merchantMapper;
+    private final WarehouseAccessService warehouseAccess;
     private final ProductService productService;
     private final ErpGateway erpGateway;
     private final BillingService billingService;
@@ -106,6 +111,24 @@ public class SaleService {
 
         SaleReportContext reportContext = reportContextResolver.resolve(
             user, body.getStoreId(), body.getClaimSalespersonId());
+        if (options.attributionStoreId() != null) {
+            Store attributionStore = storeMapper.selectById(options.attributionStoreId());
+            if (attributionStore == null
+                || !user.getTenantId().equals(attributionStore.getTenantId())) {
+                throw new ServiceException("商城订单归属门店不存在", 404);
+            }
+            Salesperson attributionOwner = null;
+            if (options.attributionSalespersonId() != null) {
+                attributionOwner = salespersonMapper.selectById(options.attributionSalespersonId());
+                if (attributionOwner == null
+                    || !user.getTenantId().equals(attributionOwner.getTenantId())
+                    || !attributionStore.getId().equals(attributionOwner.getStoreId())
+                    || !"0".equals(attributionOwner.getStatus())) {
+                    throw new ServiceException("商城订单归属店员不存在、已停用或不属于归属门店");
+                }
+            }
+            reportContext = new SaleReportContext(attributionStore, attributionOwner, "MALL_ORDER");
+        }
 
         // 2) 同 SKU/条码合并
         List<SaleSubmitBody.ItemInput> merged = SaleAssembler.mergeItems(body.getItems());
@@ -166,6 +189,8 @@ public class SaleService {
         order.setTenantId(user.getTenantId());
         order.setStoreId(reportContext.store().getId());
         order.setMerchantId(reportContext.store().getMerchantId());
+        order.setWarehouseId(options.warehouseId());
+        order.setMallOrderId(options.mallOrderId());
         order.setOrderNo(nextOrderNo());
         order.setRequestId(body.getRequestId());
         order.setExternalOrderNo(options.externalOrderNo());
@@ -174,7 +199,13 @@ public class SaleService {
         order.setImportBatchId(options.importBatchId());
         order.setStatus("submitted");
         order.setSource(StringUtils.isBlank(body.getSource()) ? "scan" : body.getSource());
+        order.setBusinessChannel(StringUtils.isBlank(options.businessChannel())
+            ? SaleSubmitOptions.CHANNEL_STORE : options.businessChannel());
         order.setReportChannel(options.externalOrderNo() == null ? null : "MANUAL");
+        order.setReportOperatorType(user.getIdentity());
+        order.setReportOperatorId(StoreIdentities.STAFF.equals(user.getIdentity())
+            ? user.getSalespersonId() : user.getUserId());
+        order.setReportOperatorName(user.getDisplayName());
         order.setTotalQty(totalQty);
         order.setTotalAmount(totalAmount.setScale(2, RoundingMode.HALF_UP));
         order.setBizDate(options.externalSaleTime() == null
@@ -212,7 +243,9 @@ public class SaleService {
         billingNotifyService.notifyLowBalanceAfterCommit(user.getTenantId());
 
         // ERP 异步推送销售单（事务提交后执行，不阻塞门店业务）
-        erpPushService.pushSaleOrderAfterCommit(order.getId());
+        if (!SaleSubmitOptions.CHANNEL_WAREHOUSE.equals(order.getBusinessChannel())) {
+            erpPushService.pushSaleOrderAfterCommit(order.getId());
+        }
         return buildResult(order, false);
     }
 
@@ -309,6 +342,9 @@ public class SaleService {
      */
     public TableDataInfo<SaleOrder> pageForStoreEnd(StoreLoginUser user, LocalDate startDate, LocalDate endDate,
                                                     String status, PageQuery pageQuery) {
+        if (StoreIdentities.EMPLOYEE.equals(user.getIdentity())) {
+            throw new ServiceException("企业员工请使用仓库发货记录", 403);
+        }
         LambdaQueryWrapper<SaleOrder> wrapper = new LambdaQueryWrapper<SaleOrder>()
             .eq(StoreIdentities.MERCHANT.equals(user.getIdentity()), SaleOrder::getMerchantId, user.getMerchantId())
             .eq(!StoreIdentities.MERCHANT.equals(user.getIdentity()), SaleOrder::getStoreId, user.getStoreId())
@@ -325,10 +361,17 @@ public class SaleService {
      */
     public TableDataInfo<SaleOrder> pageForAdmin(Long storeId, Long merchantId, LocalDate startDate, LocalDate endDate,
                                                  String status, String keyword, PageQuery pageQuery) {
+        return pageForAdmin(storeId, merchantId, startDate, endDate, status, keyword, null, pageQuery);
+    }
+
+    public TableDataInfo<SaleOrder> pageForAdmin(Long storeId, Long merchantId, LocalDate startDate,
+                                                 LocalDate endDate, String status, String keyword,
+                                                 String businessChannel, PageQuery pageQuery) {
         UserScope scope = userScopeService.current();
         LambdaQueryWrapper<SaleOrder> wrapper = new LambdaQueryWrapper<SaleOrder>()
             .eq(storeId != null, SaleOrder::getStoreId, storeId)
             .eq(merchantId != null, SaleOrder::getMerchantId, merchantId)
+            .eq(StringUtils.isNotBlank(businessChannel), SaleOrder::getBusinessChannel, businessChannel)
             .ge(startDate != null, SaleOrder::getBizDate, startDate)
             .le(endDate != null, SaleOrder::getBizDate, endDate)
             .eq(StringUtils.isNotBlank(status), SaleOrder::getStatus, status)
@@ -352,10 +395,13 @@ public class SaleService {
         }
         if (user != null) {
             boolean merchantOk = StoreIdentities.MERCHANT.equals(user.getIdentity())
-                && order.getMerchantId().equals(user.getMerchantId());
+                && java.util.Objects.equals(order.getMerchantId(), user.getMerchantId());
             boolean storeOk = !StoreIdentities.MERCHANT.equals(user.getIdentity())
-                && order.getStoreId().equals(user.getStoreId());
-            if (!merchantOk && !storeOk) {
+                && !StoreIdentities.EMPLOYEE.equals(user.getIdentity())
+                && java.util.Objects.equals(order.getStoreId(), user.getStoreId());
+            boolean employeeOk = StoreIdentities.EMPLOYEE.equals(user.getIdentity())
+                && warehouseAccess.canViewOrder(user, order);
+            if (!merchantOk && !storeOk && !employeeOk) {
                 throw new ServiceException("无权查看该单据", 403);
             }
         } else {
@@ -366,6 +412,8 @@ public class SaleService {
         List<SaleOrderSalesperson> salespersons = saleOrderSalespersonMapper.selectList(
             new LambdaQueryWrapper<SaleOrderSalesperson>().eq(SaleOrderSalesperson::getOrderId, orderId));
         Store store = storeMapper.selectById(order.getStoreId());
+        Merchant merchant = order.getMerchantId() == null ? null
+            : merchantMapper.selectById(order.getMerchantId());
         List<SaleOrderQrcode> qrcodeLinks = orderQrcodeMapper.selectList(new LambdaQueryWrapper<SaleOrderQrcode>()
             .eq(SaleOrderQrcode::getOrderId, orderId)
             .orderByAsc(SaleOrderQrcode::getId));
@@ -393,6 +441,11 @@ public class SaleService {
         result.put("items", items);
         result.put("salespersons", salespersons);
         result.put("storeName", store == null ? "" : store.getName());
+        result.put("merchantName", order.getMerchantId() == null ? "企业直营"
+            : merchant == null ? null : merchant.getName());
+        result.put("warehouseName", SaleSubmitOptions.CHANNEL_WAREHOUSE.equals(order.getBusinessChannel())
+            && store != null ? store.getName() : null);
+        result.put("operatorName", order.getReportOperatorName());
         result.put("qrcodes", qrcodes);
         return result;
     }

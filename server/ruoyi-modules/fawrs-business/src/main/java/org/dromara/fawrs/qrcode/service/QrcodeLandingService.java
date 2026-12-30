@@ -34,6 +34,7 @@ import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeWeworkBindMapper;
 import org.dromara.fawrs.risk.service.QrcodeRiskGuard;
 import org.dromara.fawrs.sales.domain.SaleOrder;
+import org.dromara.fawrs.sales.service.SaleSubmitOptions;
 import org.dromara.fawrs.sales.domain.SaleOrderQrcode;
 import org.dromara.fawrs.sales.mapper.SaleOrderMapper;
 import org.dromara.fawrs.sales.mapper.SaleOrderQrcodeMapper;
@@ -198,11 +199,18 @@ public class QrcodeLandingService {
         TenantWeworkConfig wework = weworkConfigService.getByTenant(code.getTenantId());
         if (weworkConfigService.supportsWeworkIdentity(wework)) {
             boolean staffCheckEnabled = "1".equals(activity.getWecomStaffCheck());
-            Long claimSalespersonId = staffCheckEnabled ? code.getClaimSalespersonId() : null;
+            Store reportStore = code.getReportStoreId() == null ? null
+                : storeMapper.selectById(code.getReportStoreId());
+            boolean warehouseCode = reportStore != null
+                && Store.ORG_WAREHOUSE.equals(reportStore.getOrgType());
+            Long claimSalespersonId = staffCheckEnabled && !warehouseCode
+                ? code.getClaimSalespersonId() : null;
             Salesperson claimOwner = claimSalespersonId == null ? null : staffWecomService.owner(code);
             if (staffCheckEnabled) {
-                StaffCheckResult readiness = QrcodeStaffWecomPolicy.evaluate(
-                    activity, code, claimOwner, null, null);
+                StaffCheckResult readiness = warehouseCode
+                    ? QrcodeStaffWecomPolicy.evaluateWarehouse(
+                        activity, wework.getContactUserids(), null, null)
+                    : QrcodeStaffWecomPolicy.evaluate(activity, code, claimOwner, null, null);
                 if (!readiness.passed() && !"IDENTITY_MISSING".equals(readiness.result())) {
                     return LandingModel.of("warn", readiness.reason(), "请联系门店处理", trace, brand);
                 }
@@ -710,8 +718,12 @@ public class QrcodeLandingService {
                 String storeLabel = report.historical() ? "历史上报门店：" : "销售门店：";
                 String timeLabel = report.historical() ? "历史上报时间：" : "销售登记时间：";
                 if (on(config, "merchant")) {
-                    Merchant merchant = merchantMapper.selectById(order.getMerchantId());
-                    if (merchant != null) {
+                    Merchant merchant = order.getMerchantId() == null ? null
+                        : merchantMapper.selectById(order.getMerchantId());
+                    if (order.getMerchantId() == null
+                        && SaleSubmitOptions.CHANNEL_WAREHOUSE.equals(order.getBusinessChannel())) {
+                        lines.add("所属商家：企业直营");
+                    } else if (merchant != null) {
                         lines.add(merchantLabel + merchant.getName());
                     }
                 }

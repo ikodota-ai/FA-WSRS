@@ -15,6 +15,7 @@ public class AfterSaleQuery {
     private Long merchantId;
     private Long staffId;
     private String rewardOutcome;
+    private String businessChannel;
 
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     private LocalDate startDate;

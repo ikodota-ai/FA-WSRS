@@ -47,7 +47,7 @@
     <el-card shadow="hover" class="mt-2">
       <template #header>
         <div class="share-head">
-          <span>销售排行</span>
+          <span>销售排行 <span class="rank-note">（门店排行不含企业仓库）</span></span>
           <el-radio-group v-model="rankDimension" size="small" @change="loadRank">
             <el-radio-button value="store">门店</el-radio-button>
             <el-radio-button value="product">商品</el-radio-button>
@@ -205,5 +205,10 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+.rank-note {
+  color: #909399;
+  font-size: 12px;
+  font-weight: normal;
 }
 </style>

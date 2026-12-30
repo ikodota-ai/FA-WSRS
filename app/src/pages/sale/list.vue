@@ -51,7 +51,7 @@ import { onPullDownRefresh, onReachBottom, onShow } from '@dcloudio/uni-app';
 import { reactive, ref } from 'vue';
 import { pageSale } from '@/api/sale';
 import type { SaleOrderVO } from '@/api/types';
-import { isLoggedIn } from '@/store/user';
+import { getUser, isLoggedIn } from '@/store/user';
 
 const statusTabs = [
   { label: '全部', value: '' },
@@ -162,6 +162,10 @@ function statusClass(status: string): string {
 onShow(() => {
   if (!isLoggedIn()) {
     uni.reLaunch({ url: '/pages/login/index' });
+    return;
+  }
+  if (getUser()?.identity === 'employee') {
+    uni.reLaunch({ url: '/pages/warehouse/orders' });
     return;
   }
   reload();

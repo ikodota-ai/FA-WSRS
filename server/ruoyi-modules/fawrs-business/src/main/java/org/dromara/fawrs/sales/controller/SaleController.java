@@ -58,8 +58,10 @@ public class SaleController {
                                          @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
                                          @RequestParam(required = false) String status,
                                          @RequestParam(required = false) String keyword,
+                                         @RequestParam(required = false) String businessChannel,
                                          PageQuery pageQuery) {
-        return saleService.pageForAdmin(storeId, merchantId, startDate, endDate, status, keyword, pageQuery);
+        return saleService.pageForAdmin(storeId, merchantId, startDate, endDate, status, keyword,
+            businessChannel, pageQuery);
     }
 
     @SaCheckPermission("fawrs:sale:list")

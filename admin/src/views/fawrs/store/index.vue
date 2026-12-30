@@ -289,7 +289,14 @@ const merchantOptions = ref<MerchantVO[]>([]);
 const total = ref(0);
 const formRef = ref<FormInstance>();
 
-const queryParams = reactive<StoreQuery>({ pageNum: 1, pageSize: 10, merchantId: undefined, keyword: '', status: '' });
+const queryParams = reactive<StoreQuery>({
+  pageNum: 1,
+  pageSize: 10,
+  merchantId: undefined,
+  keyword: '',
+  status: '',
+  orgType: 'STORE'
+});
 const dialog = reactive({ visible: false, title: '' });
 const form = ref<StoreForm>({ merchantId: undefined, code: '', name: '', province: '', city: '', district: '', address: '', rawPassword: '' });
 

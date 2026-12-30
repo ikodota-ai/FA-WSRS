@@ -33,3 +33,29 @@ export function getReportShare(query: ReportQuery): AxiosPromise<any[]> {
     params: query
   });
 }
+
+export interface SkuSalesQuery extends ReportQuery {
+  channel?: string;
+  keyword?: string;
+  brand?: string;
+  merchantId?: number;
+  storeId?: number;
+  warehouseId?: number;
+}
+
+export function getSkuSales(query: SkuSalesQuery): AxiosPromise<any> {
+  return request({ url: '/fawrs/report/sku-sales', method: 'get', params: query });
+}
+
+export function getSkuMatrix(query: SkuSalesQuery & { productCode: string }): AxiosPromise<Record<string, Record<string, number>>> {
+  return request({ url: '/fawrs/report/sku-matrix', method: 'get', params: query });
+}
+
+export function downloadSkuSalesExport(query: SkuSalesQuery): Promise<Blob> {
+  return request<Blob, Blob>({
+    url: '/fawrs/report/sku-sales/export',
+    method: 'get',
+    params: query,
+    responseType: 'blob'
+  });
+}

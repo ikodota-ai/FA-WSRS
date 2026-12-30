@@ -7,7 +7,25 @@
       </view>
     </view>
 
-    <view class="actions">
+    <view v-if="isEmployee" class="actions">
+      <view v-if="canShip" class="action-card primary" @click="goWarehouse('ship')">
+        <view class="action-icon">📦</view>
+        <view class="action-title">仓库发货扫码</view>
+        <view class="action-desc">逐码暂存，确认后统一上报</view>
+      </view>
+      <view v-if="canShip && canViewMall" class="action-card" @click="goMallOrders">
+        <view class="action-icon">🛒</view>
+        <view class="action-title">商城订单拣货</view>
+        <view class="action-desc">按履约单扫码，发货即上报</view>
+      </view>
+      <view v-if="canReturn" class="action-card" @click="goWarehouse('return')">
+        <view class="action-icon">↩️</view>
+        <view class="action-title">仓库退货收货</view>
+        <view class="action-desc">扫溯源码定位原销售单</view>
+      </view>
+    </view>
+
+    <view v-else class="actions">
       <view class="action-card primary" @click="goScan">
         <view class="action-icon">📷</view>
         <view class="action-title">扫码报销售</view>
@@ -26,11 +44,13 @@
     </view>
 
     <view class="quick" @click="goList">
-      <text class="quick-text">📋 查看销售单据</text>
+      <text class="quick-text">📋 {{ isEmployee ? '查看仓库发货记录' : '查看销售单据' }}</text>
       <text class="quick-arrow">›</text>
     </view>
 
-    <view v-if="user?.identity === 'merchant'" class="notice">商家可选择名下门店代报销售、查询单据；提交前请确认本次领奖归属员工。</view>
+    <view v-if="isEmployee && !canShip && !canReturn" class="notice">当前账号没有仓库发货或退货权限，请联系企业管理员分配角色和仓库数据范围。</view>
+    <view v-else-if="isEmployee" class="notice">仓库单属于企业直营，不记录门店营业员，也不产生店员佣金。只能操作已授权的仓库。</view>
+    <view v-else-if="user?.identity === 'merchant'" class="notice">商家可选择名下门店代报销售、查询单据；提交前请确认本次领奖归属员工。</view>
 
     <view class="footer">{{ brand.platformName }}</view>
   </view>
@@ -54,6 +74,24 @@ const greeting = computed(() => {
   return '晚上好';
 });
 
+const isEmployee = computed(() => user.value?.identity === 'employee');
+const canShip = computed(() => hasPermission('fawrs:warehouse:ship'));
+const canReturn = computed(() => hasPermission('fawrs:warehouse:return'));
+const canViewMall = computed(() => hasPermission('fawrs:mallOrder:list'));
+
+function hasPermission(permission: string): boolean {
+  const permissions = user.value?.permissions || [];
+  return permissions.includes(permission) || permissions.includes('*:*:*');
+}
+
+function goWarehouse(page: 'ship' | 'return') {
+  uni.navigateTo({ url: `/pages/warehouse/${page}` });
+}
+
+function goMallOrders() {
+  uni.navigateTo({ url: '/pages/warehouse/mall-orders' });
+}
+
 function goScan() {
   uni.navigateTo({ url: '/pages/sale/scan' });
 }
@@ -67,7 +105,11 @@ function goSalesperson() {
 }
 
 function goList() {
-  uni.switchTab({ url: '/pages/sale/list' });
+  if (isEmployee.value) {
+    uni.navigateTo({ url: '/pages/warehouse/orders' });
+  } else {
+    uni.switchTab({ url: '/pages/sale/list' });
+  }
 }
 
 onShow(() => {
@@ -102,10 +144,11 @@ onShow(() => {
 }
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 24rpx;
 }
 .action-card {
-  flex: 1;
+  flex: 1 1 40%;
   border-radius: 24rpx;
   padding: 40rpx 28rpx;
   background: #ffffff;

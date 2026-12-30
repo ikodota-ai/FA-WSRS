@@ -116,7 +116,8 @@ public class ReportService {
     }
 
     private List<Map<String, Object>> storeRank(Range range) {
-        Map<Long, Store> storeMap = storeMapper.selectList(new LambdaQueryWrapper<>())
+        Map<Long, Store> storeMap = storeMapper.selectList(new LambdaQueryWrapper<Store>()
+                .eq(Store::getOrgType, Store.ORG_STORE))
             .stream().collect(Collectors.toMap(Store::getId, Function.identity()));
         QueryWrapper<SaleOrder> qw = new QueryWrapper<SaleOrder>()
             .select("store_id AS storeId",
@@ -125,6 +126,7 @@ public class ReportService {
                 "IFNULL(SUM(total_amount),0) AS totalAmount")
             .between("biz_date", range.start(), range.end())
             .ne("status", "voided")
+            .eq("business_channel", "STORE")
             .groupBy("store_id");
         userScopeService.applyStoreQuery(qw, "merchant_id", "store_id", userScopeService.current());
         List<Map<String, Object>> rows = saleOrderMapper.selectMaps(qw);

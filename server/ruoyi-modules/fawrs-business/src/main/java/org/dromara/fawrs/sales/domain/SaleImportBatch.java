@@ -25,6 +25,8 @@ public class SaleImportBatch {
     private Integer orderCount;
     private Integer duplicateCount;
     private Integer errorCount;
+    private Integer skippedRows;
+    private Integer skippedQuantity;
     private String errorMessage;
     private Long operatorId;
     private String operatorName;

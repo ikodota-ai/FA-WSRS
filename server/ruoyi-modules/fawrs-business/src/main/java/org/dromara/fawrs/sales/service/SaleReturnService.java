@@ -9,7 +9,9 @@ import org.dromara.common.mybatis.core.page.TableDataInfo;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.dromara.fawrs.billing.domain.BillingFlow;
 import org.dromara.fawrs.billing.service.BillingService;
+import org.dromara.fawrs.identity.StoreIdentities;
 import org.dromara.fawrs.identity.StoreLoginUser;
+import org.dromara.fawrs.org.service.WarehouseAccessService;
 import org.dromara.fawrs.qrcode.domain.QrcodeCodeCycle;
 import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.mapper.QrcodeCodeCycleMapper;
@@ -70,6 +72,7 @@ public class SaleReturnService {
     private final QrcodeUniqueCodeMapper codeMapper;
     private final QrcodeReturnService qrcodeReturnService;
     private final QrcodeSignService signService;
+    private final WarehouseAccessService warehouseAccess;
 
     /**
      * 退货/作废提交（store/staff 身份；幂等：同 requestId 返回原退货单）
@@ -89,7 +92,9 @@ public class SaleReturnService {
         if (order == null) {
             throw new ServiceException("原销售单不存在", 404);
         }
-        if (!order.getStoreId().equals(user.getStoreId())) {
+        if (StoreIdentities.EMPLOYEE.equals(user.getIdentity())) {
+            warehouseAccess.requireOrderWarehouse(user, order, body.getWarehouseId());
+        } else if (!java.util.Objects.equals(order.getStoreId(), user.getStoreId())) {
             throw new ServiceException("无权操作该单据", 403);
         }
         List<SaleOrderItem> orderItems = saleOrderItemMapper.selectList(new LambdaQueryWrapper<SaleOrderItem>()
@@ -114,6 +119,10 @@ public class SaleReturnService {
         returnOrder.setTotalQty(plan.totalQty());
         returnOrder.setTotalAmount(plan.totalAmount());
         returnOrder.setReason(body.getReason());
+        returnOrder.setOperatorType(user.getIdentity());
+        returnOrder.setOperatorId(StoreIdentities.STAFF.equals(user.getIdentity())
+            ? user.getSalespersonId() : user.getUserId());
+        returnOrder.setOperatorName(user.getDisplayName());
         returnOrder.setErpSyncStatus("none");
         returnOrder.setCreateTime(LocalDateTime.now());
         saleReturnOrderMapper.insert(returnOrder);
@@ -165,7 +174,9 @@ public class SaleReturnService {
             returnOrder.getReturnNo(), plan.totalQty(), null, "退货退回");
 
         // 6) ERP 异步推送退货单（事务提交后执行，不阻塞门店业务）
-        erpPushService.pushReturnOrderAfterCommit(returnOrder.getId());
+        if (!"WAREHOUSE".equals(order.getBusinessChannel())) {
+            erpPushService.pushReturnOrderAfterCommit(returnOrder.getId());
+        }
 
         return buildResult(returnOrder, false);
     }
@@ -218,7 +229,7 @@ public class SaleReturnService {
         if (order == null) {
             throw new ServiceException("原销售单不存在", 404);
         }
-        if (!order.getStoreId().equals(user.getStoreId())) {
+        if (!java.util.Objects.equals(order.getStoreId(), user.getStoreId())) {
             throw new ServiceException("无权操作该单据", 403);
         }
         String raw = body.getContent() == null ? "" : body.getContent().trim();

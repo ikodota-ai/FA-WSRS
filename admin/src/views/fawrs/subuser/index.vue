@@ -104,9 +104,11 @@
               show-checkbox
               node-key="id"
               :props="{ label: 'label', children: 'children' }"
-              empty-text="暂无商家/门店，请先在商家管理创建"
+              empty-text="暂无商家、门店或仓库，请先创建"
             />
-            <div class="scope-tip">勾商家=其下全部门店；也可只勾个别门店。不勾=看不到任何商家数据</div>
+            <div class="scope-tip">
+              勾商家=其下全部门店；也可只勾个别门店或仓库。仓库需同时勾选对应发货/退货角色权限。不勾=看不到任何商家与仓库数据
+            </div>
           </div>
         </el-form-item>
         <el-form-item label="备注" prop="remark">

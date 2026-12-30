@@ -31,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 @Tag("dev")
@@ -115,5 +116,24 @@ class QrcodeCycleServiceTest {
         ServiceException error = assertThrows(ServiceException.class, () -> cycleService.requireCurrent(code));
 
         assertTrue(error.getMessage().contains("销售周期不存在"));
+    }
+
+    @Test
+    void mallSaleDoesNotGenerateInternalStaffCommission() {
+        QrcodeUniqueCode code = new QrcodeUniqueCode();
+        code.setId(89L);
+        code.setTenantId("952446");
+        SaleOrder order = new SaleOrder();
+        order.setId(702L);
+        order.setTenantId("952446");
+        order.setBusinessChannel("MALL");
+        SaleOrderItem item = new SaleOrderItem();
+        item.setId(902L);
+        SaleOrderQrcode link = new SaleOrderQrcode();
+        link.setId(502L);
+
+        cycleService.createForReport(code, order, item, link, null, LocalDateTime.now());
+
+        verify(commissionService, never()).onReported(any(), any(), any(), any(), any());
     }
 }

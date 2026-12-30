@@ -11,9 +11,9 @@ import org.dromara.common.core.domain.model.LoginUser;
 @EqualsAndHashCode(callSuper = true)
 public class StoreLoginUser extends LoginUser {
 
-    /** 登录身份：merchant/store/staff */
+    /** 登录身份：merchant/store/staff/employee */
     private String identity;
-    /** 商家id（门店/店员身份时为所属商家） */
+    /** 商家id（门店/店员身份时为所属商家；企业仓库员工为空） */
     private Long merchantId;
     /** 门店id（商家身份时为空） */
     private Long storeId;

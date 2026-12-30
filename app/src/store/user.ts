@@ -30,5 +30,6 @@ export function identityLabel(identity?: StoreIdentity): string {
   if (identity === 'merchant') return '商家';
   if (identity === 'store') return '门店';
   if (identity === 'staff') return '店员';
+  if (identity === 'employee') return '企业员工';
   return '';
 }

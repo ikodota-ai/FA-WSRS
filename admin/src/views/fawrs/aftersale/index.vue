@@ -16,6 +16,13 @@
             <el-option v-for="store in storeOptions" :key="store.id" :label="store.name" :value="store.id" />
           </el-select>
         </el-form-item>
+        <el-form-item label="渠道">
+          <el-select v-model="queryParams.businessChannel" clearable placeholder="全部渠道" style="width: 140px">
+            <el-option label="门店销售" value="STORE" />
+            <el-option label="仓库发货" value="WAREHOUSE" />
+            <el-option label="商城销售" value="MALL" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="奖励结果">
           <el-select v-model="queryParams.rewardOutcome" clearable placeholder="全部" style="width: 140px">
             <el-option label="无奖励" value="NONE" />
@@ -107,8 +114,16 @@
         </el-table-column>
         <el-table-column label="退货单号" prop="returnNo" width="180" />
         <el-table-column label="原销售单" prop="orderNo" width="180" />
-        <el-table-column label="商家" prop="merchantName" min-width="130" show-overflow-tooltip />
-        <el-table-column label="门店" prop="storeName" min-width="130" show-overflow-tooltip />
+        <el-table-column label="商家" min-width="120" show-overflow-tooltip>
+          <template #default="scope">{{ warehouseMerchantLabel(scope.row) }}</template>
+        </el-table-column>
+        <el-table-column label="门店/仓库" prop="storeName" min-width="130" show-overflow-tooltip />
+        <el-table-column label="渠道" width="105" align="center">
+          <template #default="scope">{{ warehouseChannelLabel(scope.row.businessChannel) }}</template>
+        </el-table-column>
+        <el-table-column label="退货操作人" prop="operatorName" width="110" show-overflow-tooltip>
+          <template #default="scope">{{ scope.row.operatorName || '—' }}</template>
+        </el-table-column>
         <el-table-column label="类型" width="90" align="center">
           <template #default="scope">
             <el-tag :type="scope.row.type === 'void' ? 'danger' : 'warning'" effect="plain">
@@ -147,6 +162,8 @@
           <el-descriptions-item label="原销售单">{{ timeline.order?.orderNo }}</el-descriptions-item>
           <el-descriptions-item label="商家">{{ timeline.order?.merchantName || '—' }}</el-descriptions-item>
           <el-descriptions-item label="门店">{{ timeline.order?.storeName || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="渠道">{{ warehouseChannelLabel(timeline.order?.businessChannel) }}</el-descriptions-item>
+          <el-descriptions-item label="退货操作人">{{ timeline.order?.operatorName || '—' }}</el-descriptions-item>
           <el-descriptions-item label="退货件数">{{ timeline.order?.totalQty }}</el-descriptions-item>
           <el-descriptions-item label="退货金额">¥{{ timeline.order?.totalAmount }}</el-descriptions-item>
           <el-descriptions-item label="原因" :span="2">{{ timeline.order?.reason || '—' }}</el-descriptions-item>
@@ -222,6 +239,7 @@ const queryParams = reactive<AfterSaleQuery>({
   codeValue: '',
   storeId: undefined,
   rewardOutcome: '',
+  businessChannel: '',
   startDate: undefined,
   endDate: undefined
 });
@@ -268,6 +286,7 @@ function resetQuery() {
   queryParams.codeValue = '';
   queryParams.storeId = undefined;
   queryParams.rewardOutcome = '';
+  queryParams.businessChannel = '';
   dateRange.value = null;
   handleQuery();
 }
@@ -279,6 +298,7 @@ function handleExport() {
     codeValue: queryParams.codeValue,
     storeId: queryParams.storeId,
     rewardOutcome: queryParams.rewardOutcome,
+    businessChannel: queryParams.businessChannel,
     startDate: dateRange.value?.[0],
     endDate: dateRange.value?.[1]
   });
@@ -400,3 +420,4 @@ onMounted(async () => {
   font-size: 13px;
 }
 </style>
+import { warehouseChannelLabel, warehouseMerchantLabel } from '../warehouse/warehouseUtils';

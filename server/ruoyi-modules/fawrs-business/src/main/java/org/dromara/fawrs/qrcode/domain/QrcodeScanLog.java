@@ -16,6 +16,10 @@ public class QrcodeScanLog {
 
     /** 场景：门店报销售 */
     public static final String SCENE_STORE_REPORT = "store_report";
+    /** 场景：企业仓库发货扫码 */
+    public static final String SCENE_WAREHOUSE_SHIP = "warehouse_ship";
+    /** 场景：企业仓库退货验码 */
+    public static final String SCENE_WAREHOUSE_RETURN = "warehouse_return";
     /** 场景：顾客领奖页 */
     public static final String SCENE_CLAIM = "claim";
     /** 结果：正常 */

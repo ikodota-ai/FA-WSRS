@@ -37,6 +37,7 @@ public class StoreService {
     public TableDataInfo<Store> pageList(Long merchantId, String keyword, String status, PageQuery pageQuery) {
         UserScope scope = userScopeService.current();
         LambdaQueryWrapper<Store> wrapper = new LambdaQueryWrapper<Store>()
+            .eq(Store::getOrgType, Store.ORG_STORE)
             .eq(merchantId != null, Store::getMerchantId, merchantId)
             .and(StringUtils.isNotBlank(keyword), w -> w.like(Store::getName, keyword).or().like(Store::getCode, keyword))
             .eq(StringUtils.isNotBlank(status), Store::getStatus, status)
@@ -51,6 +52,7 @@ public class StoreService {
         if (store == null) {
             throw new ServiceException("门店不存在");
         }
+        requirePhysicalStore(store);
         userScopeService.checkStoreVisible(userScopeService.current(), store.getMerchantId(), store.getId());
         store.setPassword(null);
         return store;
@@ -70,6 +72,7 @@ public class StoreService {
         checkCodeUnique(store.getCode(), null);
         store.setId(null);
         store.setTenantId(merchant.getTenantId());
+        store.setOrgType(Store.ORG_STORE);
         store.setAccountSalespersonId(null);
         store.setPassword(BCrypt.hashpw(rawPassword));
         store.setStatus("0");
@@ -95,9 +98,11 @@ public class StoreService {
         if (exist == null) {
             throw new ServiceException("门店不存在");
         }
+        requirePhysicalStore(exist);
         userScopeService.checkStoreVisible(userScopeService.current(), exist.getMerchantId(), exist.getId());
         checkCodeUnique(store.getCode(), store.getId());
         store.setPassword(null);
+        store.setOrgType(Store.ORG_STORE);
         store.setAccountSalespersonId(null);
         store.setFailedAttempts(null);
         store.setLockedUntil(null);
@@ -110,6 +115,7 @@ public class StoreService {
         if (exist == null) {
             throw new ServiceException("门店不存在");
         }
+        requirePhysicalStore(exist);
         userScopeService.checkStoreVisible(userScopeService.current(), exist.getMerchantId(), exist.getId());
         Store store = new Store();
         store.setId(id);
@@ -126,6 +132,7 @@ public class StoreService {
         if (exist == null) {
             throw new ServiceException("门店不存在");
         }
+        requirePhysicalStore(exist);
         userScopeService.checkStoreVisible(userScopeService.current(), exist.getMerchantId(), exist.getId());
         Store store = new Store();
         store.setId(id);
@@ -141,6 +148,7 @@ public class StoreService {
         if (exist == null) {
             throw new ServiceException("门店不存在");
         }
+        requirePhysicalStore(exist);
         userScopeService.checkStoreVisible(userScopeService.current(), exist.getMerchantId(), exist.getId());
         Salesperson staff = salespersonMapper.selectById(salespersonId);
         if (staff == null || !storeId.equals(staff.getStoreId()) || !"0".equals(staff.getStatus())) {
@@ -162,6 +170,12 @@ public class StoreService {
         }
         if (StringUtils.isBlank(store.getProvince()) || StringUtils.isBlank(store.getCity())) {
             throw new ServiceException("省市区必填（用于大屏地图与闪点）");
+        }
+    }
+
+    private void requirePhysicalStore(Store store) {
+        if (Store.ORG_WAREHOUSE.equals(store.getOrgType())) {
+            throw new ServiceException("该组织是企业仓库，请在仓储管理中操作");
         }
     }
 

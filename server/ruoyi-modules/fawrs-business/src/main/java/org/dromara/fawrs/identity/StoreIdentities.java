@@ -10,11 +10,13 @@ public interface StoreIdentities {
     String STORE = "store";
     /** 店员 */
     String STAFF = "staff";
+    /** 企业子账号（仓管等员工） */
+    String EMPLOYEE = "employee";
 
     /**
-     * 是否门店端身份（商家/门店/店员；区别于后台账号）
+     * 是否门店端身份（商家/门店/店员/企业员工）
      */
     static boolean isStoreIdentity(String identity) {
-        return MERCHANT.equals(identity) || STORE.equals(identity) || STAFF.equals(identity);
+        return MERCHANT.equals(identity) || STORE.equals(identity) || STAFF.equals(identity) || EMPLOYEE.equals(identity);
     }
 }

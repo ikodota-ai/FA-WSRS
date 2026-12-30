@@ -3,6 +3,7 @@ package org.dromara.fawrs.screen;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import lombok.RequiredArgsConstructor;
+import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.redis.utils.RedisUtils;
 import org.dromara.common.satoken.utils.LoginHelper;
 import org.dromara.fawrs.org.domain.Store;
@@ -48,28 +49,36 @@ public class ScreenService {
      * 大屏聚合（5s Redis 缓存；租户拦截器自动限定本租户）
      */
     @SuppressWarnings("unchecked")
-    public Map<String, Object> stats() {
+    public Map<String, Object> stats(String channel) {
+        String normalizedChannel = StringUtils.blankToDefault(channel, "STORE").toUpperCase();
+        if (!List.of("STORE", "WAREHOUSE", "MALL").contains(normalizedChannel)) {
+            throw new ServiceException("不支持的大屏销售渠道：" + channel);
+        }
         // 子账号数据范围不同结果不同：缓存键带用户（全量管理员各自 5s 缓存可接受）
-        String cacheKey = CACHE_KEY + LoginHelper.getTenantId() + ":" + LoginHelper.getUserId();
+        String cacheKey = CACHE_KEY + LoginHelper.getTenantId() + ":" + LoginHelper.getUserId()
+            + ":" + normalizedChannel;
         Map<String, Object> cached = RedisUtils.getCacheObject(cacheKey);
         if (cached != null) {
             return cached;
         }
         UserScope scope = userScopeService.current();
         LocalDate today = LocalDate.now();
-        Map<Long, Store> storeMap = storeMapper.selectList(new LambdaQueryWrapper<>())
+        Map<Long, Store> storeMap = storeMapper.selectList(new LambdaQueryWrapper<Store>()
+                .in(Store::getOrgType, Store.ORG_STORE, Store.ORG_WAREHOUSE))
             .stream()
             .filter(store -> scope.storeVisible(store.getMerchantId(), store.getId()))
             .collect(Collectors.toMap(Store::getId, Function.identity()));
 
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("today", kpi(today, scope));
-        result.put("total", kpi(null, scope));
-        result.put("storeCount", storeMap.size());
-        result.put("provinceAgg", provinceAgg(today, storeMap, scope));
-        result.put("storeTop", storeTop(today, storeMap, scope));
-        result.put("productTop", productTop(today, scope));
-        result.put("recentOrders", recentOrders(storeMap, scope));
+        result.put("channel", normalizedChannel);
+        result.put("today", kpi(today, scope, normalizedChannel));
+        result.put("total", kpi(null, scope, normalizedChannel));
+        result.put("storeCount", storeMap.values().stream()
+            .filter(store -> Store.ORG_STORE.equals(store.getOrgType())).count());
+        result.put("provinceAgg", provinceAgg(today, storeMap, scope, normalizedChannel));
+        result.put("storeTop", storeTop(today, storeMap, scope, normalizedChannel));
+        result.put("productTop", productTop(today, scope, normalizedChannel));
+        result.put("recentOrders", recentOrders(storeMap, scope, normalizedChannel));
 
         RedisUtils.setCacheObject(cacheKey, result, CACHE_TTL);
         return result;
@@ -78,12 +87,13 @@ public class ScreenService {
     /**
      * KPI：单数 / 净件数 / 金额（bizDate 为 null 时统计累计）
      */
-    private Map<String, Object> kpi(LocalDate bizDate, UserScope scope) {
+    private Map<String, Object> kpi(LocalDate bizDate, UserScope scope, String channel) {
         QueryWrapper<SaleOrder> qw = new QueryWrapper<SaleOrder>()
             .select("COUNT(*) AS orderCount",
                 "IFNULL(SUM(total_qty - returned_qty),0) AS netQty",
                 "IFNULL(SUM(total_amount),0) AS totalAmount")
             .ne("status", "voided");
+        qw.eq("business_channel", channel);
         if (bizDate != null) {
             qw.eq("biz_date", bizDate);
         }
@@ -94,9 +104,10 @@ public class ScreenService {
     /**
      * 今日按省净件数（省级销售分布地图用）
      */
-    private List<Map<String, Object>> provinceAgg(LocalDate bizDate, Map<Long, Store> storeMap, UserScope scope) {
+    private List<Map<String, Object>> provinceAgg(LocalDate bizDate, Map<Long, Store> storeMap,
+                                                  UserScope scope, String channel) {
         Map<String, Long> byProvince = new HashMap<>();
-        storeAggRows(bizDate, scope).forEach(row -> {
+        storeAggRows(bizDate, scope, channel).forEach(row -> {
             Store store = storeMap.get(((Number) row.get("storeId")).longValue());
             String province = store == null || StringUtils.isBlank(store.getProvince()) ? "未知" : store.getProvince();
             byProvince.merge(province, ((Number) row.get("netQty")).longValue(), Long::sum);
@@ -115,8 +126,9 @@ public class ScreenService {
     /**
      * 今日门店销售 TOP（按净件数）
      */
-    private List<Map<String, Object>> storeTop(LocalDate bizDate, Map<Long, Store> storeMap, UserScope scope) {
-        return storeAggRows(bizDate, scope).stream()
+    private List<Map<String, Object>> storeTop(LocalDate bizDate, Map<Long, Store> storeMap,
+                                               UserScope scope, String channel) {
+        return storeAggRows(bizDate, scope, channel).stream()
             .sorted(Comparator.comparingLong(row -> -((Number) row.get("netQty")).longValue()))
             .limit(TOP_SIZE)
             .map(row -> {
@@ -131,7 +143,7 @@ public class ScreenService {
             .toList();
     }
 
-    private List<Map<String, Object>> storeAggRows(LocalDate bizDate, UserScope scope) {
+    private List<Map<String, Object>> storeAggRows(LocalDate bizDate, UserScope scope, String channel) {
         QueryWrapper<SaleOrder> qw = new QueryWrapper<SaleOrder>()
             .select("store_id AS storeId",
                 "COUNT(*) AS orderCount",
@@ -139,6 +151,7 @@ public class ScreenService {
                 "IFNULL(SUM(total_amount),0) AS totalAmount")
             .eq("biz_date", bizDate)
             .ne("status", "voided")
+            .eq("business_channel", channel)
             .groupBy("store_id");
         userScopeService.applyStoreQuery(qw, "merchant_id", "store_id", scope);
         return saleOrderMapper.selectMaps(qw);
@@ -147,11 +160,12 @@ public class ScreenService {
     /**
      * 今日商品销售 TOP（按净件数；作废单除外）
      */
-    private List<Map<String, Object>> productTop(LocalDate bizDate, UserScope scope) {
+    private List<Map<String, Object>> productTop(LocalDate bizDate, UserScope scope, String channel) {
         LambdaQueryWrapper<SaleOrder> orderWrapper = new LambdaQueryWrapper<SaleOrder>()
             .select(SaleOrder::getId)
             .eq(SaleOrder::getBizDate, bizDate)
-            .ne(SaleOrder::getStatus, "voided");
+            .ne(SaleOrder::getStatus, "voided")
+            .eq(SaleOrder::getBusinessChannel, channel);
         userScopeService.applyStoreQuery(orderWrapper, SaleOrder::getMerchantId, SaleOrder::getStoreId, scope);
         List<Long> orderIds = saleOrderMapper.selectList(orderWrapper)
             .stream().map(SaleOrder::getId).toList();
@@ -184,9 +198,11 @@ public class ScreenService {
     /**
      * 最近销售流水（新单闪点滚动用）
      */
-    private List<Map<String, Object>> recentOrders(Map<Long, Store> storeMap, UserScope scope) {
+    private List<Map<String, Object>> recentOrders(Map<Long, Store> storeMap, UserScope scope,
+                                                   String channel) {
         LambdaQueryWrapper<SaleOrder> wrapper = new LambdaQueryWrapper<SaleOrder>()
             .ne(SaleOrder::getStatus, "voided")
+            .eq(SaleOrder::getBusinessChannel, channel)
             .orderByDesc(SaleOrder::getId)
             .last("limit " + RECENT_SIZE);
         userScopeService.applyStoreQuery(wrapper, SaleOrder::getMerchantId, SaleOrder::getStoreId, scope);

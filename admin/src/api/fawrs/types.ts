@@ -35,9 +35,12 @@ export interface MerchantQuery extends PageQuery {
 
 export interface StoreVO {
   id: number;
-  merchantId: number;
+  merchantId?: number | null;
+  orgType?: 'STORE' | 'WAREHOUSE';
   code: string;
   name: string;
+  contactName?: string;
+  contactPhone?: string;
   province: string;
   city: string;
   district: string;
@@ -50,8 +53,11 @@ export interface StoreVO {
 export interface StoreForm {
   id?: number;
   merchantId?: number;
+  orgType?: 'STORE' | 'WAREHOUSE';
   code: string;
   name: string;
+  contactName?: string;
+  contactPhone?: string;
   province: string;
   city: string;
   district?: string;
@@ -63,6 +69,7 @@ export interface StoreQuery extends PageQuery {
   merchantId?: number;
   keyword?: string;
   status?: string;
+  orgType?: 'STORE' | 'WAREHOUSE';
 }
 
 export interface SalespersonVO {
@@ -164,7 +171,12 @@ export interface SaleOrderVO {
   importBatchId?: number;
   reportChannel?: string;
   storeId: number;
-  merchantId: number;
+  merchantId?: number | null;
+  merchantName?: string;
+  businessChannel?: 'STORE' | 'WAREHOUSE' | 'MALL' | string;
+  reportOperatorType?: string;
+  reportOperatorId?: number;
+  reportOperatorName?: string;
   status: string;
   source: string;
   totalQty: number;
@@ -182,6 +194,7 @@ export interface SaleQuery extends PageQuery {
   keyword?: string;
   startDate?: string;
   endDate?: string;
+  businessChannel?: 'STORE' | 'WAREHOUSE' | 'MALL' | '';
 }
 
 export interface SaleDetail {
@@ -189,6 +202,9 @@ export interface SaleDetail {
   items: any[];
   salespersons: any[];
   storeName: string;
+  merchantName?: string;
+  warehouseName?: string;
+  operatorName?: string;
 }
 
 export interface WorkbenchStats {

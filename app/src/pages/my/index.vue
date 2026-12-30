@@ -5,6 +5,7 @@
       <view class="user-info">
         <view class="user-name">{{ user?.displayName || '-' }}</view>
         <view class="user-sub">{{ identityLabel(user?.identity) }}<text v-if="user?.storeName"> · {{ user.storeName }}</text></view>
+        <view v-if="user?.identity === 'employee' && user?.username" class="user-sub">账号 {{ user.username }}</view>
         <view v-if="user?.storeCode" class="user-sub">编码 {{ user.storeCode }}</view>
       </view>
     </view>

@@ -2,8 +2,10 @@ package org.dromara.fawrs.screen;
 
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.domain.R;
+import org.dromara.fawrs.mall.service.MallScreenEventService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
@@ -19,12 +21,19 @@ import cn.dev33.satoken.annotation.SaCheckPermission;
 public class ScreenController {
 
     private final ScreenService screenService;
+    private final MallScreenEventService mallScreenEventService;
 
     /**
      * 大屏实时聚合（5s 缓存；前端 5s 轮询）
      */
     @GetMapping("/stats")
-    public R<Map<String, Object>> stats() {
-        return R.ok(screenService.stats());
+    public R<Map<String, Object>> stats(@RequestParam(required = false) String channel) {
+        return R.ok(screenService.stats(channel));
+    }
+
+    @GetMapping("/mall-events")
+    public R<java.util.List<Map<String, Object>>> mallEvents(
+        @RequestParam(defaultValue = "20") int limit) {
+        return R.ok(mallScreenEventService.recent(limit));
     }
 }

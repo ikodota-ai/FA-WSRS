@@ -26,6 +26,9 @@ public class SaleReturnOrder {
     private Integer totalQty;
     private BigDecimal totalAmount;
     private String reason;
+    private String operatorType;
+    private Long operatorId;
+    private String operatorName;
     private String erpSyncStatus;
     private LocalDateTime createTime;
 }

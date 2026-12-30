@@ -19,6 +19,7 @@ public class SaleOrder {
     private Long id;
     private String tenantId;
     private Long storeId;
+    private Long warehouseId;
     private Long merchantId;
     private String orderNo;
     /** 幂等键（客户端生成，租户内唯一） */
@@ -27,12 +28,19 @@ public class SaleOrder {
     private String externalMchId;
     private String externalPayloadHash;
     private Long importBatchId;
+    private Long mallOrderId;
+    private Long warehouseShipmentId;
     /** 状态：submitted已提交/partial_returned部分退货/voided已作废 */
     private String status;
     /** 来源：scan扫码/ocr */
     private String source;
+    /** 业务渠道：STORE门店/WAREHOUSE仓库/MALL商城补报 */
+    private String businessChannel;
     /** 上报方式：MANUAL/API */
     private String reportChannel;
+    private String reportOperatorType;
+    private Long reportOperatorId;
+    private String reportOperatorName;
     private Integer totalQty;
     /** 已退总件数（退货/作废回落） */
     private Integer returnedQty;

@@ -17,6 +17,8 @@ public class AfterSaleOrderView {
     private String merchantName;
     private Long storeId;
     private String storeName;
+    private String businessChannel;
+    private String operatorName;
     private String type;
     private Integer totalQty;
     private BigDecimal totalAmount;

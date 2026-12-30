@@ -4,7 +4,7 @@
       <image v-if="brand.logo" class="brand-logo" :src="brand.logo" mode="aspectFit" />
       <view v-else class="brand-logo brand-logo-text">博翔</view>
       <text class="brand-name">{{ brand.platformName || '博翔零售快速报销售系统' }}</text>
-      <text class="brand-sub">门店端</text>
+      <text class="brand-sub">门店 / 仓库端</text>
     </view>
 
     <view class="card">
@@ -21,12 +21,12 @@
       </view>
 
       <view class="field">
-        <text class="field-label">{{ form.identity === 'merchant' ? '商家账号' : '门店编码' }}</text>
+        <text class="field-label">{{ codeLabel }}</text>
         <input
           v-model="form.code"
           class="field-input"
-          :placeholder="form.identity === 'merchant' ? '前缀@商家编号（老账号用原编码）' : '请输入门店编码'"
-          maxlength="32"
+          :placeholder="codePlaceholder"
+          :maxlength="form.identity === 'employee' ? 64 : 32"
         />
       </view>
       <view v-if="form.identity === 'staff'" class="field">
@@ -42,14 +42,15 @@
         {{ submitting ? '登录中…' : '登 录' }}
       </button>
 
-      <view class="demo-tip">演示：门店 S001 / 123456 · 店员 S001 + 王小花 / 123456</view>
+      <view v-if="form.identity === 'employee'" class="demo-tip">请输入企业子账号完整登录名，例如 warehouse@952446</view>
+      <view v-else class="demo-tip">演示：门店 S001 / 123456 · 店员 S001 + 王小花 / 123456</view>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
 import { onShow } from '@dcloudio/uni-app';
-import { reactive, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { login } from '@/api/auth';
 import { loadBrand } from '@/store/brand';
 import type { BrandInfo, StoreIdentity } from '@/api/types';
@@ -58,7 +59,8 @@ import { isLoggedIn, saveLogin } from '@/store/user';
 const identities: { label: string; value: StoreIdentity }[] = [
   { label: '商家', value: 'merchant' },
   { label: '门店', value: 'store' },
-  { label: '店员', value: 'staff' }
+  { label: '店员', value: 'staff' },
+  { label: '企业员工', value: 'employee' }
 ];
 
 const brand = ref<BrandInfo>({ platformName: '', logo: '', servicePhone: '' });
@@ -68,6 +70,18 @@ const form = reactive({
   code: '',
   staffName: '',
   password: ''
+});
+
+const codeLabel = computed(() => {
+  if (form.identity === 'merchant') return '商家账号';
+  if (form.identity === 'employee') return '企业子账号';
+  return '门店编码';
+});
+
+const codePlaceholder = computed(() => {
+  if (form.identity === 'merchant') return '前缀@商家编号（老账号用原编码）';
+  if (form.identity === 'employee') return '账号前缀@企业编号';
+  return '请输入门店编码';
 });
 
 function switchIdentity(identity: StoreIdentity) {

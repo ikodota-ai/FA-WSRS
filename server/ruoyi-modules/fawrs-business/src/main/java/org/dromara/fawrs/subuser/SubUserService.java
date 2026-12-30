@@ -219,12 +219,16 @@ public class SubUserService {
     }
 
     /**
-     * 数据范围勾选树（正常状态的商家→门店两级）
+     * 数据范围勾选树（商家→门店，以及独立的企业仓库分组）
      */
     public List<Map<String, Object>> scopeTree() {
-        List<Store> stores = storeMapper.selectList(new LambdaQueryWrapper<Store>()
+        List<Store> organizations = storeMapper.selectList(new LambdaQueryWrapper<Store>()
             .eq(Store::getStatus, "0").orderByAsc(Store::getId));
-        Map<Long, List<Store>> byMerchant = stores.stream().collect(Collectors.groupingBy(Store::getMerchantId));
+        Map<Long, List<Store>> byMerchant = organizations.stream()
+            .filter(store -> !"WAREHOUSE".equals(store.getOrgType()) && store.getMerchantId() != null)
+            .collect(Collectors.groupingBy(Store::getMerchantId));
+        List<Store> warehouses = organizations.stream()
+            .filter(store -> "WAREHOUSE".equals(store.getOrgType())).toList();
         List<Merchant> merchants = merchantMapper.selectList(new LambdaQueryWrapper<Merchant>()
             .eq(Merchant::getStatus, "0").orderByAsc(Merchant::getId));
         List<Map<String, Object>> tree = new ArrayList<>();
@@ -244,6 +248,22 @@ public class SubUserService {
             node.put("children", children);
             tree.add(node);
         }
+        if (!warehouses.isEmpty()) {
+            Map<String, Object> warehouseGroup = new LinkedHashMap<>();
+            warehouseGroup.put("id", "wgroup");
+            warehouseGroup.put("label", "企业仓库");
+            List<Map<String, Object>> children = new ArrayList<>();
+            for (Store warehouse : warehouses) {
+                Map<String, Object> child = new LinkedHashMap<>();
+                child.put("id", "s" + warehouse.getId());
+                child.put("storeId", warehouse.getId());
+                child.put("orgType", "WAREHOUSE");
+                child.put("label", warehouse.getName() + "（" + warehouse.getCode() + "）");
+                children.add(child);
+            }
+            warehouseGroup.put("children", children);
+            tree.add(warehouseGroup);
+        }
         return tree;
     }
 
@@ -261,7 +281,7 @@ public class SubUserService {
         row.put("createTime", user.getCreateTime());
         row.put("roleNames", roles.stream().map(SysRoleVo::getRoleName).collect(Collectors.joining("、")));
         row.put("adminRole", adminRole);
-        row.put("scopeSummary", allData ? "全部商家" : scopeSummary(user.getUserId()));
+        row.put("scopeSummary", allData ? "全部商家与仓库" : scopeSummary(user.getUserId()));
         return row;
     }
 
@@ -270,10 +290,24 @@ public class SubUserService {
         if (scope.isEmpty()) {
             return "未授权（不可见任何商家）";
         }
-        if (scope.storeIds().isEmpty()) {
-            return scope.merchantIds().size() + " 个商家";
+        List<String> parts = new ArrayList<>();
+        if (!scope.merchantIds().isEmpty()) {
+            parts.add(scope.merchantIds().size() + " 个商家");
         }
-        return scope.merchantIds().size() + " 个商家 + " + scope.storeIds().size() + " 个门店";
+        if (!scope.storeIds().isEmpty()) {
+            List<Store> grantedStores = storeMapper.selectList(new LambdaQueryWrapper<Store>()
+                .in(Store::getId, scope.storeIds()));
+            long warehouseCount = grantedStores.stream()
+                .filter(store -> "WAREHOUSE".equals(store.getOrgType())).count();
+            long storeCount = scope.storeIds().size() - warehouseCount;
+            if (storeCount > 0) {
+                parts.add(storeCount + " 个门店");
+            }
+            if (warehouseCount > 0) {
+                parts.add(warehouseCount + " 个仓库");
+            }
+        }
+        return String.join(" + ", parts);
     }
 
     private SysUser requireUser(Long userId) {

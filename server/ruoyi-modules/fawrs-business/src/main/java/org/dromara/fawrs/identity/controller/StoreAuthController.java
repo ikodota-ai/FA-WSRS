@@ -53,6 +53,8 @@ public class StoreAuthController {
         data.put("storeCode", user.getStoreCode());
         data.put("storeName", user.getStoreName());
         data.put("tenantId", user.getTenantId());
+        data.put("username", user.getUsername());
+        data.put("permissions", user.getMenuPermission());
         return R.ok(data);
     }
 

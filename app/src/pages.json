@@ -62,6 +62,31 @@
         "navigationBarTitleText": "我的佣金",
         "enablePullDownRefresh": true
       }
+    },
+    {
+      "path": "pages/warehouse/ship",
+      "style": {
+        "navigationBarTitleText": "仓库发货扫码"
+      }
+    },
+    {
+      "path": "pages/warehouse/mall-orders",
+      "style": {
+        "navigationBarTitleText": "商城订单拣货"
+      }
+    },
+    {
+      "path": "pages/warehouse/return",
+      "style": {
+        "navigationBarTitleText": "仓库退货收货"
+      }
+    },
+    {
+      "path": "pages/warehouse/orders",
+      "style": {
+        "navigationBarTitleText": "仓库发货记录",
+        "enablePullDownRefresh": true
+      }
     }
   ],
   "globalStyle": {

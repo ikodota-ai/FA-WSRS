@@ -11,6 +11,7 @@ export interface AfterSaleQuery {
   merchantId?: number;
   staffId?: number;
   rewardOutcome?: string;
+  businessChannel?: string;
   startDate?: string;
   endDate?: string;
 }
@@ -55,6 +56,8 @@ export interface AfterSaleOrderVO {
   merchantName?: string;
   storeId?: number;
   storeName?: string;
+  businessChannel?: string;
+  operatorName?: string;
   type: string;
   totalQty: number;
   totalAmount: number;

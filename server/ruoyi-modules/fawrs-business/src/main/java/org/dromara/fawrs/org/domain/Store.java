@@ -14,12 +14,19 @@ import java.time.LocalDateTime;
 @Data
 @TableName("store")
 public class Store {
+    public static final String ORG_STORE = "STORE";
+    public static final String ORG_WAREHOUSE = "WAREHOUSE";
+
     @TableId(type = IdType.AUTO)
     private Long id;
     private String tenantId;
     private Long merchantId;
+    /** 组织类型：STORE门店 / WAREHOUSE企业仓库 */
+    private String orgType;
     private String code;
     private String name;
+    private String contactName;
+    private String contactPhone;
     private String province;
     private String city;
     private String district;

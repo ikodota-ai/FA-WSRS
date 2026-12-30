@@ -9,11 +9,11 @@ import lombok.Data;
 @Data
 public class StoreLoginBody {
 
-    /** 登录身份：merchant/store/staff */
+    /** 登录身份：merchant/store/staff/employee */
     @NotBlank(message = "登录身份不能为空")
     private String identity;
 
-    /** 商家账号 或 门店编码 */
+    /** 商家账号、门店编码或企业员工完整账号 */
     @NotBlank(message = "编码不能为空")
     private String code;
 

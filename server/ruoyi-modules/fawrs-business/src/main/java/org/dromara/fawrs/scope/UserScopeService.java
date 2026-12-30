@@ -68,7 +68,8 @@ public class UserScopeService {
         Set<Long> visibleMerchantIds = new HashSet<>(merchantIds);
         if (!storeIds.isEmpty()) {
             storeMapper.selectList(new LambdaQueryWrapper<Store>().in(Store::getId, storeIds))
-                .forEach(store -> visibleMerchantIds.add(store.getMerchantId()));
+                .stream().map(Store::getMerchantId).filter(java.util.Objects::nonNull)
+                .forEach(visibleMerchantIds::add);
         }
         return UserScope.of(merchantIds, storeIds, visibleMerchantIds);
     }
@@ -218,6 +219,25 @@ public class UserScopeService {
         row.setCreateBy(LoginHelper.getUserId());
         row.setCreateTime(LocalDateTime.now());
         merchantScopeMapper.insert(row);
+    }
+
+    /**
+     * 受限创建者新建门店/仓库后自动授权给自己（幂等）。
+     */
+    public void grantStore(Long userId, Long storeId) {
+        boolean exists = storeScopeMapper.exists(new LambdaQueryWrapper<UserStoreScope>()
+            .eq(UserStoreScope::getUserId, userId)
+            .eq(UserStoreScope::getStoreId, storeId));
+        if (exists) {
+            return;
+        }
+        UserStoreScope row = new UserStoreScope();
+        row.setTenantId(LoginHelper.getTenantId());
+        row.setUserId(userId);
+        row.setStoreId(storeId);
+        row.setCreateBy(LoginHelper.getUserId());
+        row.setCreateTime(LocalDateTime.now());
+        storeScopeMapper.insert(row);
     }
 
     /**

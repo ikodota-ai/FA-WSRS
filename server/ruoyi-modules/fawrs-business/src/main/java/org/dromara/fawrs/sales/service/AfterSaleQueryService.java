@@ -210,12 +210,14 @@ public class AfterSaleQueryService {
                 "select id from sale_order where " + userScopeService.storeScopeSql(scope, "merchant_id", "store_id"));
         }
         if (StringUtils.isNotBlank(filter.getOrderNo()) || filter.getStoreId() != null
-            || filter.getMerchantId() != null) {
+            || filter.getMerchantId() != null || StringUtils.isNotBlank(filter.getBusinessChannel())) {
             List<SaleOrder> orders = orderMapper.selectList(new LambdaQueryWrapper<SaleOrder>()
                 .select(SaleOrder::getId)
                 .like(StringUtils.isNotBlank(filter.getOrderNo()), SaleOrder::getOrderNo, filter.getOrderNo())
                 .eq(filter.getStoreId() != null, SaleOrder::getStoreId, filter.getStoreId())
-                .eq(filter.getMerchantId() != null, SaleOrder::getMerchantId, filter.getMerchantId()));
+                .eq(filter.getMerchantId() != null, SaleOrder::getMerchantId, filter.getMerchantId())
+                .eq(StringUtils.isNotBlank(filter.getBusinessChannel()),
+                    SaleOrder::getBusinessChannel, filter.getBusinessChannel()));
             List<Long> orderIds = orders.stream().map(SaleOrder::getId).toList();
             if (orderIds.isEmpty()) {
                 return null;
@@ -285,8 +287,11 @@ public class AfterSaleQueryService {
             view.setStoreId(order == null ? null : order.getStoreId());
             Merchant merchant = order == null ? null : merchants.get(order.getMerchantId());
             Store store = order == null ? null : stores.get(order.getStoreId());
-            view.setMerchantName(merchant == null ? "" : merchant.getName());
+            view.setMerchantName(order != null && order.getMerchantId() == null
+                ? "企业直营" : merchant == null ? "" : merchant.getName());
             view.setStoreName(store == null ? "" : store.getName());
+            view.setBusinessChannel(order == null ? null : order.getBusinessChannel());
+            view.setOperatorName(returnOrder.getOperatorName());
             view.setType(returnOrder.getType());
             view.setTotalQty(returnOrder.getTotalQty());
             view.setTotalAmount(returnOrder.getTotalAmount());

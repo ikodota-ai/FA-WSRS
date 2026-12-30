@@ -9,6 +9,7 @@ import org.dromara.fawrs.org.domain.Salesperson;
 import org.dromara.fawrs.org.domain.Store;
 import org.dromara.fawrs.org.mapper.SalespersonMapper;
 import org.dromara.fawrs.org.mapper.StoreMapper;
+import org.dromara.fawrs.org.service.WarehouseAccessService;
 import org.springframework.stereotype.Service;
 
 /** 统一解析商家代报、店长默认和店员本人三种领奖归属。 */
@@ -23,18 +24,31 @@ public class SaleReportContextResolver {
 
     private final StoreMapper storeMapper;
     private final SalespersonMapper salespersonMapper;
+    private final WarehouseAccessService warehouseAccess;
 
     public SaleReportContext resolve(StoreLoginUser user, Long requestedStoreId,
                                      Long requestedClaimSalespersonId) {
         Long storeId = StoreIdentities.MERCHANT.equals(user.getIdentity())
+            || StoreIdentities.EMPLOYEE.equals(user.getIdentity())
             || IDENTITY_ADMIN.equals(user.getIdentity())
             ? requestedStoreId : user.getStoreId();
         if (storeId == null) {
-            throw new ServiceException("请先选择报销售门店");
+            throw new ServiceException(StoreIdentities.EMPLOYEE.equals(user.getIdentity())
+                ? "请选择发货仓库" : "请先选择报销售门店");
         }
         Store store = storeMapper.selectById(storeId);
         if (store == null || !StringUtils.equals(store.getTenantId(), user.getTenantId())) {
             throw new ServiceException("门店不存在", 404);
+        }
+        if (StoreIdentities.EMPLOYEE.equals(user.getIdentity())) {
+            if (!Store.ORG_WAREHOUSE.equals(store.getOrgType())) {
+                throw new ServiceException("该组织不是企业仓库");
+            }
+            warehouseAccess.requireWarehouse(user, store.getId());
+            return new SaleReportContext(store, null, null);
+        }
+        if (Store.ORG_WAREHOUSE.equals(store.getOrgType())) {
+            throw new ServiceException("企业仓库仅支持企业员工扫码发货", 403);
         }
         if (StoreIdentities.MERCHANT.equals(user.getIdentity())
             && !java.util.Objects.equals(store.getMerchantId(), user.getMerchantId())) {
