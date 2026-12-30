@@ -12,6 +12,7 @@ import * as echarts from 'echarts';
 import type { ScreenProvince } from '@/api/fawrs/screen';
 import ScreenChart from './ScreenChart.vue';
 import ScreenMapFallback from './ScreenMapFallback.vue';
+import { mapProvinceName } from '../screenUtils';
 
 const props = defineProps<{
   items: ScreenProvince[];
@@ -53,7 +54,7 @@ const mapOption = computed<echarts.EChartsOption>(() => {
         label: { show: true, color: '#EDF4EF' },
         itemStyle: { areaColor: '#2C7C67' }
       },
-      data: props.items
+      data: props.items.map((item) => ({ ...item, name: mapProvinceName(item.name) }))
     }]
   };
 });

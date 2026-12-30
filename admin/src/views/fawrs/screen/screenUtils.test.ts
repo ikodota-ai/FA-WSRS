@@ -6,6 +6,7 @@ import {
   filterEvents,
   formatAmount,
   formatEventQty,
+  mapProvinceName,
   sourceSharePercents,
   stageScale
 } from './screenUtils';
@@ -77,5 +78,14 @@ describe('screenUtils', () => {
     expect(formatAmount('12.3')).toBe('12.30');
     expect(formatAmount(null)).toBe('0.00');
     expect(formatAmount('not-a-number')).toBe('0.00');
+  });
+
+  it('normalizes province aliases to China map names', () => {
+    expect(mapProvinceName('浙江')).toBe('浙江省');
+    expect(mapProvinceName('北京市')).toBe('北京市');
+    expect(mapProvinceName('广西')).toBe('广西壮族自治区');
+    expect(mapProvinceName('内蒙古自治区')).toBe('内蒙古自治区');
+    expect(mapProvinceName('香港')).toBe('香港特别行政区');
+    expect(mapProvinceName('未知')).toBe('未知');
   });
 });
