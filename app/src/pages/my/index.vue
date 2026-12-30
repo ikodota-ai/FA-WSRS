@@ -11,6 +11,10 @@
     </view>
 
     <view class="cell-group">
+      <view class="cell" @click="goNotify">
+        <text class="cell-label">消息中心</text>
+        <text class="cell-value link">{{ unreadCount > 0 ? `${unreadCount} 条未读 ›` : '查看 ›' }}</text>
+      </view>
       <view v-if="user?.identity === 'staff'" class="cell" @click="goCommission">
         <text class="cell-label">我的佣金</text>
         <text class="cell-value link">余额、明细与收款绑定 ›</text>
@@ -41,11 +45,13 @@
 import { onShow } from '@dcloudio/uni-app';
 import { computed, ref } from 'vue';
 import { logout } from '@/api/auth';
+import { getNotifyUnreadCount } from '@/api/notify';
 import { loadBrand } from '@/store/brand';
 import type { BrandInfo, LoginResult } from '@/api/types';
 import { clearLogin, getUser, identityLabel, isLoggedIn } from '@/store/user';
 
 const user = ref<LoginResult | null>(null);
+const unreadCount = ref(0);
 const brand = ref<BrandInfo>({ platformName: '', logo: '', servicePhone: '' });
 
 const avatarText = computed(() => (user.value?.displayName || '客').slice(0, 1));
@@ -61,6 +67,10 @@ function goPrivacy() {
 
 function goCommission() {
   uni.navigateTo({ url: '/pages/commission/index' });
+}
+
+function goNotify() {
+  uni.navigateTo({ url: '/pages/notify/index' });
 }
 
 function handleLogout() {
@@ -86,6 +96,9 @@ onShow(() => {
   }
   user.value = getUser();
   loadBrand().then((data) => (brand.value = data));
+  getNotifyUnreadCount().then((data) => {
+    unreadCount.value = Number(data?.unreadCount || 0);
+  }).catch(() => {});
 });
 </script>
 

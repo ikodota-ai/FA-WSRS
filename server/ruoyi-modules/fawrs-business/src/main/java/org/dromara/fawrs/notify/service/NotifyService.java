@@ -92,7 +92,7 @@ public class NotifyService {
                          Map<String, String> params, NotifyLog existing) {
         NotifyLog row = existing == null ? newLog(tenantId, scene, channel, target, params) : existing;
         try {
-            if (NotifyLog.CHANNEL_WECHAT_MP.equals(channel)) {
+            if (isWechatMp(channel)) {
                 MpPlatformService mp = mpPlatformServiceProvider.getIfAvailable();
                 if (mp == null) {
                     throw new ServiceException("公众号通道不可用（fawrs.integration.mp.provider=disabled）");
@@ -120,7 +120,7 @@ public class NotifyService {
             log.error("[NOTIFY] 发送失败 tenant={} scene={} channel={} target={} : {}", tenantId, scene, channel, target, e.getMessage());
         }
         row.setUpdateTime(LocalDateTime.now());
-        if (existing == null) {
+        if (row.getId() == null) {
             insertLog(row);
         } else {
             TenantHelper.ignore(() -> notifyLogMapper.updateById(row));
@@ -133,8 +133,25 @@ public class NotifyService {
     public NotifyLog sendDirect(String tenantId, String scene, String channel, String target,
                                 Map<String, String> params) {
         NotifyLog row = newLog(tenantId, scene, channel, target, params);
-        deliver(tenantId, scene, channel, target, params, row);
+        return sendDirect(row, params);
+    }
+
+    /**
+     * 携带批次、主体、标题和链接等元数据发送单通道通知。
+     */
+    public NotifyLog sendDirect(NotifyLog row, Map<String, String> params) {
+        if (row == null) {
+            throw new ServiceException("通知日志不能为空");
+        }
+        if (row.getCreateTime() == null) {
+            row.setCreateTime(LocalDateTime.now());
+        }
+        deliver(row.getTenantId(), row.getScene(), row.getChannel(), row.getTarget(), params, row);
         return row;
+    }
+
+    public String renderScene(String scene, Map<String, String> params) {
+        return render(configValue("notify.tpl." + scene, scene), params);
     }
 
     /**
@@ -183,6 +200,11 @@ public class NotifyService {
                 .orderByDesc(NotifyLog::getId);
             platformScopeService.applyTenantQuery(wrapper, NotifyLog::getTenantId, scope);
             Page<NotifyLog> page = notifyLogMapper.selectPage(pageQuery.build(), wrapper);
+            page.getRecords().forEach(log -> {
+                if (isWechatMp(log.getChannel())) {
+                    log.setTarget(NotifySensitive.maskOpenid(log.getTarget()));
+                }
+            });
             return TableDataInfo.build(page);
         });
     }
@@ -192,8 +214,12 @@ public class NotifyService {
      */
     public TenantNotify receiver(String tenantId) {
         platformScopeService.checkTenantVisible(platformScopeService.current(), tenantId);
-        return TenantHelper.ignore(() -> tenantNotifyMapper.selectOne(new LambdaQueryWrapper<TenantNotify>()
-            .eq(TenantNotify::getTenantId, tenantId)));
+        TenantNotify receiver = TenantHelper.ignore(() -> tenantNotifyMapper.selectOne(
+            new LambdaQueryWrapper<TenantNotify>().eq(TenantNotify::getTenantId, tenantId)));
+        if (receiver != null) {
+            receiver.setNotifyOpenid(NotifySensitive.maskOpenid(receiver.getNotifyOpenid()));
+        }
+        return receiver;
     }
 
     /**
@@ -205,6 +231,9 @@ public class NotifyService {
             TenantNotify exist = tenantNotifyMapper.selectOne(new LambdaQueryWrapper<TenantNotify>()
                 .eq(TenantNotify::getTenantId, tenantId));
             if (exist == null) {
+                if (NotifySensitive.isMasked(openid)) {
+                    throw new ServiceException("openid 无效，请重新完成微信授权");
+                }
                 TenantNotify row = new TenantNotify();
                 row.setTenantId(tenantId);
                 row.setNotifyOpenid(openid);
@@ -212,7 +241,9 @@ public class NotifyService {
                 row.setCreateTime(LocalDateTime.now());
                 tenantNotifyMapper.insert(row);
             } else {
-                exist.setNotifyOpenid(openid);
+                if (!NotifySensitive.isMasked(openid)) {
+                    exist.setNotifyOpenid(openid);
+                }
                 exist.setNotifyPhone(phone);
                 exist.setUpdateTime(LocalDateTime.now());
                 tenantNotifyMapper.updateById(exist);
@@ -226,7 +257,7 @@ public class NotifyService {
     private String resolveTarget(String tenantId, String channel) {
         TenantNotify receiver = tenantNotifyMapper.selectOne(new LambdaQueryWrapper<TenantNotify>()
             .eq(TenantNotify::getTenantId, tenantId));
-        if (NotifyLog.CHANNEL_WECHAT_MP.equals(channel)) {
+        if (isWechatMp(channel)) {
             return receiver == null ? null : receiver.getNotifyOpenid();
         }
         String phone = receiver == null ? null : receiver.getNotifyPhone();
@@ -234,6 +265,11 @@ public class NotifyService {
             phone = tenantContactMapper.contactPhone(tenantId);
         }
         return phone;
+    }
+
+    private boolean isWechatMp(String channel) {
+        return NotifyLog.CHANNEL_WECHAT_MP.equals(channel)
+            || NotifyLog.CHANNEL_WECHAT_MP.equalsIgnoreCase(channel);
     }
 
     /**

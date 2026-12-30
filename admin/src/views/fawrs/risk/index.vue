@@ -159,6 +159,8 @@
                 <el-checkbox value="WECOM">企业微信应用消息</el-checkbox>
                 <el-checkbox value="WECHAT_MP">微信公众号模板消息</el-checkbox>
                 <el-checkbox value="SMS">短信</el-checkbox>
+                <el-checkbox value="MP_SUBSCRIBE">小程序订阅消息</el-checkbox>
+                <el-checkbox value="WECOM_BOT">企微群机器人</el-checkbox>
               </el-checkbox-group>
             </el-form-item>
             <el-form-item label="未解除短信升级">
@@ -358,14 +360,20 @@
 
     <el-dialog v-model="recipientDialog.visible" :title="recipientDialog.form.id ? '编辑负责人' : '新增负责人'" width="560px">
       <el-form :model="recipientDialog.form" label-width="120px">
+        <el-form-item label="绑定账号/主体">
+          <el-select v-model="recipientDialog.principalValue" filterable remote clearable :remote-method="searchPrincipals" placeholder="可绑定系统账号、店员、门店或商家" style="width: 100%">
+            <el-option v-for="item in principalOptions" :key="`${item.type}:${item.id}`" :value="`${item.type}:${item.id}`" :label="`${item.name} · ${principalTypeLabel(item.type)}${item.subtitle ? ' · ' + item.subtitle : ''}`" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="姓名" required>
-          <el-input v-model="recipientDialog.form.name" maxlength="64" placeholder="便于识别的负责人姓名" />
+          <el-input v-model="recipientDialog.form.name" :disabled="Boolean(recipientDialog.principalValue)" maxlength="64" placeholder="便于识别的负责人姓名" />
         </el-form-item>
         <el-form-item label="通知通道" required>
           <el-checkbox-group v-model="recipientDialog.channels">
             <el-checkbox value="WECOM">企业微信</el-checkbox>
             <el-checkbox value="WECHAT_MP">公众号</el-checkbox>
             <el-checkbox value="SMS">短信</el-checkbox>
+            <el-checkbox value="IN_APP">站内消息</el-checkbox>
           </el-checkbox-group>
         </el-form-item>
         <el-form-item v-if="recipientDialog.channels.includes('WECOM')" label="企微成员 userid" required>
@@ -409,6 +417,8 @@ import {
   type RiskRecipientVO
 } from '@/api/fawrs/risk';
 import { buildRiskQuery, riskActionText, riskChannelText, riskStatusText, riskTypeText, splitCsv, validateRiskConfig } from './riskUtils';
+import { getNotifyPrincipals } from '@/api/fawrs/notify';
+import { principalTypeLabel } from '@/views/fawrs/notify/notifyUtils';
 
 const canConfig = checkPermi(['fawrs:risk:config']);
 const canRecipient = checkPermi(['fawrs:risk:recipient']);
@@ -490,9 +500,11 @@ const recipientLoaded = ref(false);
 const recipientDialog = reactive({
   visible: false,
   saving: false,
+  principalValue: '',
   channels: [] as string[],
   form: emptyRecipient()
 });
+const principalOptions = ref<any[]>([]);
 
 const detailState = reactive<{ visible: boolean; loading: boolean; data: RiskAlertDetail | null }>({
   visible: false,
@@ -674,13 +686,23 @@ async function loadRecipients() {
 
 function openRecipient(row?: RiskRecipientVO) {
   recipientDialog.form = row ? { ...row } : emptyRecipient();
+  recipientDialog.principalValue = row?.principalType && row?.principalId ? `${row.principalType}:${row.principalId}` : '';
   recipientDialog.channels = splitCsv(row?.channels);
+  if (row?.principalType && row?.principalId) {
+    principalOptions.value = [{ type: row.principalType, id: row.principalId, name: row.name, subtitle: row.principalType }];
+  }
   recipientDialog.visible = true;
+  searchPrincipals();
+}
+
+async function searchPrincipals(keyword = '') {
+  const res: any = await getNotifyPrincipals({ keyword });
+  principalOptions.value = res.data || [];
 }
 
 async function saveRecipient() {
   const form = recipientDialog.form;
-  if (!form.name?.trim()) {
+  if (!form.name?.trim() && !recipientDialog.principalValue) {
     ElMessage.warning('请填写负责人姓名');
     return;
   }
@@ -699,6 +721,9 @@ async function saveRecipient() {
       return;
     }
   }
+  const [principalType, principalId] = recipientDialog.principalValue.split(':');
+  form.principalType = principalType || undefined;
+  form.principalId = principalId ? Number(principalId) : undefined;
   form.channels = recipientDialog.channels.join(',');
   recipientDialog.saving = true;
   try {

@@ -279,6 +279,13 @@ public class WechatOpenApiClient {
         return wxaPostWithToken("/wxa/gettemplatelist", componentToken(), Map.of());
     }
 
+    /**
+     * 发送小程序订阅消息（授权方 access_token）。
+     */
+    public JSONObject sendSubscribeMessage(String accessToken, Map<String, Object> body) {
+        return wxaPostWithToken("/cgi-bin/message/subscribe/send", accessToken, body);
+    }
+
     private JSONObject wxaPostWithToken(String path, String accessToken, Map<String, Object> body) {
         JSONObject json = post(path + "?access_token=" + accessToken, body);
         Integer errcode = json.getInt("errcode", 0);

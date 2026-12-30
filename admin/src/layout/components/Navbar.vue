@@ -103,8 +103,8 @@ import TopBar from './TopBar'
 const appStore = useAppStore();
 const userStore = useUserStore();
 const settingsStore = useSettingsStore();
-const noticeStore = storeToRefs(useNoticeStore());
-const newNotice = ref(<number>0);
+const noticeStore = useNoticeStore();
+const newNotice = computed(() => noticeStore.state.unreadCount);
 
 const { proxy } = getCurrentInstance() as ComponentInternalInstance;
 
@@ -193,14 +193,9 @@ const handleCommand = (command: string) => {
     commandMap[command]();
   }
 };
-//用深度监听 消息
-watch(
-  () => noticeStore.state.value.notices,
-  (newVal) => {
-    newNotice.value = newVal.filter((item: any) => !item.read).length;
-  },
-  { deep: true }
-);
+onMounted(() => {
+  noticeStore.refreshUnread();
+});
 </script>
 
 <style lang="scss" scoped>

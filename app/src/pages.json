@@ -64,6 +64,13 @@
       }
     },
     {
+      "path": "pages/notify/index",
+      "style": {
+        "navigationBarTitleText": "消息中心",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
       "path": "pages/warehouse/ship",
       "style": {
         "navigationBarTitleText": "仓库发货扫码"

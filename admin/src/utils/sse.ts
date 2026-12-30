@@ -26,14 +26,19 @@ export const initSSE = (url: any) => {
 
   watch(data, () => {
     if (!data.value) return;
-    useNoticeStore().addNotice({
-      message: data.value,
-      read: false,
-      time: new Date().toLocaleString()
-    });
+    const noticeStore = useNoticeStore();
+    if (data.value === 'fawrs-notify') {
+      noticeStore.refreshUnread();
+    } else {
+      noticeStore.addNotice({
+        message: data.value,
+        read: false,
+        time: new Date().toLocaleString()
+      });
+    }
     ElNotification({
-      title: '消息',
-      message: data.value,
+      title: data.value === 'fawrs-notify' ? '新通知' : '消息',
+      message: data.value === 'fawrs-notify' ? '点击右上角消息查看' : data.value,
       type: 'success',
       duration: 3000
     });

@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.StringUtils;
+import org.dromara.fawrs.notify.service.NotifyDirectoryService;
+import org.dromara.fawrs.notify.service.NotifySensitive;
 import org.dromara.fawrs.risk.domain.QrcodeRiskAlert;
 import org.dromara.fawrs.risk.domain.QrcodeRiskRecipient;
 import org.dromara.fawrs.risk.mapper.QrcodeRiskRecipientMapper;
@@ -21,15 +23,19 @@ public class RiskRecipientService {
     private static final Set<String> ALLOWED = Set.of(
         QrcodeRiskAlert.CHANNEL_WECOM,
         QrcodeRiskAlert.CHANNEL_WECHAT_MP,
-        QrcodeRiskAlert.CHANNEL_SMS
+        QrcodeRiskAlert.CHANNEL_SMS,
+        QrcodeRiskAlert.CHANNEL_IN_APP
     );
 
     private final QrcodeRiskRecipientMapper recipientMapper;
+    private final NotifyDirectoryService directoryService;
 
     public List<QrcodeRiskRecipient> list(String tenantId) {
-        return recipientMapper.selectList(new LambdaQueryWrapper<QrcodeRiskRecipient>()
+        List<QrcodeRiskRecipient> rows = recipientMapper.selectList(new LambdaQueryWrapper<QrcodeRiskRecipient>()
             .eq(QrcodeRiskRecipient::getTenantId, tenantId)
             .orderByAsc(QrcodeRiskRecipient::getId));
+        rows.forEach(row -> row.setMpOpenid(NotifySensitive.maskOpenid(row.getMpOpenid())));
+        return rows;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -43,6 +49,23 @@ public class RiskRecipientService {
         Set<String> channels = RiskPolicy.actions(body.getChannels());
         if (channels.isEmpty() || !ALLOWED.containsAll(channels)) {
             throw new ServiceException("请至少选择一种有效的通知渠道");
+        }
+        String principalType = StringUtils.trimToNull(body.getPrincipalType());
+        if ((principalType == null) != (body.getPrincipalId() == null)) {
+            throw new ServiceException("通知主体类型和 ID 必须同时填写");
+        }
+        if (principalType != null) {
+            var principal = directoryService.resolve(tenantId, principalType, body.getPrincipalId());
+            body.setName(principal.name());
+            if (StringUtils.isNotBlank(principal.phone())) {
+                body.setPhone(principal.phone());
+            }
+            if (StringUtils.isNotBlank(principal.wecomUserid())) {
+                body.setWecomUserid(principal.wecomUserid());
+            }
+        }
+        if (channels.contains(QrcodeRiskAlert.CHANNEL_IN_APP) && principalType == null) {
+            throw new ServiceException("站内消息必须绑定系统用户、店员、门店或商家主体");
         }
         requireTarget(channels, QrcodeRiskAlert.CHANNEL_WECOM, body.getWecomUserid(), "企微成员 userid");
         requireTarget(channels, QrcodeRiskAlert.CHANNEL_WECHAT_MP, body.getMpOpenid(), "公众号 openid");
@@ -63,10 +86,19 @@ public class RiskRecipientService {
             }
         }
         row.setName(StringUtils.trim(body.getName()));
+        row.setPrincipalType(principalType);
+        row.setPrincipalId(body.getPrincipalId());
+        String mpOpenid = StringUtils.trimToNull(body.getMpOpenid());
+        if (row.getId() != null && NotifySensitive.isMasked(mpOpenid)) {
+            mpOpenid = row.getMpOpenid();
+        } else if (row.getId() == null && NotifySensitive.isMasked(mpOpenid)) {
+            throw new ServiceException("公众号 openid 格式不正确");
+        }
         row.setPhone(StringUtils.trimToNull(body.getPhone()));
-        row.setMpOpenid(StringUtils.trimToNull(body.getMpOpenid()));
+        row.setMpOpenid(mpOpenid);
         row.setWecomUserid(StringUtils.trimToNull(body.getWecomUserid()));
         row.setChannels(String.join(",", channels));
+        row.setScenes("risk_alert");
         row.setStatus("1".equals(body.getStatus()) ? "1" : "0");
         row.setUpdateTime(now);
         if (row.getId() == null) {
@@ -74,6 +106,7 @@ public class RiskRecipientService {
         } else {
             recipientMapper.updateById(row);
         }
+        row.setMpOpenid(NotifySensitive.maskOpenid(row.getMpOpenid()));
         return row;
     }
 

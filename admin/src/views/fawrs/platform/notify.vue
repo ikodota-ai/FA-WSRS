@@ -75,7 +75,7 @@
               </el-select>
             </el-form-item>
             <el-form-item label="公众号 openid">
-              <el-input v-model="receiverForm.notifyOpenid" placeholder="oXXXX...（平台服务号下用户的 openid）" style="width: 320px" />
+              <el-input v-model="receiverForm.notifyOpenid" placeholder="oXXXX...（平台服务号下用户的 openid；掩码保持不变）" style="width: 360px" />
             </el-form-item>
             <el-form-item label="短信手机号">
               <el-input v-model="receiverForm.notifyPhone" placeholder="13800000000" style="width: 320px" />

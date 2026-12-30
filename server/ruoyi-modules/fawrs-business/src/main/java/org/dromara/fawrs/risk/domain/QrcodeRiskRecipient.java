@@ -8,16 +8,19 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 @Data
-@TableName("qrcode_risk_recipient")
+@TableName("notify_receiver")
 public class QrcodeRiskRecipient {
     @TableId(type = IdType.AUTO)
     private Long id;
     private String tenantId;
+    private String principalType;
+    private Long principalId;
     private String name;
     private String phone;
     private String mpOpenid;
     private String wecomUserid;
     private String channels;
+    private String scenes;
     private String status;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;

@@ -1,9 +1,14 @@
 <template>
   <view class="home-page">
     <view class="header">
-      <view class="hello">{{ greeting }}，{{ user?.displayName || '同事' }}</view>
-      <view class="sub">
-        <text v-if="user?.storeName">{{ user.storeName }} · </text>{{ identityLabel(user?.identity) }}账号
+      <view>
+        <view class="hello">{{ greeting }}，{{ user?.displayName || '同事' }}</view>
+        <view class="sub">
+          <text v-if="user?.storeName">{{ user.storeName }} · </text>{{ identityLabel(user?.identity) }}账号
+        </view>
+      </view>
+      <view class="notify-entry" @click="goNotify">
+        消息<text v-if="unreadCount > 0" class="notify-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</text>
       </view>
     </view>
 
@@ -60,10 +65,12 @@
 import { onShow } from '@dcloudio/uni-app';
 import { computed, ref } from 'vue';
 import { loadBrand } from '@/store/brand';
+import { getNotifyUnreadCount } from '@/api/notify';
 import type { BrandInfo, LoginResult } from '@/api/types';
 import { getUser, identityLabel, isLoggedIn } from '@/store/user';
 
 const user = ref<LoginResult | null>(null);
+const unreadCount = ref(0);
 const brand = ref<BrandInfo>({ platformName: '', logo: '', servicePhone: '' });
 
 const greeting = computed(() => {
@@ -112,6 +119,10 @@ function goList() {
   }
 }
 
+function goNotify() {
+  uni.navigateTo({ url: '/pages/notify/index' });
+}
+
 onShow(() => {
   if (!isLoggedIn()) {
     uni.reLaunch({ url: '/pages/login/index' });
@@ -119,6 +130,9 @@ onShow(() => {
   }
   user.value = getUser();
   loadBrand().then((data) => (brand.value = data));
+  getNotifyUnreadCount().then((data) => {
+    unreadCount.value = Number(data?.unreadCount || 0);
+  }).catch(() => {});
 });
 </script>
 
@@ -130,8 +144,13 @@ onShow(() => {
   box-sizing: border-box;
 }
 .header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
   padding: 24rpx 8rpx 32rpx;
 }
+.notify-entry { position: relative; color: #2b6cb0; font-size: 25rpx; padding: 12rpx 18rpx; background: #fff; border-radius: 28rpx; }
+.notify-badge { margin-left: 8rpx; color: #fff; background: #e65d57; border-radius: 18rpx; padding: 2rpx 10rpx; font-size: 20rpx; }
 .hello {
   font-size: 40rpx;
   font-weight: 700;

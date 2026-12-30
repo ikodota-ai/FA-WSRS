@@ -2,6 +2,8 @@ package org.dromara.fawrs.risk;
 
 import org.dromara.fawrs.integration.IntegrationProperties;
 import org.dromara.fawrs.notify.domain.NotifyLog;
+import org.dromara.fawrs.notify.service.MpSubscribeService;
+import org.dromara.fawrs.notify.service.NotifyBotService;
 import org.dromara.fawrs.notify.service.NotifyService;
 import org.dromara.fawrs.qrcode.service.TenantWeworkConfigService;
 import org.dromara.fawrs.qrcode.service.WeworkApiClient;
@@ -47,6 +49,8 @@ class RiskNotificationServiceTest {
     @Mock private RiskConfigService configService;
     @Mock private RiskAlertService alertService;
     @Mock private NotifyService notifyService;
+    @Mock private MpSubscribeService mpSubscribeService;
+    @Mock private NotifyBotService botService;
     @Mock private WeworkApiClient weworkApiClient;
     @Mock private TenantWeworkConfigService weworkConfigService;
     @Mock private IntegrationProperties integrationProperties;
@@ -137,6 +141,47 @@ class RiskNotificationServiceTest {
         assertEquals("1", captor.getValue().getEscalation());
         verify(notifyService).sendDirect(eq("100001"), eq("risk_alert"),
             eq(NotifyLog.CHANNEL_ALIYUN_SMS), eq("13800000000"), anyMap());
+    }
+
+    @Test
+    void mpSubscribeSuccessIsRecordedInRiskDelivery() {
+        QrcodeRiskAlert alert = alert();
+        QrcodeRiskRecipient recipient = recipient();
+        recipient.setPrincipalType("SYS_USER");
+        recipient.setPrincipalId(901L);
+        when(mpSubscribeService.send(any(NotifyLog.class), anyMap())).thenAnswer(invocation -> {
+            NotifyLog row = invocation.getArgument(0);
+            row.setStatus(NotifyLog.STATUS_SUCCESS);
+            return row;
+        });
+
+        notificationService.deliver(alert, recipient, QrcodeRiskAlert.CHANNEL_MP_SUBSCRIBE,
+            "https://example.test/handle/token", false, LocalDateTime.now());
+
+        ArgumentCaptor<QrcodeRiskDelivery> captor = ArgumentCaptor.forClass(QrcodeRiskDelivery.class);
+        verify(deliveryMapper).insert(captor.capture());
+        assertEquals("0", captor.getValue().getStatus());
+        assertEquals("MP_SUBSCRIBE", captor.getValue().getChannel());
+    }
+
+    @Test
+    void dispatchSendsRiskBotsWithoutPersonalRecipients() {
+        QrcodeRiskAlert alert = alert();
+        alert.setActions("NOTIFY");
+        alert.setNotifyChannels("WECOM_BOT");
+        when(alertMapper.selectList(any())).thenReturn(List.of(alert));
+        when(recipientMapper.selectList(any())).thenReturn(List.of());
+        when(botService.hasEnabledScene("100001", "risk_alert")).thenReturn(true);
+        when(alertService.issueLink(eq(201L), eq("100001"), any())).thenReturn("raw-token");
+        IntegrationProperties.Qrcode qrcode = org.mockito.Mockito.mock(IntegrationProperties.Qrcode.class);
+        when(integrationProperties.getQrcode()).thenReturn(qrcode);
+        when(qrcode.getClaimBaseUrl()).thenReturn("https://example.test/fawrs/qrcode/landing");
+
+        notificationService.dispatchPending();
+
+        verify(botService).sendScene(eq("100001"), eq("risk_alert"), eq("售后风险预警"),
+            org.mockito.ArgumentMatchers.contains("raw-token"), anyString());
+        verify(alertMapper).updateById(alert);
     }
 
     private QrcodeRiskAlert alert() {

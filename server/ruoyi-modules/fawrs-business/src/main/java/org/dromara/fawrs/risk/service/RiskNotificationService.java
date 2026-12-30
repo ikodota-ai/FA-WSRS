@@ -8,6 +8,11 @@ import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.tenant.helper.TenantHelper;
 import org.dromara.fawrs.integration.IntegrationProperties;
 import org.dromara.fawrs.notify.domain.NotifyLog;
+import org.dromara.fawrs.notify.domain.NotifyPrincipal;
+import org.dromara.fawrs.notify.service.NotifyInboxService;
+import org.dromara.fawrs.notify.service.NotifyLinkPolicy;
+import org.dromara.fawrs.notify.service.MpSubscribeService;
+import org.dromara.fawrs.notify.service.NotifyBotService;
 import org.dromara.fawrs.notify.service.NotifyService;
 import org.dromara.fawrs.qrcode.domain.TenantWeworkConfig;
 import org.dromara.fawrs.qrcode.service.TenantWeworkConfigService;
@@ -39,6 +44,9 @@ public class RiskNotificationService {
     private final RiskConfigService configService;
     private final RiskAlertService alertService;
     private final NotifyService notifyService;
+    private final NotifyInboxService inboxService;
+    private final MpSubscribeService mpSubscribeService;
+    private final NotifyBotService botService;
     private final WeworkApiClient weworkApiClient;
     private final TenantWeworkConfigService weworkConfigService;
     private final IntegrationProperties integrationProperties;
@@ -113,25 +121,28 @@ public class RiskNotificationService {
                 .orderByAsc(QrcodeRiskRecipient::getId));
         Set<String> channels = escalation ? Set.of(QrcodeRiskAlert.CHANNEL_SMS)
             : RiskPolicy.actions(alert.getNotifyChannels());
-        boolean hasExternalTarget = recipients.stream().anyMatch(recipient -> channels.stream()
+        boolean botEnabled = channels.contains(QrcodeRiskAlert.CHANNEL_WECOM_BOT)
+            && botService.hasEnabledScene(alert.getTenantId(), SCENE_RISK_ALERT);
+        boolean hasDeliverableTarget = botEnabled || recipients.stream().anyMatch(recipient -> channels.stream()
             .anyMatch(channel -> supports(recipient, channel)
                 && StringUtils.isNotBlank(target(recipient, channel))));
         String url = null;
-        if (hasExternalTarget) {
+        if (hasDeliverableTarget) {
             String rawToken = alertService.issueLink(alert.getId(), alert.getTenantId(), now);
             url = handleUrl(rawToken);
         }
         if (url != null) {
             for (QrcodeRiskRecipient recipient : recipients) {
                 for (String channel : channels) {
-                    if (QrcodeRiskAlert.CHANNEL_IN_APP.equals(channel)) {
-                        continue;
-                    }
                     if (!supports(recipient, channel) || StringUtils.isBlank(target(recipient, channel))) {
                         continue;
                     }
                     deliver(alert, recipient, channel, url, escalation, now);
                 }
+            }
+            if (channels.contains(QrcodeRiskAlert.CHANNEL_WECOM_BOT)) {
+                botService.sendScene(alert.getTenantId(), SCENE_RISK_ALERT, "售后风险预警",
+                    content(alert, url), "risk-" + alert.getId() + "-" + System.currentTimeMillis());
             }
         }
         if (!escalation) {
@@ -155,7 +166,17 @@ public class RiskNotificationService {
         delivery.setEscalation(escalation ? "1" : "0");
         delivery.setCreateTime(now);
         try {
-            if (QrcodeRiskAlert.CHANNEL_WECOM.equals(channel)) {
+            if (QrcodeRiskAlert.CHANNEL_IN_APP.equals(channel)) {
+                if (recipient.getPrincipalId() == null || StringUtils.isBlank(recipient.getPrincipalType())) {
+                    throw new ServiceException("站内通知未绑定系统主体");
+                }
+                NotifyPrincipal principal = new NotifyPrincipal(alert.getTenantId(),
+                    recipient.getPrincipalType(), recipient.getPrincipalId(), recipient.getName());
+                inboxService.createInApp(principal, new NotifyInboxService.InAppMessage(
+                    "risk-" + alert.getId() + "-" + System.currentTimeMillis(),
+                    "售后风险预警", content(alert, url), SCENE_RISK_ALERT,
+                    String.valueOf(alert.getId()), relativeLink(url)));
+            } else if (QrcodeRiskAlert.CHANNEL_WECOM.equals(channel)) {
                 TenantWeworkConfig config = weworkConfigService.getByTenant(alert.getTenantId());
                 if (config == null || StringUtils.isAnyBlank(config.getCorpId(),
                     configServiceCorpSecret(config), config.getAgentId())) {
@@ -163,6 +184,24 @@ public class RiskNotificationService {
                 }
                 weworkApiClient.sendApplicationText(config, recipient.getWecomUserid(),
                     content(alert, url));
+            } else if (QrcodeRiskAlert.CHANNEL_MP_SUBSCRIBE.equals(channel)) {
+                NotifyLog row = new NotifyLog();
+                row.setTenantId(alert.getTenantId());
+                row.setScene(SCENE_RISK_ALERT);
+                row.setChannel(NotifyLog.CHANNEL_MP_SUBSCRIBE);
+                row.setTarget(delivery.getTarget());
+                row.setPrincipalType(recipient.getPrincipalType());
+                row.setPrincipalId(recipient.getPrincipalId());
+                row.setRecipientName(recipient.getName());
+                row.setTitle("售后风险预警");
+                row.setContent(content(alert, url));
+                row.setBizType(SCENE_RISK_ALERT);
+                row.setBizId(String.valueOf(alert.getId()));
+                row.setLink(relativeLink(url));
+                NotifyLog result = mpSubscribeService.send(row, params(alert, url));
+                if (result == null || !NotifyLog.STATUS_SUCCESS.equals(result.getStatus())) {
+                    throw new ServiceException(result == null ? "订阅消息未返回结果" : result.getError());
+                }
             } else {
                 String notifyChannel = QrcodeRiskAlert.CHANNEL_WECHAT_MP.equals(channel)
                     ? NotifyLog.CHANNEL_WECHAT_MP : NotifyLog.CHANNEL_ALIYUN_SMS;
@@ -214,11 +253,33 @@ public class RiskNotificationService {
 
     private String target(QrcodeRiskRecipient recipient, String channel) {
         return switch (channel) {
+            case QrcodeRiskAlert.CHANNEL_IN_APP -> StringUtils.isBlank(recipient.getPrincipalType())
+                || recipient.getPrincipalId() == null ? null
+                : recipient.getPrincipalType() + ":" + recipient.getPrincipalId();
             case QrcodeRiskAlert.CHANNEL_WECOM -> recipient.getWecomUserid();
             case QrcodeRiskAlert.CHANNEL_WECHAT_MP -> recipient.getMpOpenid();
             case QrcodeRiskAlert.CHANNEL_SMS -> recipient.getPhone();
+            case QrcodeRiskAlert.CHANNEL_MP_SUBSCRIBE -> StringUtils.isBlank(recipient.getPrincipalType())
+                || recipient.getPrincipalId() == null ? null
+                : recipient.getPrincipalType() + ":" + recipient.getPrincipalId();
             default -> null;
         };
+    }
+
+    private String relativeLink(String url) {
+        if (StringUtils.isBlank(url)) {
+            return null;
+        }
+        try {
+            java.net.URI uri = java.net.URI.create(url);
+            String path = uri.getPath();
+            if (StringUtils.isNotBlank(uri.getQuery())) {
+                path += "?" + uri.getQuery();
+            }
+            return NotifyLinkPolicy.sanitize(path);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private boolean supports(QrcodeRiskRecipient recipient, String channel) {

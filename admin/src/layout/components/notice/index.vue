@@ -1,60 +1,58 @@
 <template>
-  <div v-loading="state.loading" class="layout-navbars-breadcrumb-user-news">
+  <div class="layout-navbars-breadcrumb-user-news">
     <div class="head-box">
-      <div class="head-box-title">通知公告</div>
-      <div class="head-box-btn" @click="readAll">全部已读</div>
+      <div class="head-box-title">我的消息</div>
+      <div class="head-box-btn" @click="handleReadAll">全部已读</div>
     </div>
     <div v-loading="state.loading" class="content-box">
-      <template v-if="newsList.length > 0">
-        <div v-for="(v, k) in newsList" :key="k" class="content-box-item" @click="onNewsClick(k)">
+      <template v-if="state.notices.length > 0">
+        <div
+          v-for="item in state.notices"
+          :key="item.id || item.time + item.message"
+          class="content-box-item"
+          @click="handleClick(item)"
+        >
           <div class="item-conten">
-            <div>{{ v.message }}</div>
-            <div class="content-box-msg"></div>
-            <div class="content-box-time">{{ v.time }}</div>
+            <div class="item-title">{{ item.title || item.message }}</div>
+            <div v-if="item.content" class="content-box-msg">{{ item.content }}</div>
+            <div class="content-box-time">{{ item.time }}</div>
           </div>
-          <!-- 已读/未读 -->
-          <span v-if="v.read" class="el-tag el-tag--success el-tag--mini read">已读</span>
-          <span v-else class="el-tag el-tag--danger el-tag--mini read">未读</span>
+          <el-tag :type="item.read ? 'success' : 'danger'" size="small">{{ item.read ? '已读' : '未读' }}</el-tag>
         </div>
       </template>
-      <el-empty v-else :description="'消息为空'"></el-empty>
+      <el-empty v-else description="暂无消息" />
     </div>
+    <div class="foot-box" @click="goCenter">查看全部消息</div>
   </div>
 </template>
 
 <script setup lang="ts" name="layoutBreadcrumbUserNews">
-import { useNoticeStore } from '@/store/modules/notice';
+import { useRouter } from 'vue-router';
+import { useNoticeStore, type NoticeItem } from '@/store/modules/notice';
+import { safeInternalLink } from '@/views/fawrs/notify/notifyUtils';
 
+const router = useRouter();
 const noticeStore = useNoticeStore();
-const { readAll } = useNoticeStore();
+const state = noticeStore.state;
 
-// 定义变量内容
-const state = reactive({
-  loading: false
-});
-const newsList = ref([]) as any;
-
-/**
- * 初始化数据
- * @returns
- */
-const getTableData = async () => {
-  state.loading = true;
-  newsList.value = noticeStore.state.notices;
-  state.loading = false;
+const handleReadAll = async () => {
+  await noticeStore.readAll();
 };
 
-//点击消息，写入已读
-const onNewsClick = (item: any) => {
-  newsList.value[item].read = true;
-  //并且写入pinia
-  noticeStore.state.notices = newsList.value;
+const handleClick = async (item: NoticeItem) => {
+  await noticeStore.markRead(item);
+  const link = safeInternalLink(item.link);
+  if (link) {
+    router.push(link);
+  }
+};
+
+const goCenter = () => {
+  router.push('/fawrs/notify');
 };
 
 onMounted(() => {
-  nextTick(() => {
-    getTableData();
-  });
+  noticeStore.loadRecent().catch(() => {});
 });
 </script>
 
@@ -63,7 +61,6 @@ onMounted(() => {
   .head-box {
     display: flex;
     border-bottom: 1px solid var(--el-border-color-lighter);
-    box-sizing: border-box;
     color: var(--el-text-color-primary);
     justify-content: space-between;
     height: 35px;
@@ -79,19 +76,26 @@ onMounted(() => {
     }
   }
   .content-box {
-    height: 300px;
+    height: 320px;
     overflow: auto;
     font-size: 13px;
     .content-box-item {
-      padding-top: 12px;
+      padding: 12px 0;
       display: flex;
+      gap: 8px;
+      cursor: pointer;
+      border-bottom: 1px solid var(--el-border-color-lighter);
       &:last-of-type {
-        padding-bottom: 12px;
+        border-bottom: none;
       }
       .content-box-msg {
         color: var(--el-text-color-secondary);
         margin-top: 5px;
         margin-bottom: 5px;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
       }
       .content-box-time {
         color: var(--el-text-color-secondary);
@@ -100,6 +104,9 @@ onMounted(() => {
         width: 100%;
         display: flex;
         flex-direction: column;
+      }
+      .item-title {
+        font-weight: 600;
       }
     }
   }

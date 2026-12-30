@@ -24,7 +24,7 @@ public class TenantDefaultRoleService {
 
     /** 角色定义：key → [名称, data_scope, sort, 菜单ids] */
     private static final Map<String, Object[]> DEFAULT_ROLES = Map.ofEntries(
-        Map.entry("ops", new Object[]{"运营管理", "1", 2, List.of(9000L, 9001L, 9002L, 9003L, 9004L, 9005L, 9006L, 900601L, 9007L, 9008L, 9011L, 9013L, 901301L, 901302L, 9017L, 901701L, 901702L, 901703L, 901704L, 9018L, 901801L, 901802L, 901803L, 901804L, 9019L)}),
+        Map.entry("ops", new Object[]{"运营管理", "1", 2, List.of(9000L, 9001L, 9002L, 9003L, 9004L, 9005L, 9006L, 900601L, 9007L, 9008L, 9011L, 901101L, 9013L, 901301L, 901302L, 9017L, 901701L, 901702L, 901703L, 901704L, 9018L, 901801L, 901802L, 901803L, 901804L, 9019L)}),
         Map.entry("finance", new Object[]{"财务管理", "1", 3, List.of(9000L, 9009L)}),
         Map.entry("agent", new Object[]{"代管账号", "2", 4, List.of(9000L, 9001L, 9005L, 9008L)}),
         Map.entry("warehouse", new Object[]{"仓管", "5", 5, List.of(9000L, 9017L, 901703L, 901704L, 9018L, 901804L)})

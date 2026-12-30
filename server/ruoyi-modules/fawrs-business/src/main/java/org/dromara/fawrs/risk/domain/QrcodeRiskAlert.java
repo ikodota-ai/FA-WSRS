@@ -23,6 +23,8 @@ public class QrcodeRiskAlert {
     public static final String CHANNEL_WECOM = "WECOM";
     public static final String CHANNEL_WECHAT_MP = "WECHAT_MP";
     public static final String CHANNEL_SMS = "SMS";
+    public static final String CHANNEL_MP_SUBSCRIBE = "MP_SUBSCRIBE";
+    public static final String CHANNEL_WECOM_BOT = "WECOM_BOT";
 
     @TableId(type = IdType.AUTO)
     private Long id;

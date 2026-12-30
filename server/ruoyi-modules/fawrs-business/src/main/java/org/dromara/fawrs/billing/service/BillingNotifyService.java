@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.tenant.helper.TenantHelper;
 import org.dromara.fawrs.notify.domain.NotifyLog;
 import org.dromara.fawrs.notify.service.NotifyService;
+import org.dromara.fawrs.notify.service.NotifySceneService;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -25,6 +26,7 @@ public class BillingNotifyService {
     private final BillingService billingService;
     private final BillingParamService billingParamService;
     private final NotifyService notifyService;
+    private final NotifySceneService notifySceneService;
 
     /**
      * 扣费后检查余额并触发提醒（afterCommit 注册，避免异步线程读不到未提交数据）
@@ -66,10 +68,10 @@ public class BillingNotifyService {
                 vars.put("balance", String.valueOf(balance));
                 vars.put("threshold", String.valueOf(params.alertThreshold()));
                 if (balance < 0) {
-                    notifyService.send(tenantId, NotifyLog.SCENE_ARREARS, vars);
+                    send(tenantId, NotifyLog.SCENE_ARREARS, vars);
                     log.info("[BILLING-NOTIFY] 欠费提醒已触发 tenant={} balance={}", tenantId, balance);
                 } else if (balance <= params.alertThreshold()) {
-                    notifyService.send(tenantId, NotifyLog.SCENE_LOW_BALANCE, vars);
+                    send(tenantId, NotifyLog.SCENE_LOW_BALANCE, vars);
                     log.info("[BILLING-NOTIFY] 余额不足提醒已触发 tenant={} balance={} threshold={}", tenantId, balance, params.alertThreshold());
                 }
             } catch (Exception e) {
@@ -90,11 +92,17 @@ public class BillingNotifyService {
                 vars.put("packageName", packageName);
                 vars.put("qty", String.valueOf(qty));
                 vars.put("balance", String.valueOf(balance));
-                notifyService.send(tenantId, NotifyLog.SCENE_RECHARGE_SUCCESS, vars);
+                send(tenantId, NotifyLog.SCENE_RECHARGE_SUCCESS, vars);
                 log.info("[BILLING-NOTIFY] 充值成功提醒已触发 tenant={} qty={} balance={}", tenantId, qty, balance);
             } catch (Exception e) {
                 log.error("[BILLING-NOTIFY] 充值提醒失败 tenant={} : {}", tenantId, e.getMessage());
             }
         });
+    }
+
+    private void send(String tenantId, String scene, Map<String, String> vars) {
+        if (!notifySceneService.sendConfigured(tenantId, scene, vars)) {
+            notifyService.send(tenantId, scene, vars);
+        }
     }
 }

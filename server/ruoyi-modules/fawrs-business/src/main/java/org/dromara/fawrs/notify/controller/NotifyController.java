@@ -34,9 +34,10 @@ public class NotifyController {
      */
     @GetMapping("/page")
     public TableDataInfo<NotifyLog> page(@RequestParam(required = false) String scene,
+                                         @RequestParam(required = false) String channel,
                                          @RequestParam(required = false) String status,
                                          PageQuery pageQuery) {
-        return notifyService.page(LoginHelper.getTenantId(), scene, null, status, pageQuery);
+        return notifyService.page(LoginHelper.getTenantId(), scene, channel, status, pageQuery);
     }
 
     /**

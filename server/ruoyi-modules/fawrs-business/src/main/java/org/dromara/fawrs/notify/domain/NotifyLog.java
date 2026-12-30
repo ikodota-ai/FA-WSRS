@@ -28,14 +28,29 @@ public class NotifyLog {
     public static final String CHANNEL_WECHAT_MP = "wechat_mp";
     /** 通道：阿里云短信 */
     public static final String CHANNEL_ALIYUN_SMS = "aliyun_sms";
+    public static final String CHANNEL_IN_APP = "IN_APP";
+    public static final String CHANNEL_WECOM = "WECOM";
+    public static final String CHANNEL_WECOM_BOT = "WECOM_BOT";
+    public static final String CHANNEL_SMS = "SMS";
+    public static final String CHANNEL_MP_SUBSCRIBE = "MP_SUBSCRIBE";
 
     @TableId(type = IdType.AUTO)
     private Long id;
+    private String batchNo;
     private String tenantId;
     private String scene;
     private String channel;
     /** 触达对象（openid/手机号） */
     private String target;
+    private String principalType;
+    private Long principalId;
+    private String recipientName;
+    private String title;
+    private String content;
+    private String bizType;
+    private String bizId;
+    private String link;
+    private LocalDateTime readTime;
     private String templateCode;
     /** 模板变量 JSON */
     private String params;

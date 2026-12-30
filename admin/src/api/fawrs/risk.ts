@@ -99,6 +99,8 @@ export interface RiskConfigVO {
 
 export interface RiskRecipientVO {
   id?: number;
+  principalType?: string;
+  principalId?: number;
   name: string;
   phone?: string;
   mpOpenid?: string;

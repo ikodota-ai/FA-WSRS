@@ -23,6 +23,68 @@ export function getOauthUrl(): AxiosPromise<any> {
   return request({ url: '/fawrs/notify/oauth-url', method: 'get' });
 }
 
+// ============ V43 统一通知中心 ============
+
+export function getMyNotifyPage(query: any): AxiosPromise<any> {
+  return request({ url: '/fawrs/notify/inbox', method: 'get', params: query });
+}
+
+export function getMyUnreadCount(): AxiosPromise<any> {
+  return request({ url: '/fawrs/notify/inbox/unread-count', method: 'get' });
+}
+
+export function readMyNotify(id: number): AxiosPromise<any> {
+  return request({ url: `/fawrs/notify/inbox/${id}/read`, method: 'post' });
+}
+
+export function readAllMyNotify(): AxiosPromise<any> {
+  return request({ url: '/fawrs/notify/inbox/read-all', method: 'post' });
+}
+
+export function getNotifyPrincipals(params: any): AxiosPromise<any> {
+  return request({ url: '/fawrs/notify/principals', method: 'get', params });
+}
+
+export function getNotifyReceivers(): AxiosPromise<any> {
+  return request({ url: '/fawrs/notify/receivers', method: 'get' });
+}
+
+export function saveNotifyReceiver(data: any): AxiosPromise<any> {
+  return request({ url: '/fawrs/notify/receivers', method: 'post', data });
+}
+
+export function deleteNotifyReceiver(id: number): AxiosPromise<any> {
+  return request({ url: `/fawrs/notify/receivers/${id}`, method: 'delete' });
+}
+
+export function sendNotify(data: any): AxiosPromise<any> {
+  return request({ url: '/fawrs/notify/send', method: 'post', data });
+}
+
+export function getNotifyBots(): AxiosPromise<any> {
+  return request({ url: '/fawrs/notify/bots', method: 'get' });
+}
+
+export function saveNotifyBot(data: any): AxiosPromise<any> {
+  return request({ url: '/fawrs/notify/bots', method: 'post', data });
+}
+
+export function deleteNotifyBot(id: number): AxiosPromise<any> {
+  return request({ url: `/fawrs/notify/bots/${id}`, method: 'delete' });
+}
+
+export function testNotifyBot(id: number): AxiosPromise<any> {
+  return request({ url: `/fawrs/notify/bots/${id}/test`, method: 'post' });
+}
+
+export function getNotifyMpTemplates(): AxiosPromise<any> {
+  return request({ url: '/fawrs/notify/mp-templates', method: 'get' });
+}
+
+export function saveNotifyMpTemplate(data: any): AxiosPromise<any> {
+  return request({ url: '/fawrs/notify/mp-templates', method: 'post', data });
+}
+
 // ============ 平台·通知管理 ============
 
 // 发送记录分页（跨租户）
