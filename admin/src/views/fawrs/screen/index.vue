@@ -83,13 +83,17 @@ const POLL_MS = 5000;
 const MAP_URL = 'https://geo.datav.aliyun.com/areas_v3/bound/100000_full.json';
 
 const emptyStats: ScreenStats = {
+  channel: 'ALL',
   today: { orderCount: 0, netQty: 0, totalAmount: '0.00' },
   total: { orderCount: 0, netQty: 0, totalAmount: '0.00' },
   storeCount: 0,
+  warehouseCount: 0,
   provinceAgg: [],
   storeTop: [],
   productTop: [],
-  recentOrders: []
+  recentOrders: [],
+  trend7d: [],
+  sourceAgg: []
 };
 
 const stats = ref<ScreenStats>(emptyStats);
