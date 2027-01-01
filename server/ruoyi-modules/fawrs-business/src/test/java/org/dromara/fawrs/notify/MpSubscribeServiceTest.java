@@ -134,6 +134,25 @@ class MpSubscribeServiceTest {
     }
 
     @Test
+    void resendUpdatesTheExistingLogInsteadOfInsertingAnother() {
+        NotifyMpTemplate template = template();
+        NotifyWxBinding binding = binding();
+        NotifySubscribeQuota quota = quota(2);
+        when(templateMapper.selectOne(any())).thenReturn(template);
+        when(bindingMapper.selectOne(any())).thenReturn(binding);
+        when(quotaMapper.selectOne(any())).thenReturn(quota);
+        when(quotaMapper.update(isNull(), any())).thenReturn(1);
+        when(crypto.decrypt("openid-cipher")).thenReturn("openid-plain");
+        NotifyLog row = log();
+        row.setId(77L);
+
+        service.send(row, Map.of("title", "标题"));
+
+        verify(logMapper).updateById(row);
+        verify(logMapper, never()).insert(row);
+    }
+
+    @Test
     void wechatFailureRestoresReservedQuota() {
         NotifyMpTemplate template = template();
         NotifyWxBinding binding = binding();

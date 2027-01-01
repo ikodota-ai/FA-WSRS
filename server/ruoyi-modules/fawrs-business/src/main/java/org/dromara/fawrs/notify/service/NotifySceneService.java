@@ -4,12 +4,16 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.tenant.helper.TenantHelper;
+import org.dromara.fawrs.notify.catalog.NotifyOwnerScope;
 import org.dromara.fawrs.notify.domain.NotifyReceiver;
 import org.dromara.fawrs.notify.mapper.NotifyReceiverMapper;
+import org.dromara.fawrs.notify.service.NotifyScenePolicyService.EffectivePolicy;
 import org.springframework.stereotype.Service;
 
-import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -19,28 +23,40 @@ public class NotifySceneService {
     private final NotifyDeliveryService deliveryService;
     private final NotifyService notifyService;
     private final NotifyBotService botService;
+    private final NotifySubscriptionService subscriptionService;
+    private final NotifyScenePolicyService policyService;
 
     /**
      * @return true 表示该场景已由新版接收人处理；false 表示调用方继续使用旧回退。
      */
     public boolean sendConfigured(String tenantId, String scene, Map<String, String> params) {
+        EffectivePolicy policy = policyService.effective(tenantId, scene);
+        if (!policy.enabled()) {
+            return true;
+        }
         var receivers = TenantHelper.ignore(() -> receiverMapper.selectList(
             new LambdaQueryWrapper<NotifyReceiver>()
                 .eq(NotifyReceiver::getTenantId, tenantId)
+                .eq(NotifyReceiver::getOwnerScope, NotifyOwnerScope.TENANT)
                 .eq(NotifyReceiver::getStatus, "0")));
-        var matched = receivers.stream()
-            .filter(receiver -> Arrays.stream(receiver.getScenes() == null
-                    ? new String[0] : receiver.getScenes().split(","))
-                .map(String::trim).anyMatch(scene::equals))
-            .toList();
         String title = title(scene);
         String content = notifyService.renderScene(scene, params);
         String batchNo = IdWorker.getIdStr();
-        for (NotifyReceiver receiver : matched) {
-            deliveryService.deliver(tenantId, receiver, batchNo, title, content, scene, null, null);
+        for (NotifyReceiver receiver : receivers) {
+            Set<String> subscribed = subscriptionService.enabledChannels(receiver.getId(), scene);
+            Set<String> allowed = policyService.filterChannels(tenantId, scene, subscribed);
+            if (!allowed.isEmpty()) {
+                deliveryService.deliverChannels(tenantId, receiver, batchNo, title, content,
+                    scene, null, null, allowed);
+            }
         }
-        int bots = botService.sendScene(tenantId, scene, title, content, batchNo);
-        return !matched.isEmpty() || bots > 0;
+        int bots = 0;
+        Set<String> botChannels = policyService.filterChannels(
+            tenantId, scene, Set.of("WECOM_BOT"));
+        if (botChannels.contains("WECOM_BOT")) {
+            bots = botService.sendScene(tenantId, scene, title, content, batchNo);
+        }
+        return !receivers.isEmpty() || policy.explicit() || bots > 0;
     }
 
     private String title(String scene) {

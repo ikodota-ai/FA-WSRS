@@ -5,6 +5,8 @@ import org.dromara.fawrs.notify.domain.NotifyLog;
 import org.dromara.fawrs.notify.service.MpSubscribeService;
 import org.dromara.fawrs.notify.service.NotifyBotService;
 import org.dromara.fawrs.notify.service.NotifyService;
+import org.dromara.fawrs.notify.service.NotifyScenePolicyService;
+import org.dromara.fawrs.notify.service.NotifySubscriptionService;
 import org.dromara.fawrs.qrcode.service.TenantWeworkConfigService;
 import org.dromara.fawrs.qrcode.service.WeworkApiClient;
 import org.dromara.fawrs.risk.domain.QrcodeRiskAlert;
@@ -27,6 +29,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -54,6 +57,8 @@ class RiskNotificationServiceTest {
     @Mock private WeworkApiClient weworkApiClient;
     @Mock private TenantWeworkConfigService weworkConfigService;
     @Mock private IntegrationProperties integrationProperties;
+    @Mock private NotifySubscriptionService subscriptionService;
+    @Mock private NotifyScenePolicyService policyService;
     @InjectMocks private RiskNotificationService notificationService;
 
     @Test
@@ -106,6 +111,22 @@ class RiskNotificationServiceTest {
         verify(alertService, never()).issueLink(any(), anyString(), any());
         verify(deliveryMapper, never()).insert(any(QrcodeRiskDelivery.class));
         verify(alertMapper).updateById(alert);
+    }
+
+    @Test
+    void dispatchSkipsReceiversNotSubscribedToRiskAlerts() {
+        QrcodeRiskAlert alert = alert();
+        alert.setActions("NOTIFY");
+        alert.setNotifyChannels("WECOM");
+        QrcodeRiskRecipient recipient = recipient();
+        recipient.setScenes("low_balance,arrears");
+        when(alertMapper.selectList(any())).thenReturn(List.of(alert));
+        when(recipientMapper.selectList(any())).thenReturn(List.of(recipient));
+
+        notificationService.dispatchPending();
+
+        verify(alertService, never()).issueLink(any(), anyString(), any());
+        verify(deliveryMapper, never()).insert(any(QrcodeRiskDelivery.class));
     }
 
     @Test
@@ -171,6 +192,8 @@ class RiskNotificationServiceTest {
         alert.setNotifyChannels("WECOM_BOT");
         when(alertMapper.selectList(any())).thenReturn(List.of(alert));
         when(recipientMapper.selectList(any())).thenReturn(List.of());
+        when(policyService.filterChannels(eq("100001"), eq("risk_alert"), any()))
+            .thenReturn(Set.of("WECOM_BOT"));
         when(botService.hasEnabledScene("100001", "risk_alert")).thenReturn(true);
         when(alertService.issueLink(eq(201L), eq("100001"), any())).thenReturn("raw-token");
         IntegrationProperties.Qrcode qrcode = org.mockito.Mockito.mock(IntegrationProperties.Qrcode.class);
@@ -182,6 +205,43 @@ class RiskNotificationServiceTest {
         verify(botService).sendScene(eq("100001"), eq("risk_alert"), eq("售后风险预警"),
             org.mockito.ArgumentMatchers.contains("raw-token"), anyString());
         verify(alertMapper).updateById(alert);
+    }
+
+    @Test
+    void historicalNonTenantRecipientIsNeverDelivered() {
+        QrcodeRiskAlert alert = alert();
+        alert.setActions("NOTIFY");
+        alert.setNotifyChannels("WECOM");
+        QrcodeRiskRecipient recipient = recipient();
+        recipient.setOwnerScope("STORE");
+        recipient.setScenes("risk_alert");
+        recipient.setChannels("WECOM");
+        when(alertMapper.selectList(any())).thenReturn(List.of(alert));
+        when(recipientMapper.selectList(any())).thenReturn(List.of(recipient));
+
+        notificationService.dispatchPending();
+
+        verify(subscriptionService, never()).enabledChannels(any(), anyString());
+        verify(alertService, never()).issueLink(any(), anyString(), any());
+        verify(deliveryMapper, never()).insert(any(QrcodeRiskDelivery.class));
+    }
+
+    @Test
+    void policyRemovingSmsPreventsRiskLinkAndDelivery() {
+        QrcodeRiskAlert alert = alert();
+        alert.setActions("NOTIFY");
+        alert.setNotifyChannels("SMS");
+        QrcodeRiskRecipient recipient = recipient();
+        when(alertMapper.selectList(any())).thenReturn(List.of(alert));
+        when(recipientMapper.selectList(any())).thenReturn(List.of(recipient));
+        when(subscriptionService.enabledChannels(301L, "risk_alert")).thenReturn(Set.of("SMS"));
+        when(policyService.filterChannels(eq("100001"), eq("risk_alert"), any()))
+            .thenReturn(Set.of());
+
+        notificationService.dispatchPending();
+
+        verify(alertService, never()).issueLink(any(), anyString(), any());
+        verify(deliveryMapper, never()).insert(any(QrcodeRiskDelivery.class));
     }
 
     private QrcodeRiskAlert alert() {
@@ -198,6 +258,7 @@ class RiskNotificationServiceTest {
         QrcodeRiskRecipient recipient = new QrcodeRiskRecipient();
         recipient.setId(301L);
         recipient.setTenantId("100001");
+        recipient.setOwnerScope("TENANT");
         recipient.setName("负责人");
         recipient.setWecomUserid("zhangsan");
         recipient.setPhone("13800000000");

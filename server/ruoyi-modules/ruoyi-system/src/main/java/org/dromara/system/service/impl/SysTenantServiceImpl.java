@@ -30,6 +30,7 @@ import org.dromara.system.domain.bo.SysTenantBo;
 import org.dromara.system.domain.vo.SysTenantVo;
 import org.dromara.system.mapper.*;
 import org.dromara.system.service.ISysTenantService;
+import org.dromara.system.service.TenantCreatedHook;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
@@ -57,6 +58,7 @@ public class SysTenantServiceImpl implements ISysTenantService {
     private final SysDictTypeMapper dictTypeMapper;
     private final SysDictDataMapper dictDataMapper;
     private final SysConfigMapper configMapper;
+    private final List<TenantCreatedHook> tenantCreatedHooks;
 
     /**
      * 查询租户
@@ -118,6 +120,9 @@ public class SysTenantServiceImpl implements ISysTenantService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Boolean insertByBo(SysTenantBo bo) {
+        if (bo.getAccountCount() == null) {
+            bo.setAccountCount(-1L);
+        }
         SysTenant add = MapstructUtils.convert(bo, SysTenant.class);
 
         // 获取所有租户编号
@@ -125,8 +130,9 @@ public class SysTenantServiceImpl implements ISysTenantService {
             new LambdaQueryWrapper<SysTenant>().select(SysTenant::getTenantId), x -> {
                 return Convert.toStr(x);
             });
-        String tenantId = generateTenantId(tenantIds);
+        String tenantId = resolveTenantId(bo.getTenantId(), tenantIds);
         add.setTenantId(tenantId);
+        bo.setTenantId(tenantId);
         boolean flag = baseMapper.insert(add) > 0;
         if (!flag) {
             throw new ServiceException("创建租户失败");
@@ -216,6 +222,10 @@ public class SysTenantServiceImpl implements ISysTenantService {
             // 新增租户流程定义
             workflowService.syncDef(tenantId);
         }
+        SysTenant created = baseMapper.selectById(bo.getId());
+        for (TenantCreatedHook hook : tenantCreatedHooks) {
+            hook.afterCreated(bo, created);
+        }
         return true;
     }
 
@@ -233,6 +243,24 @@ public class SysTenantServiceImpl implements ISysTenantService {
             return generateTenantId(tenantIds);
         }
         return numbers;
+    }
+
+    private String resolveTenantId(String requestedTenantId, List<String> tenantIds) {
+        String requested = StringUtils.trim(requestedTenantId);
+        if (StringUtils.isBlank(requested)) {
+            return generateTenantId(tenantIds);
+        }
+        if (TenantConstants.DEFAULT_TENANT_ID.equals(requested)) {
+            throw new ServiceException("企业编号 000000 为平台保留编号，请更换");
+        }
+        if (!requested.matches("[A-Za-z0-9_-]{2,20}")) {
+            throw new ServiceException("企业编号须为 2~20 位字母、数字、下划线或短横线");
+        }
+        boolean duplicate = tenantIds.stream().anyMatch(existing -> existing.equalsIgnoreCase(requested));
+        if (duplicate) {
+            throw new ServiceException("企业编号已存在：" + requested);
+        }
+        return requested;
     }
 
     /**
@@ -295,10 +323,21 @@ public class SysTenantServiceImpl implements ISysTenantService {
     @CacheEvict(cacheNames = CacheNames.SYS_TENANT, key = "#bo.tenantId")
     @Override
     public int updateTenantStatus(SysTenantBo bo) {
+        String tenantId = bo.getTenantId();
+        if (StringUtils.isBlank(tenantId) && bo.getId() != null) {
+            SysTenant existing = baseMapper.selectById(bo.getId());
+            tenantId = existing == null ? null : existing.getTenantId();
+        }
         SysTenant tenant = new SysTenant();
         tenant.setId(bo.getId());
         tenant.setStatus(bo.getStatus());
-        return baseMapper.updateById(tenant);
+        int rows = baseMapper.updateById(tenant);
+        if (rows > 0 && StringUtils.isNotBlank(tenantId)) {
+            for (TenantCreatedHook hook : tenantCreatedHooks) {
+                hook.afterStatusChanged(tenantId, bo.getStatus());
+            }
+        }
+        return rows;
     }
 
     /**

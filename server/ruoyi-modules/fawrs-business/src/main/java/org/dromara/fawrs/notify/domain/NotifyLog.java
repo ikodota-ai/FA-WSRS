@@ -37,6 +37,7 @@ public class NotifyLog {
     @TableId(type = IdType.AUTO)
     private Long id;
     private String batchNo;
+    private String dedupeKey;
     private String tenantId;
     private String scene;
     private String channel;

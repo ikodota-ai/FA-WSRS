@@ -126,6 +126,7 @@ public class DemoModeService {
         }
         String value = TenantHelper.ignore(() -> {
             SysConfig row = configMapper.selectOne(new LambdaQueryWrapper<SysConfig>()
+                .eq(SysConfig::getTenantId, "000000")
                 .eq(SysConfig::getConfigKey, key).last("limit 1"));
             return row == null ? "" : StringUtils.blankToDefault(row.getConfigValue(), "");
         });

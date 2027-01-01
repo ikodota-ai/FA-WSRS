@@ -9,6 +9,7 @@ import org.dromara.fawrs.identity.StoreLoginUser;
 import org.dromara.fawrs.org.mapper.MerchantMapper;
 import org.dromara.fawrs.org.mapper.SalespersonMapper;
 import org.dromara.fawrs.org.mapper.StoreMapper;
+import org.dromara.fawrs.subscription.RenewalModeGuard;
 import org.dromara.system.domain.SysUser;
 import org.dromara.system.domain.vo.SysTenantVo;
 import org.dromara.system.mapper.SysUserMapper;
@@ -55,6 +56,7 @@ class EmployeeStoreAuthServiceTest {
     @Mock private ISysTenantService tenantService;
     @Mock private RedissonClient redissonClient;
     @Mock private RBucket<Integer> retryBucket;
+    @Mock private RenewalModeGuard renewalModeGuard;
 
     @InjectMocks private StoreAuthService authService;
 

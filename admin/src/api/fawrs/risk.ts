@@ -138,6 +138,10 @@ export function listRiskRecipients(): AxiosPromise<RiskRecipientVO[]> {
   return request({ url: '/fawrs/risk/recipients', method: 'get' });
 }
 
+export function listRiskPrincipals(keyword?: string): AxiosPromise<any[]> {
+  return request({ url: '/fawrs/risk/principals', method: 'get', params: { keyword } });
+}
+
 export function saveRiskRecipient(data: RiskRecipientVO): AxiosPromise<RiskRecipientVO> {
   return request({ url: '/fawrs/risk/recipients', method: 'post', data });
 }

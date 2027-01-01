@@ -57,6 +57,8 @@ class TenantExpiryIntegrationTest {
     @Autowired
     private TenantExpiryService tenantExpiryService;
     @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    @Autowired
     private org.springframework.cache.CacheManager cacheManager;
 
     /**
@@ -136,13 +138,16 @@ class TenantExpiryIntegrationTest {
     }
 
     @Test
-    @DisplayName("到期巡检：昨天到期→自动停用→登录被框架拒绝（tenant.blocked）")
+    @DisplayName("到期巡检：超过 7 天宽限才自动停用并标记 EXPIRED")
     void autoDisableExpired() throws Exception {
-        setExpire("100002", -1);
+        setExpire("100002", -8);
         assertEquals("0", tenantStatus("100002"), "巡检前正常");
 
         tenantExpiryService.scheduledDisableExpired();
-        assertEquals("1", tenantStatus("100002"), "到期应自动停用");
+        assertEquals("1", tenantStatus("100002"), "超过宽限期应自动停用");
+        assertEquals("EXPIRED", jdbcTemplate.queryForObject(
+            "select disabled_reason from tenant_billing_config where tenant_id='100002'", String.class),
+            "应记录自动停用原因");
 
         MvcResult result = mockMvc.perform(post("/auth/login")
                 .header("clientid", ADMIN_CLIENT_ID)
@@ -152,6 +157,16 @@ class TenantExpiryIntegrationTest {
             .andExpect(status().isOk()).andReturn();
         JsonNode root = objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
         assertNotEquals(200, root.at("/code").asInt(), "停用租户登录应被拒：" + root);
+    }
+
+    @Test
+    @DisplayName("到期巡检：宽限期内不自动停用")
+    void gracePeriodKeepsTenantActive() {
+        setExpire("100002", -1);
+
+        tenantExpiryService.scheduledDisableExpired();
+
+        assertEquals("0", tenantStatus("100002"), "昨天到期仍在 7 天宽限期内，不应停用");
     }
 
     @Test

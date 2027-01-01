@@ -3,7 +3,10 @@
     <el-card shadow="hover">
       <template #header>
         <div class="card-head">
-          <span>充值档位</span>
+          <div>
+            <span class="font-semibold">按件充值档位</span>
+            <span class="ml-2 text-xs text-gray-500">ITEM 企业按销售件数扣费，退货按规则返件。</span>
+          </div>
           <el-button type="primary" icon="Plus" @click="openEdit(null)">新增档位</el-button>
         </div>
       </template>

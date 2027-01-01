@@ -92,7 +92,7 @@ public final class SaleReturnCodePlanner {
             if (!codeManaged && !values.isEmpty()) {
                 throw new ServiceException("该商品不属于本单可退溯源码范围：" + values.get(0));
             }
-            if (values.size() != qty) {
+            if (codeManaged && values.size() != qty) {
                 throw new ServiceException("退货码数量(" + values.size() + ")必须与退货数量(" + qty
                     + ")一致（明细 " + itemId + "）");
             }

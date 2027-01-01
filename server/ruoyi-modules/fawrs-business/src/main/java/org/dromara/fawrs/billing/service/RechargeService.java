@@ -16,6 +16,7 @@ import org.dromara.fawrs.billing.mapper.BillingFlowMapper;
 import org.dromara.fawrs.billing.mapper.PayOrderMapper;
 import org.dromara.fawrs.billing.mapper.RechargePackageMapper;
 import org.dromara.fawrs.integration.pay.PayService;
+import org.dromara.fawrs.subscription.ServiceRenewalOrderService;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +38,7 @@ public class RechargeService {
     private final BillingService billingService;
     private final PayService payService;
     private final BillingNotifyService billingNotifyService;
+    private final ServiceRenewalOrderService serviceRenewalOrderService;
 
     /**
      * 上架档位（批发商充值页/续费 H5）
@@ -108,6 +110,13 @@ public class RechargeService {
         } catch (DuplicateKeyException e) {
             // transaction_id 唯一：另一回调已入账
             log.info("[RECHARGE] 微信单号唯一冲突，按幂等处理 txn={}", transactionId);
+            return order;
+        }
+
+        if ("SERVICE_RENEW".equals(order.getOrderType())) {
+            serviceRenewalOrderService.creditPaid(order);
+            log.info("[SERVICE-RENEW] 到账 orderNo={} tenant={} months={}", outTradeNo,
+                order.getTenantId(), order.getServiceMonths());
             return order;
         }
 

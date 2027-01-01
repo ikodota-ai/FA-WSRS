@@ -10,6 +10,7 @@ import org.dromara.common.core.utils.ServletUtils;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.mybatis.core.page.TableDataInfo;
 import org.dromara.common.satoken.utils.LoginHelper;
+import org.dromara.fawrs.notify.service.NotifyDirectoryService;
 import org.dromara.fawrs.risk.domain.QrcodeRiskAlert;
 import org.dromara.fawrs.risk.domain.QrcodeRiskConfig;
 import org.dromara.fawrs.risk.domain.QrcodeRiskRecipient;
@@ -56,6 +57,14 @@ public class RiskController {
     public R<QrcodeRiskConfig> saveConfig(@RequestBody QrcodeRiskConfig body) {
         requireEnterpriseScope();
         return R.ok(configService.save(LoginHelper.getTenantId(), body));
+    }
+
+    @SaCheckPermission("fawrs:risk:recipient")
+    @GetMapping("/principals")
+    public R<List<NotifyDirectoryService.ResolvedPrincipal>> principals(
+        @RequestParam(required = false) String keyword) {
+        requireEnterpriseScope();
+        return R.ok(recipientService.internalPrincipalOptions(LoginHelper.getTenantId(), keyword));
     }
 
     @SaCheckPermission("fawrs:risk:recipient")

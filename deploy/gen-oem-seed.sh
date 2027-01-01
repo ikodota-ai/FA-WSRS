@@ -27,8 +27,9 @@ echo "[oem-seed] 导入业务迁移 V*.sql（版本序）"
 last_version=0
 for i in $(seq 1 "$MAX_VERSION"); do
   f="$(ls "$ROOT"/server/script/sql/fawrs/V${i}__*.sql 2>/dev/null | head -1 || true)"
-  [ -z "$f" ] && [ "$i" -gt 1 ] && break
-  [ -z "$f" ] && continue
+  if [ -z "$f" ]; then
+    continue
+  fi
   echo "  -> $(basename "$f")"
   "$MYSQL" "${CONN[@]}" "$SCHEMA" < "$f"
   last_version="$i"

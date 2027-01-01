@@ -2,11 +2,14 @@ package org.dromara.fawrs.notify;
 
 import org.dromara.common.satoken.utils.LoginHelper;
 import org.dromara.fawrs.notify.controller.NotifyCenterController;
+import org.dromara.fawrs.notify.catalog.NotifySceneCatalog;
 import org.dromara.fawrs.notify.service.MpSubscribeService;
 import org.dromara.fawrs.notify.service.NotifyBotService;
 import org.dromara.fawrs.notify.service.NotifyDeliveryService;
 import org.dromara.fawrs.notify.service.NotifyDirectoryService;
 import org.dromara.fawrs.notify.service.NotifyReceiverService;
+import org.dromara.fawrs.notify.service.NotifyPreferenceService;
+import org.dromara.fawrs.notify.service.NotifyScenePolicyService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -38,6 +41,8 @@ class NotifyCenterControllerTest {
     @Mock private NotifyDeliveryService deliveryService;
     @Mock private NotifyBotService botService;
     @Mock private MpSubscribeService subscribeService;
+    @Mock private NotifyPreferenceService preferenceService;
+    @Mock private NotifyScenePolicyService policyService;
 
     private MockedStatic<LoginHelper> loginHelper;
     private NotifyCenterController controller;
@@ -47,12 +52,20 @@ class NotifyCenterControllerTest {
         loginHelper = mockStatic(LoginHelper.class);
         loginHelper.when(LoginHelper::getTenantId).thenReturn("100001");
         controller = new NotifyCenterController(directoryService, receiverService,
-            deliveryService, botService, subscribeService);
+            deliveryService, botService, subscribeService, preferenceService,
+            policyService, new NotifySceneCatalog());
     }
 
     @AfterEach
     void tearDown() {
         loginHelper.close();
+    }
+
+    @Test
+    void principalOptionsOnlyExposeTenantSysUsers() {
+        controller.principals("SALESPERSON", "张");
+
+        verify(directoryService).options("100001", "SYS_USER", "张");
     }
 
     @Test

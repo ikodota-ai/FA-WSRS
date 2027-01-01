@@ -4,6 +4,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.redis.utils.RedisUtils;
+import org.dromara.fawrs.demo.showcase.DemoShowcaseSeeder;
+import org.dromara.fawrs.demo.showcase.DemoShowcaseDb;
+import org.dromara.common.core.exception.ServiceException;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
@@ -34,6 +37,7 @@ public class DemoResetService {
     private final DemoModeService demoModeService;
     private final DataSource dataSource;
     private final JdbcTemplate jdbcTemplate;
+    private final DemoShowcaseSeeder showcaseSeeder;
 
     /**
      * 每分钟巡检是否到点重置（reset 模式）
@@ -68,33 +72,46 @@ public class DemoResetService {
         }
         long start = System.currentTimeMillis();
         try {
-            ClassPathResource seed = new ClassPathResource(SEED_SCRIPT);
-            if (!seed.exists()) {
-                log.error("[DEMO] 演示种子缺失 {}（重置跳过）", SEED_SCRIPT);
-                return 0;
+            boolean showcase = demoModeService.demoTenants().contains(DemoShowcaseDb.TENANT_ID);
+            if (showcase) {
+                showcaseSeeder.seed();
             }
-            try (Connection connection = dataSource.getConnection()) {
-                boolean autoCommit = connection.getAutoCommit();
-                connection.setAutoCommit(false);
-                try {
-                    ScriptUtils.executeSqlScript(connection, seed);
-                    connection.commit();
-                } catch (Exception e) {
-                    connection.rollback();
-                    throw e;
-                } finally {
-                    connection.setAutoCommit(autoCommit);
-                }
+            if (demoModeService.demoTenants().stream().anyMatch(id -> !DemoShowcaseDb.TENANT_ID.equals(id))) {
+                resetLegacySql();
             }
             RedisUtils.setCacheObject(LAST_RESET_KEY, LocalDate.now().toString(), Duration.ofDays(2));
             clearDemoCache();
             log.info("[DEMO] 演示数据已重置（{}，耗时 {}ms）", trigger, System.currentTimeMillis() - start);
             return 1;
+        } catch (ServiceException e) {
+            log.error("[DEMO] 演示重置被阻止（{}）：{}", trigger, e.getMessage());
+            throw e;
         } catch (Exception e) {
             log.error("[DEMO] 演示数据重置失败（{}）：{}", trigger, e.getMessage(), e);
             return 0;
         } finally {
             RedisUtils.deleteObject(RESET_LOCK_KEY);
+        }
+    }
+
+    private void resetLegacySql() throws Exception {
+        ClassPathResource seed = new ClassPathResource(SEED_SCRIPT);
+        if (!seed.exists()) {
+            log.error("[DEMO] 演示种子缺失 {}（重置跳过）", SEED_SCRIPT);
+            return;
+        }
+        try (Connection connection = dataSource.getConnection()) {
+            boolean autoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+            try {
+                ScriptUtils.executeSqlScript(connection, seed);
+                connection.commit();
+            } catch (Exception e) {
+                connection.rollback();
+                throw e;
+            } finally {
+                connection.setAutoCommit(autoCommit);
+            }
         }
     }
 

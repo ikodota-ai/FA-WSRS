@@ -61,6 +61,7 @@ curl http://localhost:8081/system/user/getInfo \
 - **Token 请求头**：sa-token 配置 `token-prefix: Bearer`（common-satoken.yml 内置），所有受保护接口必须带 `Authorization: Bearer <token>` + `clientid` 头（与 token 内 clientid 一致，否则 401）。门店端 clientid 固定 `fawrsapp`。
 - **跑测试**：根 pom 默认 `skipTests=true` 且 surefire 按 `<groups>${profiles.active}</groups>` 过滤 JUnit5 标签。测试类必须加 `@Tag("dev")`；命令：`mvn -P dev -pl <module> -am test -Dtest=XxxTest -DskipTests=false -Dsurefire.failIfNoSpecifiedTests=false`。
 - **集成测试环境**：`ruoyi-admin/src/test/resources/application-test.yml`（库 `fawrs_test`、Redis db 1）；种子/清理脚本 `src/test/resources/sql/`（密码统一 123456，bcrypt 哈希可用 `htpasswd -nbB u 123456` 生成，hutool 兼容 `$2y$`）。
+- **测试库与 RDS 隧道无关**：集成测试固定连接 `localhost:3306/fawrs_test`；即使本机开着 `13307` 的 RDS 隧道，也不会自动使用。RDS 已执行某个 V 版本迁移，不代表本地 `fawrs_test` 已同步；遇到表或字段不存在时，应先核对并迁移本地测试库。
 - **租户拦截器（PlusTenantLineHandler）**：所有未排除表都会被自动追加 tenant_id 条件——**业务表必须建 tenant_id 列**（含 sale_order_item / sale_order_salesperson 等子表，否则 INSERT 报 Unknown column）；平台级表（factory）列入 `tenant.excludes`。
 - **编码全局唯一**：merchant.code / store.code 全局唯一索引（uk_merchant_code / uk_store_code），service 层用 `TenantHelper.ignore` 全局查重；条码仍是租户内唯一（uk_barcode_tenant）。
 - **分页**：`PageQuery` 字段默认 null，必须用 `pageQuery.build()`（自带默认 1/10），禁止 `new Page<>(pageQuery.getPageNum(), ...)`。

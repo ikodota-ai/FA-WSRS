@@ -16,6 +16,29 @@ export interface SubscribeOption {
   templateId: string;
 }
 
+export interface NotifyPreferenceScene {
+  scene: string;
+  name: string;
+  description?: string;
+  ownerScope: string;
+  frequency?: string;
+  configurable: boolean;
+  enabled: boolean;
+  channels: string[];
+  allowedChannels: string[];
+  digestTime?: string | null;
+  mpAuthorized?: boolean;
+  editable?: boolean;
+}
+
+export interface NotifyPreferenceView {
+  ownerScope: string;
+  ownerId: number;
+  selectedStoreId?: number | null;
+  stores: Array<{ id: number; code?: string; name?: string }>;
+  scenes: NotifyPreferenceScene[];
+}
+
 export function pageNotifyMessages(query: { pageNum: number; pageSize: number; unreadOnly?: boolean }): Promise<TableData<NotifyMessage>> {
   const params = new URLSearchParams();
   params.set('pageNum', String(query.pageNum));
@@ -42,4 +65,18 @@ export function getSubscribeOptions(): Promise<SubscribeOption[]> {
 
 export function bindNotifySubscribe(code: string, scenes: Record<string, string>): Promise<{ accepted: number }> {
   return request<{ accepted: number }>({ url: '/store-api/notify/subscribe', method: 'POST', data: { code, scenes } });
+}
+
+export function getNotifyPreferences(storeId?: number): Promise<NotifyPreferenceView> {
+  const query = storeId ? `?storeId=${storeId}` : '';
+  return request<NotifyPreferenceView>({ url: `/store-api/notify/preferences${query}` });
+}
+
+export function saveNotifyPreference(data: {
+  storeId?: number;
+  scene: string;
+  enabled: boolean;
+  channels: string[];
+}): Promise<NotifyPreferenceView> {
+  return request<NotifyPreferenceView>({ url: '/store-api/notify/preferences', method: 'PUT', data });
 }

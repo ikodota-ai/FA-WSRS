@@ -67,6 +67,19 @@ export const constantRoutes: RouteRecordRaw[] = [
     meta: { title: '续费充值' }
   },
   {
+    path: '/fawrs/subscription',
+    component: Layout,
+    hidden: true,
+    children: [
+      {
+        path: '',
+        component: () => import('@/views/fawrs/subscription/index.vue'),
+        name: 'FawrsSubscription',
+        meta: { title: '服务订阅与续费' }
+      }
+    ]
+  },
+  {
     path: '/:pathMatch(.*)*',
     component: () => import('@/views/error/404.vue'),
     hidden: true

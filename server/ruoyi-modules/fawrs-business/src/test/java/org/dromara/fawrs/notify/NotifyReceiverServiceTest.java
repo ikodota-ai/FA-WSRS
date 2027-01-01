@@ -2,12 +2,14 @@ package org.dromara.fawrs.notify;
 
 import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.tenant.helper.TenantHelper;
+import org.dromara.fawrs.notify.catalog.NotifySceneCatalog;
 import org.dromara.fawrs.notify.domain.NotifyPrincipal;
 import org.dromara.fawrs.notify.domain.NotifyReceiver;
 import org.dromara.fawrs.notify.mapper.NotifyReceiverMapper;
 import org.dromara.fawrs.notify.service.NotifyDirectoryService;
 import org.dromara.fawrs.notify.service.NotifyReceiverService;
 import org.dromara.fawrs.notify.service.NotifySensitive;
+import org.dromara.fawrs.notify.service.NotifySubscriptionService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -36,6 +38,7 @@ class NotifyReceiverServiceTest {
 
     @Mock private NotifyReceiverMapper receiverMapper;
     @Mock private NotifyDirectoryService directoryService;
+    @Mock private NotifySubscriptionService subscriptionService;
 
     private MockedStatic<TenantHelper> tenantHelper;
     private NotifyReceiverService receiverService;
@@ -45,7 +48,8 @@ class NotifyReceiverServiceTest {
         tenantHelper = mockStatic(TenantHelper.class);
         tenantHelper.when(() -> TenantHelper.ignore(any(Supplier.class)))
             .thenAnswer(invocation -> ((Supplier<?>) invocation.getArgument(0)).get());
-        receiverService = new NotifyReceiverService(receiverMapper, directoryService);
+        receiverService = new NotifyReceiverService(receiverMapper, directoryService,
+            subscriptionService, new NotifySceneCatalog());
     }
 
     @AfterEach
@@ -54,14 +58,19 @@ class NotifyReceiverServiceTest {
     }
 
     @Test
-    void boundPrincipalTargetsComeFromDirectoryInsteadOfRequestBody() {
-        when(directoryService.resolve("100001", NotifyPrincipal.SALESPERSON, 88L))
+    void boundSysUserContactsComeFromDirectoryAndDisplayNameCanBeCustomized() {
+        when(directoryService.resolve("100001", NotifyPrincipal.SYS_USER, 88L))
             .thenReturn(new NotifyDirectoryService.ResolvedPrincipal(
-                NotifyPrincipal.SALESPERSON, 88L, "店员甲", "13800000000", "zhangsan", "测试门店"));
+                NotifyPrincipal.SYS_USER, 88L, "财务甲", "13800000000", "zhangsan", "财务"));
+        when(receiverMapper.insert(any(NotifyReceiver.class))).thenAnswer(invocation -> {
+            NotifyReceiver row = invocation.getArgument(0);
+            row.setId(70L);
+            return 1;
+        });
         NotifyReceiver body = new NotifyReceiver();
-        body.setPrincipalType(NotifyPrincipal.SALESPERSON);
+        body.setPrincipalType(NotifyPrincipal.SYS_USER);
         body.setPrincipalId(88L);
-        body.setName("伪造姓名");
+        body.setName("售后风控值班人");
         body.setPhone("13900000000");
         body.setWecomUserid("fake-user");
         body.setChannels("SMS,WECOM");
@@ -71,10 +80,27 @@ class NotifyReceiverServiceTest {
 
         ArgumentCaptor<NotifyReceiver> captor = ArgumentCaptor.forClass(NotifyReceiver.class);
         verify(receiverMapper).insert(captor.capture());
-        assertEquals("店员甲", captor.getValue().getName());
+        assertEquals("售后风控值班人", captor.getValue().getName());
         assertEquals("13800000000", captor.getValue().getPhone());
         assertEquals("zhangsan", captor.getValue().getWecomUserid());
         assertEquals("risk_alert", captor.getValue().getScenes());
+        assertEquals("TENANT", captor.getValue().getOwnerScope());
+    }
+
+    @Test
+    void tenantCannotCreateMerchantStoreOrSalespersonReceivers() {
+        for (String type : List.of(NotifyPrincipal.MERCHANT, NotifyPrincipal.STORE,
+            NotifyPrincipal.SALESPERSON)) {
+            NotifyReceiver body = new NotifyReceiver();
+            body.setPrincipalType(type);
+            body.setPrincipalId(88L);
+            body.setName("越权接收人");
+            body.setChannels("IN_APP");
+
+            ServiceException error = assertThrows(ServiceException.class,
+                () -> receiverService.save("100001", body));
+            assert error.getMessage().contains("企业不能代为固定订阅");
+        }
     }
 
     @Test
@@ -97,6 +123,7 @@ class NotifyReceiverServiceTest {
         NotifyReceiver existing = new NotifyReceiver();
         existing.setId(7L);
         existing.setTenantId("100001");
+        existing.setOwnerScope("TENANT");
         existing.setName("财务");
         existing.setMpOpenid("openid-plain-value-123456");
         when(receiverMapper.selectOne(any())).thenReturn(existing);

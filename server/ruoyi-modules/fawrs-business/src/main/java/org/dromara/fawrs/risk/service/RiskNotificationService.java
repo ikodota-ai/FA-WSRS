@@ -7,6 +7,7 @@ import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.tenant.helper.TenantHelper;
 import org.dromara.fawrs.integration.IntegrationProperties;
+import org.dromara.fawrs.notify.catalog.NotifyOwnerScope;
 import org.dromara.fawrs.notify.domain.NotifyLog;
 import org.dromara.fawrs.notify.domain.NotifyPrincipal;
 import org.dromara.fawrs.notify.service.NotifyInboxService;
@@ -14,6 +15,8 @@ import org.dromara.fawrs.notify.service.NotifyLinkPolicy;
 import org.dromara.fawrs.notify.service.MpSubscribeService;
 import org.dromara.fawrs.notify.service.NotifyBotService;
 import org.dromara.fawrs.notify.service.NotifyService;
+import org.dromara.fawrs.notify.service.NotifyScenePolicyService;
+import org.dromara.fawrs.notify.service.NotifySubscriptionService;
 import org.dromara.fawrs.qrcode.domain.TenantWeworkConfig;
 import org.dromara.fawrs.qrcode.service.TenantWeworkConfigService;
 import org.dromara.fawrs.qrcode.service.WeworkApiClient;
@@ -26,6 +29,8 @@ import org.dromara.fawrs.risk.mapper.QrcodeRiskRecipientMapper;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +55,8 @@ public class RiskNotificationService {
     private final WeworkApiClient weworkApiClient;
     private final TenantWeworkConfigService weworkConfigService;
     private final IntegrationProperties integrationProperties;
+    private final NotifySubscriptionService subscriptionService;
+    private final NotifyScenePolicyService policyService;
 
     public void dispatchPending() {
         LocalDateTime now = LocalDateTime.now();
@@ -114,18 +121,39 @@ public class RiskNotificationService {
             return;
         }
         var config = configService.get(alert.getTenantId());
-        List<QrcodeRiskRecipient> recipients = recipientMapper.selectList(
+        List<QrcodeRiskRecipient> configuredRecipients = recipientMapper.selectList(
             new LambdaQueryWrapper<QrcodeRiskRecipient>()
                 .eq(QrcodeRiskRecipient::getTenantId, alert.getTenantId())
+                .eq(QrcodeRiskRecipient::getOwnerScope, NotifyOwnerScope.TENANT)
                 .eq(QrcodeRiskRecipient::getStatus, "0")
                 .orderByAsc(QrcodeRiskRecipient::getId));
         Set<String> channels = escalation ? Set.of(QrcodeRiskAlert.CHANNEL_SMS)
             : RiskPolicy.actions(alert.getNotifyChannels());
-        boolean botEnabled = channels.contains(QrcodeRiskAlert.CHANNEL_WECOM_BOT)
+        Map<Long, Set<String>> allowedByRecipient = new LinkedHashMap<>();
+        List<QrcodeRiskRecipient> recipients = new ArrayList<>();
+        for (QrcodeRiskRecipient recipient : configuredRecipients) {
+            if (!NotifyOwnerScope.TENANT.equals(recipient.getOwnerScope())) {
+                continue;
+            }
+            Set<String> subscribed = subscriptionService.enabledChannels(
+                recipient.getId(), SCENE_RISK_ALERT);
+            Set<String> requested = channels.stream()
+                .filter(subscribed::contains)
+                .collect(java.util.stream.Collectors.toSet());
+            Set<String> allowed = policyService.filterChannels(
+                alert.getTenantId(), SCENE_RISK_ALERT, requested);
+            allowedByRecipient.put(recipient.getId(), allowed);
+            recipients.add(recipient);
+        }
+        boolean botAllowed = channels.contains(QrcodeRiskAlert.CHANNEL_WECOM_BOT)
+            && policyService.filterChannels(alert.getTenantId(), SCENE_RISK_ALERT,
+                Set.of(QrcodeRiskAlert.CHANNEL_WECOM_BOT))
+                .contains(QrcodeRiskAlert.CHANNEL_WECOM_BOT);
+        boolean botEnabled = botAllowed
             && botService.hasEnabledScene(alert.getTenantId(), SCENE_RISK_ALERT);
-        boolean hasDeliverableTarget = botEnabled || recipients.stream().anyMatch(recipient -> channels.stream()
-            .anyMatch(channel -> supports(recipient, channel)
-                && StringUtils.isNotBlank(target(recipient, channel))));
+        boolean hasDeliverableTarget = botEnabled || recipients.stream().anyMatch(recipient ->
+            allowedByRecipient.getOrDefault(recipient.getId(), Set.of()).stream()
+            .anyMatch(channel -> StringUtils.isNotBlank(target(recipient, channel))));
         String url = null;
         if (hasDeliverableTarget) {
             String rawToken = alertService.issueLink(alert.getId(), alert.getTenantId(), now);
@@ -133,8 +161,8 @@ public class RiskNotificationService {
         }
         if (url != null) {
             for (QrcodeRiskRecipient recipient : recipients) {
-                for (String channel : channels) {
-                    if (!supports(recipient, channel) || StringUtils.isBlank(target(recipient, channel))) {
+                for (String channel : allowedByRecipient.getOrDefault(recipient.getId(), Set.of())) {
+                    if (StringUtils.isBlank(target(recipient, channel))) {
                         continue;
                     }
                     deliver(alert, recipient, channel, url, escalation, now);
@@ -280,10 +308,6 @@ public class RiskNotificationService {
         } catch (Exception e) {
             return null;
         }
-    }
-
-    private boolean supports(QrcodeRiskRecipient recipient, String channel) {
-        return RiskPolicy.actions(recipient.getChannels()).contains(channel);
     }
 
     private String handleUrl(String rawToken) {

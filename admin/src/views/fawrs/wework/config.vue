@@ -292,6 +292,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { ElMessage, UploadFile } from 'element-plus';
 import { getWeworkConfig, saveWeworkConfig, testWeworkConnection, uploadWeworkPayCert, WeworkMember } from '@/api/fawrs/weworkConfig';
 import { formatWeworkBoundInfo, formatWeworkMemberLabel, mergeWeworkMembers } from '@/utils/wecomMember';
@@ -300,7 +301,9 @@ import { mergeContactUserids, splitContactUserids } from './contactOptions';
 
 type ConfigSection = 'basic' | 'contact' | 'payout';
 
-const activeTab = ref<ConfigSection>('basic');
+const route = useRoute();
+const requestedSection = String(route.query.tab || 'basic');
+const activeTab = ref<ConfigSection>(['basic', 'contact', 'payout'].includes(requestedSection) ? (requestedSection as ConfigSection) : 'basic');
 const savingSection = ref<ConfigSection>();
 const testingConnection = ref(false);
 const certUploading = ref(false);

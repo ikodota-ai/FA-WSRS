@@ -12,7 +12,12 @@ import org.dromara.fawrs.notify.domain.NotifyLog;
 import org.dromara.fawrs.notify.domain.TenantNotify;
 import org.dromara.fawrs.notify.mapper.NotifyLogMapper;
 import org.dromara.fawrs.notify.mapper.TenantNotifyMapper;
+import org.dromara.fawrs.notify.service.MpSubscribeService;
+import org.dromara.fawrs.notify.service.NotifyBotService;
 import org.dromara.fawrs.notify.service.NotifyService;
+import org.dromara.fawrs.qrcode.domain.TenantWeworkConfig;
+import org.dromara.fawrs.qrcode.service.TenantWeworkConfigService;
+import org.dromara.fawrs.qrcode.service.WeworkApiClient;
 import org.dromara.fawrs.scope.PlatformScopeService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,11 +37,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doAnswer;
 
 @ExtendWith(MockitoExtension.class)
 @Tag("dev")
@@ -48,8 +56,13 @@ class NotifyServiceSendDirectTest {
     @Mock private TenantContactMapper contactMapper;
     @Mock private ObjectProvider<SmsService> smsProvider;
     @Mock private ObjectProvider<MpPlatformService> mpProvider;
+    @Mock private MpPlatformService mpPlatformService;
     @Mock private PlatformScopeService platformScopeService;
     @Mock private SmsService smsService;
+    @Mock private MpSubscribeService mpSubscribeService;
+    @Mock private NotifyBotService botService;
+    @Mock private TenantWeworkConfigService weworkConfigService;
+    @Mock private WeworkApiClient weworkApiClient;
 
     private MockedStatic<TenantHelper> tenantHelper;
     private NotifyService notifyService;
@@ -65,7 +78,8 @@ class NotifyServiceSendDirectTest {
                 return null;
             });
         notifyService = new NotifyService(logMapper, tenantNotifyMapper, configMapper, contactMapper,
-            smsProvider, mpProvider, new ObjectMapper(), platformScopeService);
+            smsProvider, mpProvider, new ObjectMapper(), platformScopeService,
+            mpSubscribeService, botService, weworkConfigService, weworkApiClient);
     }
 
     @AfterEach
@@ -82,6 +96,18 @@ class NotifyServiceSendDirectTest {
 
         verify(logMapper).insert(row);
         verify(logMapper, never()).updateById(any(NotifyLog.class));
+    }
+
+    @Test
+    void directSendRecognizesUppercaseWechatMpChannel() {
+        when(mpProvider.getIfAvailable()).thenReturn(mpPlatformService);
+
+        NotifyLog row = notifyService.sendDirect("100001", NotifyLog.SCENE_ARREARS,
+            "WECHAT_MP", "openid-1", Map.of("content", "测试"));
+
+        assertEquals(NotifyLog.STATUS_SUCCESS, row.getStatus());
+        verify(mpPlatformService).sendTemplateMessage(eq("openid-1"), eq(""), anyMap());
+        verify(smsProvider, never()).getIfAvailable();
     }
 
     @Test
@@ -132,5 +158,83 @@ class NotifyServiceSendDirectTest {
 
         assertTrue(oldChannel.getTarget().contains("*"));
         assertTrue(newChannel.getTarget().contains("*"));
+    }
+
+    @Test
+    void resendWeworkKeepsUseridAndNeverFallsBackToSms() {
+        NotifyLog row = failedRow(NotifyLog.CHANNEL_WECOM, "zhangsan");
+        when(logMapper.selectById(1L)).thenReturn(row);
+        TenantWeworkConfig config = new TenantWeworkConfig();
+        config.setCorpId("corp");
+        config.setCorpSecretEnc("secret");
+        config.setAgentId("100001");
+        when(weworkConfigService.getByTenant("100001")).thenReturn(config);
+
+        notifyService.resend(1L, null);
+
+        assertEquals("zhangsan", row.getTarget());
+        assertEquals(NotifyLog.STATUS_SUCCESS, row.getStatus());
+        verify(weworkApiClient).sendApplicationText(config, "zhangsan", "正文");
+        verify(tenantNotifyMapper, never()).selectOne(any());
+        verify(smsProvider, never()).getIfAvailable();
+        verify(logMapper).updateById(row);
+    }
+
+    @Test
+    void resendMpSubscribeUsesSubscriptionService() {
+        NotifyLog row = failedRow(NotifyLog.CHANNEL_MP_SUBSCRIBE, "SYS_USER:9");
+        when(logMapper.selectById(1L)).thenReturn(row);
+        doAnswer(invocation -> {
+            NotifyLog current = invocation.getArgument(0);
+            current.setStatus(NotifyLog.STATUS_SUCCESS);
+            return current;
+        }).when(mpSubscribeService).send(any(NotifyLog.class), any());
+
+        notifyService.resend(1L, null);
+
+        verify(mpSubscribeService).send(row, Map.of());
+        verify(smsProvider, never()).getIfAvailable();
+    }
+
+    @Test
+    void resendBotDelegatesToBotService() {
+        NotifyLog row = failedRow(NotifyLog.CHANNEL_WECOM_BOT, "bot:7");
+        when(logMapper.selectById(1L)).thenReturn(row);
+
+        notifyService.resend(1L, null);
+
+        verify(botService).resend(row);
+        verify(smsProvider, never()).getIfAvailable();
+    }
+
+    @Test
+    void resendInAppMakesTheExistingMessageVisibleAgain() {
+        NotifyLog row = failedRow(NotifyLog.CHANNEL_IN_APP, "SYS_USER:9");
+        row.setPrincipalType("SYS_USER");
+        row.setPrincipalId(9L);
+        when(logMapper.selectById(1L)).thenReturn(row);
+
+        notifyService.resend(1L, null);
+
+        assertEquals(NotifyLog.STATUS_SUCCESS, row.getStatus());
+        assertEquals(null, row.getError());
+        verify(logMapper).updateById(row);
+        verify(smsProvider, never()).getIfAvailable();
+    }
+
+    private NotifyLog failedRow(String channel, String target) {
+        NotifyLog row = new NotifyLog();
+        row.setId(1L);
+        row.setTenantId("100001");
+        row.setScene("risk_alert");
+        row.setChannel(channel);
+        row.setTarget(target);
+        row.setTitle("标题");
+        row.setContent("正文");
+        row.setStatus(NotifyLog.STATUS_FAIL);
+        row.setError("old error");
+        row.setRetryCount(0);
+        row.setParams("{}");
+        return row;
     }
 }

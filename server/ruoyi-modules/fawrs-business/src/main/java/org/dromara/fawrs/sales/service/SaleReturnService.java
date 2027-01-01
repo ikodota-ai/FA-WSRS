@@ -9,6 +9,7 @@ import org.dromara.common.mybatis.core.page.TableDataInfo;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.dromara.fawrs.billing.domain.BillingFlow;
 import org.dromara.fawrs.billing.service.BillingService;
+import org.dromara.fawrs.subscription.TenantSubscriptionService;
 import org.dromara.fawrs.identity.StoreIdentities;
 import org.dromara.fawrs.identity.StoreLoginUser;
 import org.dromara.fawrs.org.service.WarehouseAccessService;
@@ -66,6 +67,7 @@ public class SaleReturnService {
     private final SaleOrderItemMapper saleOrderItemMapper;
     private final ErpPushService erpPushService;
     private final BillingService billingService;
+    private final TenantSubscriptionService tenantSubscriptionService;
     private final QrcodeReportService qrcodeReportService;
     private final SaleOrderQrcodeMapper orderQrcodeMapper;
     private final QrcodeCodeCycleMapper cycleMapper;
@@ -170,8 +172,10 @@ public class SaleReturnService {
             .setSql("returned_qty = returned_qty + " + plan.totalQty()));
 
         // 5.5) 退回件数额度（幂等：return:{returnId}；同事务）
-        billingService.charge(user.getTenantId(), "return:" + returnOrder.getId(), BillingFlow.BIZ_RETURN,
-            returnOrder.getReturnNo(), plan.totalQty(), null, "退货退回");
+        if (tenantSubscriptionService.isItemBilling(user.getTenantId())) {
+            billingService.charge(user.getTenantId(), "return:" + returnOrder.getId(), BillingFlow.BIZ_RETURN,
+                returnOrder.getReturnNo(), plan.totalQty(), null, "退货退回");
+        }
 
         // 6) ERP 异步推送退货单（事务提交后执行，不阻塞门店业务）
         if (!"WAREHOUSE".equals(order.getBusinessChannel())) {

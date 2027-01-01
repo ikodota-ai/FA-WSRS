@@ -1,5 +1,13 @@
 <template>
   <div class="p-2">
+    <el-alert
+      v-if="userId === 1"
+      class="mb-2"
+      type="info"
+      :closable="false"
+      show-icon
+      title="本页是企业开户与维护的统一入口。新增企业会自动完成管理员账号后缀、默认角色、服务期限和计费初始化。"
+    />
     <transition :enter-active-class="proxy?.animate.searchAnimate.enter" :leave-active-class="proxy?.animate.searchAnimate.leave">
       <div v-show="showSearch" class="mb-[10px]">
         <el-card shadow="hover">
@@ -29,7 +37,7 @@
       <template #header>
         <el-row :gutter="10" class="mb8">
           <el-col :span="1.5">
-            <el-button v-hasPermi="['system:tenant:add']" type="primary" plain icon="Plus" @click="handleAdd">新增</el-button>
+            <el-button v-hasPermi="['system:tenant:add']" type="primary" plain icon="Plus" @click="handleAdd">新增企业</el-button>
           </el-col>
           <el-col :span="1.5">
             <el-button v-hasPermi="['system:tenant:edit']" type="success" plain icon="Edit" :disabled="single" @click="handleUpdate()"
@@ -61,6 +69,9 @@
         <el-table-column label="联系人" align="center" prop="contactUserName" />
         <el-table-column label="联系电话" align="center" prop="contactPhone" />
         <el-table-column label="企业名称" align="center" prop="companyName" />
+        <el-table-column label="计费方式" align="center" prop="billingMode" width="110">
+          <template #default="scope">{{ billingModeLabel(scope.row.billingMode) }}</template>
+        </el-table-column>
         <el-table-column label="社会信用代码" align="center" prop="licenseNumber" />
         <el-table-column label="过期时间" align="center" prop="expireTime" width="180">
           <template #default="scope">
@@ -72,8 +83,10 @@
             <el-switch v-model="scope.row.status" active-value="0" inactive-value="1" @change="handleStatusChange(scope.row)"></el-switch>
           </template>
         </el-table-column>
-        <el-table-column width="150" label="操作" align="center" fixed="right" class-name="small-padding fixed-width">
+        <el-table-column width="270" label="操作" align="center" fixed="right" class-name="small-padding fixed-width">
           <template #default="scope">
+            <el-button v-hasPermi="['fawrs:platform:tenantRenew']" link type="success" size="small" @click="openRenew(scope.row)">续费</el-button>
+            <el-button v-hasPermi="['fawrs:platform:tenantRenew']" link type="primary" size="small" @click="openRecords(scope.row)">记录</el-button>
             <el-tooltip content="修改" placement="top">
               <el-button v-hasPermi="['system:tenant:edit']" link type="primary" icon="Edit" @click="handleUpdate(scope.row)"></el-button>
             </el-tooltip>
@@ -102,23 +115,48 @@
         <el-form-item label="联系电话" prop="contactPhone">
           <el-input v-model="form.contactPhone" placeholder="请输入联系电话" />
         </el-form-item>
-        <el-form-item v-if="!form.id" label="用户名" prop="username">
-          <el-input v-model="form.username" placeholder="请输入系统用户名" maxlength="30" />
+        <el-form-item v-if="!form.id" label="企业编号" prop="tenantId">
+          <el-input v-model="form.tenantId" placeholder="留空自动生成 6 位编号" maxlength="20" />
+          <div class="form-tip">用于管理员和员工登录账号后缀，保存后不可修改；支持字母、数字、下划线和短横线。</div>
+        </el-form-item>
+        <el-form-item v-if="!form.id" label="管理员账号" prop="username">
+          <el-input v-model="form.username" placeholder="只填写账号前缀" :maxlength="adminPrefixMaxLength">
+            <template #append>@{{ form.tenantId || '企业编号' }}</template>
+          </el-input>
+          <div class="form-tip">完整账号：{{ form.username || 'admin' }}@{{ form.tenantId || '保存后自动生成' }}，全局唯一。</div>
         </el-form-item>
         <el-form-item v-if="!form.id" label="用户密码" prop="password">
           <el-input v-model="form.password" type="password" placeholder="请输入系统用户密码" maxlength="20" />
         </el-form-item>
         <el-form-item label="租户套餐" prop="packageId">
-          <el-select v-model="form.packageId" :disabled="!!form.tenantId" placeholder="请选择租户套餐" clearable style="width: 100%">
+          <el-select v-model="form.packageId" :disabled="!!form.id" placeholder="请选择租户套餐" clearable style="width: 100%">
             <el-option v-for="item in packageList" :key="item.packageId" :label="item.packageName" :value="item.packageId" />
           </el-select>
         </el-form-item>
+        <el-form-item v-if="!form.id" label="计费方式" prop="billingMode">
+          <el-radio-group v-model="form.billingMode">
+            <el-radio-button value="ITEM">按件计费</el-radio-button>
+            <el-radio-button value="PERIOD">包年/包月</el-radio-button>
+            <el-radio-button value="NONE">不计件</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="!form.id && form.billingMode === 'PERIOD' && !form.expireTime" label="试用天数">
+          <el-input-number v-model="form.trialDays" :min="0" :max="3650" />
+          <div class="form-tip">默认 15 天；填 0 时必须选择固定到期时间。</div>
+        </el-form-item>
         <el-form-item label="过期时间" prop="expireTime">
-          <el-date-picker v-model="form.expireTime" clearable type="datetime" value-format="YYYY-MM-DD HH:mm:ss" placeholder="请选择过期时间">
+          <el-date-picker
+            v-model="form.expireTime"
+            clearable
+            type="datetime"
+            value-format="YYYY-MM-DD HH:mm:ss"
+            placeholder="留空则按试用天数或长期有效处理"
+          >
           </el-date-picker>
         </el-form-item>
         <el-form-item label="用户数量" prop="accountCount">
-          <el-input v-model="form.accountCount" placeholder="请输入用户数量" />
+          <el-input-number v-model="form.accountCount" :min="-1" :max="1000000" />
+          <div class="form-tip">-1 表示不限制新增后台用户数量。</div>
         </el-form-item>
         <el-form-item label="绑定域名" prop="domain">
           <el-input v-model="form.domain" placeholder="请输入绑定域名" />
@@ -146,6 +184,8 @@
         </div>
       </template>
     </el-dialog>
+    <renew-tenant-dialog v-model:visible="renewVisible" :tenant="serviceTenant" @saved="getList" />
+    <renewal-record-drawer v-model:visible="recordsVisible" :tenant="serviceTenant" />
   </div>
 </template>
 
@@ -154,7 +194,6 @@ import {
   listTenant,
   getTenant,
   delTenant,
-  addTenant,
   updateTenant,
   changeTenantStatus,
   syncTenantPackage,
@@ -165,6 +204,11 @@ import { selectTenantPackage } from '@/api/system/tenantPackage';
 import { useUserStore } from '@/store/modules/user';
 import { TenantForm, TenantQuery, TenantVO } from '@/api/system/tenant/types';
 import { TenantPkgVO } from '@/api/system/tenantPackage/types';
+import { getPlatformTenantList, openTenant } from '@/api/fawrs/platform';
+import { useRoute, useRouter } from 'vue-router';
+import RenewTenantDialog from '@/views/fawrs/platform/RenewTenantDialog.vue';
+import RenewalRecordDrawer from '@/views/fawrs/platform/RenewalRecordDrawer.vue';
+import { billingModeLabel, renewActionLabel, resolveOpeningPackageId, validateTenantOpening } from '@/views/fawrs/subscription/subscriptionUtils';
 
 const { proxy } = getCurrentInstance() as ComponentInternalInstance;
 
@@ -179,6 +223,11 @@ const ids = ref<Array<string | number>>([]);
 const single = ref(true);
 const multiple = ref(true);
 const total = ref(0);
+const route = useRoute();
+const router = useRouter();
+const renewVisible = ref(false);
+const recordsVisible = ref(false);
+const serviceTenant = ref<any>(null);
 
 const queryFormRef = ref<ElFormInstance>();
 const tenantFormRef = ref<ElFormInstance>();
@@ -193,8 +242,10 @@ const initFormData: TenantForm = {
   tenantId: undefined,
   contactUserName: '',
   contactPhone: '',
-  username: '',
+  username: 'admin',
   password: '',
+  billingMode: 'ITEM',
+  trialDays: 15,
   companyName: '',
   licenseNumber: '',
   domain: '',
@@ -204,7 +255,7 @@ const initFormData: TenantForm = {
   remark: '',
   packageId: '',
   expireTime: '',
-  accountCount: 0,
+  accountCount: -1,
   status: '0'
 };
 const data = reactive<PageData<TenantForm, TenantQuery>>({
@@ -219,13 +270,12 @@ const data = reactive<PageData<TenantForm, TenantQuery>>({
   },
   rules: {
     id: [{ required: true, message: 'id不能为空', trigger: 'blur' }],
-    tenantId: [{ required: true, message: '租户编号不能为空', trigger: 'blur' }],
     contactUserName: [{ required: true, message: '联系人不能为空', trigger: 'blur' }],
     contactPhone: [{ required: true, message: '联系电话不能为空', trigger: 'blur' }],
     companyName: [{ required: true, message: '企业名称不能为空', trigger: 'blur' }],
     username: [
       { required: true, message: '用户名不能为空', trigger: 'blur' },
-      { min: 2, max: 20, message: '用户名称长度必须介于 2 和 20 之间', trigger: 'blur' }
+      { min: 2, max: 30, message: '用户名称长度必须介于 2 和 30 之间', trigger: 'blur' }
     ],
     password: [
       { required: true, message: '密码不能为空', trigger: 'blur' },
@@ -235,6 +285,10 @@ const data = reactive<PageData<TenantForm, TenantQuery>>({
 });
 
 const { queryParams, form, rules } = toRefs(data);
+const adminPrefixMaxLength = computed(() => {
+  const tenantId = String(form.value.tenantId || '').trim();
+  return Math.max(2, 30 - (tenantId || '000000').length - 1);
+});
 
 /** 查询所有租户套餐 */
 const getTenantPackage = async () => {
@@ -245,11 +299,33 @@ const getTenantPackage = async () => {
 /** 查询租户列表 */
 const getList = async () => {
   loading.value = true;
-  const res = await listTenant(queryParams.value);
-  tenantList.value = res.rows;
-  total.value = res.total;
-  loading.value = false;
+  try {
+    const [res, billingRes] = await Promise.allSettled([listTenant(queryParams.value), getPlatformTenantList()]);
+    if (res.status !== 'fulfilled') return;
+    const billingMap = new Map<string, any>();
+    if (billingRes.status === 'fulfilled') {
+      for (const row of billingRes.value.data || []) billingMap.set(row.tenantId, row);
+    }
+    tenantList.value = res.value.rows.map((row: any) => ({
+      ...row,
+      billingMode: billingMap.get(String(row.tenantId))?.billingMode || 'ITEM',
+      disabledReason: billingMap.get(String(row.tenantId))?.disabledReason || null
+    }));
+    total.value = res.value.total;
+  } finally {
+    loading.value = false;
+  }
 };
+
+function openRenew(row: TenantVO) {
+  serviceTenant.value = row;
+  renewVisible.value = true;
+}
+
+function openRecords(row: TenantVO) {
+  serviceTenant.value = row;
+  recordsVisible.value = true;
+}
 
 // 租户套餐状态修改
 const handleStatusChange = async (row: TenantVO) => {
@@ -297,9 +373,13 @@ const handleSelectionChange = (selection: TenantVO[]) => {
 /** 新增按钮操作 */
 const handleAdd = () => {
   reset();
-  getTenantPackage();
+  void getTenantPackage().then(() => {
+    if (!form.value.id) {
+      form.value.packageId = resolveOpeningPackageId(packageList.value, form.value.packageId) as any;
+    }
+  });
   dialog.visible = true;
-  dialog.title = '添加租户';
+  dialog.title = '新增企业';
 };
 
 /** 修改按钮操作 */
@@ -321,7 +401,17 @@ const submitForm = () => {
       if (form.value.id) {
         await updateTenant(form.value).finally(() => (buttonLoading.value = false));
       } else {
-        await addTenant(form.value).finally(() => (buttonLoading.value = false));
+        const validationError = validateTenantOpening(form.value);
+        if (validationError) {
+          proxy?.$modal.msgWarning(validationError);
+          buttonLoading.value = false;
+          return;
+        }
+        const res = await openTenant(form.value).finally(() => (buttonLoading.value = false));
+        proxy?.$modal.msgSuccess(`开户成功：租户 ${res.data.tenantId}，管理员 ${res.data.username}`);
+        dialog.visible = false;
+        await getList();
+        return;
       }
       proxy?.$modal.msgSuccess('操作成功');
       dialog.visible = false;
@@ -382,5 +472,20 @@ const handleSyncTenantConfig = async () => {
 
 onMounted(() => {
   getList();
+  if (route.query.create === '1') {
+    handleAdd();
+    const query = { ...route.query };
+    delete query.create;
+    router.replace({ path: route.path, query });
+  }
 });
 </script>
+
+<style scoped>
+.form-tip {
+  margin-top: 4px;
+  color: #909399;
+  font-size: 12px;
+  line-height: 1.4;
+}
+</style>

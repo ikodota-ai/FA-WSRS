@@ -5,12 +5,17 @@ import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.tenant.helper.TenantHelper;
+import org.dromara.fawrs.notify.catalog.NotifyOwnerScope;
+import org.dromara.fawrs.notify.catalog.NotifySceneCatalog;
+import org.dromara.fawrs.notify.catalog.NotifySceneDefinition;
 import org.dromara.fawrs.notify.domain.NotifyPrincipal;
 import org.dromara.fawrs.notify.domain.NotifyReceiver;
 import org.dromara.fawrs.notify.mapper.NotifyReceiverMapper;
+import org.dromara.fawrs.notify.service.NotifySubscriptionService.SceneSelection;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -27,10 +32,13 @@ public class NotifyReceiverService {
 
     private final NotifyReceiverMapper receiverMapper;
     private final NotifyDirectoryService directoryService;
+    private final NotifySubscriptionService subscriptionService;
+    private final NotifySceneCatalog catalog;
 
     public List<NotifyReceiver> list(String tenantId) {
         List<NotifyReceiver> rows = TenantHelper.ignore(() -> receiverMapper.selectList(new LambdaQueryWrapper<NotifyReceiver>()
             .eq(NotifyReceiver::getTenantId, tenantId)
+            .eq(NotifyReceiver::getOwnerScope, NotifyOwnerScope.TENANT)
             .orderByAsc(NotifyReceiver::getId)));
         rows.forEach(row -> row.setMpOpenid(NotifySensitive.maskOpenid(row.getMpOpenid())));
         return rows;
@@ -50,9 +58,14 @@ public class NotifyReceiverService {
             throw new ServiceException("通知主体类型和 ID 必须同时填写");
         }
         if (principalType != null) {
+            if (!NotifyPrincipal.SYS_USER.equals(principalType)) {
+                throw new ServiceException("商家、门店和店员由对应账号自行管理通知偏好，企业不能代为固定订阅");
+            }
             NotifyDirectoryService.ResolvedPrincipal principal =
                 directoryService.resolve(tenantId, principalType, principalId);
-            body.setName(principal.name());
+            if (StringUtils.isBlank(body.getName())) {
+                body.setName(principal.name());
+            }
             if (StringUtils.isNotBlank(principal.phone())) {
                 body.setPhone(principal.phone());
             }
@@ -90,6 +103,9 @@ public class NotifyReceiverService {
                 if (row == null) {
                     throw new ServiceException("接收人不存在", 404);
                 }
+                if (!NotifyOwnerScope.TENANT.equals(row.getOwnerScope())) {
+                    throw new ServiceException("该接收人由对应商家、门店或员工自行管理", 403);
+                }
             }
             String mpOpenid = StringUtils.trimToNull(body.getMpOpenid());
             if (row.getId() != null && NotifySensitive.isMasked(mpOpenid)) {
@@ -99,6 +115,8 @@ public class NotifyReceiverService {
             }
             row.setPrincipalType(principalType);
             row.setPrincipalId(principalId);
+            row.setOwnerScope(NotifyOwnerScope.TENANT);
+            row.setOwnerId(null);
             row.setName(StringUtils.trim(body.getName()));
             row.setPhone(StringUtils.trimToNull(body.getPhone()));
             row.setMpOpenid(mpOpenid);
@@ -112,6 +130,7 @@ public class NotifyReceiverService {
             } else {
                 receiverMapper.updateById(row);
             }
+            syncSceneSubscriptions(row, channels);
             return row;
         });
     }
@@ -119,7 +138,33 @@ public class NotifyReceiverService {
     public void delete(String tenantId, Long id) {
         TenantHelper.ignore(() -> receiverMapper.delete(new LambdaQueryWrapper<NotifyReceiver>()
             .eq(NotifyReceiver::getId, id)
-            .eq(NotifyReceiver::getTenantId, tenantId)));
+            .eq(NotifyReceiver::getTenantId, tenantId)
+            .eq(NotifyReceiver::getOwnerScope, NotifyOwnerScope.TENANT)));
+    }
+
+    private void syncSceneSubscriptions(NotifyReceiver receiver, Set<String> channels) {
+        Set<String> selectedScenes = parseSceneCsv(receiver.getScenes());
+        boolean active = "0".equals(receiver.getStatus());
+        List<SceneSelection> selections = new ArrayList<>();
+        for (NotifySceneDefinition definition : catalog.all()) {
+            if (!definition.configurable()) {
+                continue;
+            }
+            boolean enabled = active && selectedScenes.contains(definition.scene());
+            selections.add(new SceneSelection(definition.scene(), enabled,
+                enabled ? new ArrayList<>(channels) : List.of()));
+        }
+        subscriptionService.replaceSceneSelections(receiver, selections);
+    }
+
+    private Set<String> parseSceneCsv(String scenes) {
+        if (StringUtils.isBlank(scenes)) {
+            return Set.of();
+        }
+        return Arrays.stream(scenes.split(","))
+            .map(String::trim)
+            .filter(StringUtils::isNotBlank)
+            .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     private Set<String> parseChannels(String csv) {

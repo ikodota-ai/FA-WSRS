@@ -8,6 +8,7 @@ import org.dromara.fawrs.billing.domain.FawrsPlatformConfig;
 import org.dromara.fawrs.billing.domain.TenantBillingConfig;
 import org.dromara.fawrs.billing.mapper.FawrsPlatformConfigMapper;
 import org.dromara.fawrs.billing.mapper.TenantBillingConfigMapper;
+import org.dromara.fawrs.subscription.TenantSubscriptionService;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -29,6 +30,7 @@ public class BillingParamService {
     public static final String KEY_THRESHOLD_MAX = "billing.threshold.max";
 
     private final TenantBillingConfigMapper tenantBillingConfigMapper;
+    private final TenantSubscriptionService tenantSubscriptionService;
     private final FawrsPlatformConfigMapper platformConfigMapper;
     private final BillingService billingService;
 
@@ -66,6 +68,9 @@ public class BillingParamService {
      * 欠费拦截断言（报销售提交前调用；默认只提醒不中断）
      */
     public void assertSubmittable(String tenantId) {
+        if (!tenantSubscriptionService.isItemBilling(tenantId)) {
+            return;
+        }
         EffectiveParams params = resolve(tenantId);
         if (!params.blockOnOverdraft()) {
             return;
@@ -74,6 +79,10 @@ public class BillingParamService {
         if (balance < -params.overdraftLimit()) {
             throw new ServiceException("计费余额不足（余额 " + balance + " 件，已超欠费额度），暂停门店上报，请先充值");
         }
+    }
+
+    public boolean isItemBilling(String tenantId) {
+        return tenantSubscriptionService.isItemBilling(tenantId);
     }
 
     /**

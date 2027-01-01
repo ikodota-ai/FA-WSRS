@@ -1,6 +1,7 @@
 package org.dromara.fawrs.billing.domain;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -18,8 +19,14 @@ public class PayOrder {
     private Long id;
     private String tenantId;
     private String orderNo;
+    /** ITEM_RECHARGE / SERVICE_RENEW */
+    private String orderType;
     /** 档位id（快照） */
     private Long packageId;
+    /** 服务价格id（SERVICE_RENEW） */
+    private Long servicePlanId;
+    /** 服务时长（月） */
+    private Integer serviceMonths;
     private String packageName;
     private Integer buyQty;
     private Integer giftQty;
@@ -34,6 +41,9 @@ public class PayOrder {
     private String transactionId;
     /** Native 二维码链接 */
     private String codeUrl;
+    /** 二维码 Data URL（仅接口返回，不落库） */
+    @TableField(exist = false)
+    private String qrDataUrl;
     private LocalDateTime paidTime;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;

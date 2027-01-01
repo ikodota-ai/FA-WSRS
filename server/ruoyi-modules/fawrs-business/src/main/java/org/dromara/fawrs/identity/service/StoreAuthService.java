@@ -17,6 +17,7 @@ import org.dromara.fawrs.org.domain.Store;
 import org.dromara.fawrs.org.mapper.MerchantMapper;
 import org.dromara.fawrs.org.mapper.SalespersonMapper;
 import org.dromara.fawrs.org.mapper.StoreMapper;
+import org.dromara.fawrs.subscription.RenewalModeGuard;
 import org.dromara.system.domain.SysUser;
 import org.dromara.system.domain.vo.SysTenantVo;
 import org.dromara.system.mapper.SysUserMapper;
@@ -49,6 +50,7 @@ public class StoreAuthService {
     private final ISysPermissionService permissionService;
     private final ISysTenantService tenantService;
     private final RedissonClient redissonClient;
+    private final RenewalModeGuard renewalModeGuard;
 
     @Value("${user.password.maxRetryCount:5}")
     private Integer maxRetryCount = 5;
@@ -201,6 +203,7 @@ public class StoreAuthService {
     }
 
     private StoreLoginUser baseUser(String tenantId, Long userId, String identity) {
+        renewalModeGuard.assertStoreAccess(tenantId);
         StoreLoginUser user = new StoreLoginUser();
         user.setTenantId(tenantId);
         user.setUserId(userId);

@@ -25,6 +25,36 @@ export function getOauthUrl(): AxiosPromise<any> {
 
 // ============ V43 统一通知中心 ============
 
+export interface NotifySceneDefinition {
+  scene: string;
+  name: string;
+  description: string;
+  ownerScope: string;
+  recipientStrategy?: string;
+  dataScope?: string;
+  defaultChannels?: string[];
+  allowedChannels?: string[];
+  receiverChannels?: string[];
+  frequency?: string;
+  phase?: number;
+  paidChannel?: boolean;
+  configurable: boolean;
+}
+
+export interface NotifySubscription {
+  scene: string;
+  enabled: boolean;
+  channels: string[];
+}
+
+export interface NotifyScenePolicy {
+  scene: string;
+  enabled: boolean;
+  allowedChannels: string[];
+  digestTime?: string | null;
+  smsMonthlyLimit?: number | null;
+}
+
 export function getMyNotifyPage(query: any): AxiosPromise<any> {
   return request({ url: '/fawrs/notify/inbox', method: 'get', params: query });
 }
@@ -43,6 +73,26 @@ export function readAllMyNotify(): AxiosPromise<any> {
 
 export function getNotifyPrincipals(params: any): AxiosPromise<any> {
   return request({ url: '/fawrs/notify/principals', method: 'get', params });
+}
+
+export function getNotifySceneCatalog(): AxiosPromise<NotifySceneDefinition[]> {
+  return request({ url: '/fawrs/notify/scene-catalog', method: 'get' });
+}
+
+export function getNotifySubscriptions(receiverId: number): AxiosPromise<NotifySubscription[]> {
+  return request({ url: '/fawrs/notify/subscriptions', method: 'get', params: { receiverId } });
+}
+
+export function saveNotifySubscriptions(receiverId: number, subscriptions: NotifySubscription[]): AxiosPromise<any> {
+  return request({ url: '/fawrs/notify/subscriptions', method: 'put', data: { receiverId, selections: subscriptions } });
+}
+
+export function getNotifyScenePolicies(): AxiosPromise<any[]> {
+  return request({ url: '/fawrs/notify/scene-policies', method: 'get' });
+}
+
+export function saveNotifyScenePolicies(policies: NotifyScenePolicy[]): AxiosPromise<any> {
+  return request({ url: '/fawrs/notify/scene-policies', method: 'put', data: { policies } });
 }
 
 export function getNotifyReceivers(): AxiosPromise<any> {

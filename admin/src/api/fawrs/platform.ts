@@ -18,6 +18,18 @@ export function getPlatformTenantList(): AxiosPromise<any[]> {
   return request({ url: '/fawrs/platform/tenant/list', method: 'get' });
 }
 
+export function startImpersonation(tenantId: string, reason?: string): AxiosPromise<any> {
+  return request({ url: `/fawrs/platform/impersonation/tenant/${tenantId}/start`, method: 'post', data: { reason } });
+}
+
+export function getCurrentImpersonation(): AxiosPromise<any> {
+  return request({ url: '/fawrs/platform/impersonation/current', method: 'get' });
+}
+
+export function exitImpersonation(): AxiosPromise<any> {
+  return request({ url: '/fawrs/platform/impersonation/exit', method: 'post' });
+}
+
 // 保存租户计费参数
 export function saveTenantBillingParams(tenantId: string, data: any): AxiosPromise<void> {
   return request({ url: `/fawrs/platform/tenant/${tenantId}/billing-params`, method: 'put', data });
@@ -69,4 +81,8 @@ export function getPlatformConfig(): AxiosPromise<any> {
 
 export function savePlatformConfig(key: string, value: string, remark?: string): AxiosPromise<void> {
   return request({ url: `/fawrs/platform/config/${key}`, method: 'put', data: { value, remark } });
+}
+
+export function resetDemoData(): AxiosPromise<any> {
+  return request({ url: '/fawrs/platform/demo/reset', method: 'post' });
 }

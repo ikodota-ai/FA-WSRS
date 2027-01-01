@@ -238,9 +238,11 @@ public class SaleService {
         qrcodeReportService.bindAndFlip(user, order, orderItems, merged, ownerAssignment);
 
         // 6) 按件扣费（幂等：sale:{orderId}；同事务，扣费失败整单回滚）+ 余额不足提醒
-        billingService.charge(user.getTenantId(), "sale:" + order.getId(), BillingFlow.BIZ_SALE,
-            order.getOrderNo(), -totalQty, null, "销售扣费");
-        billingNotifyService.notifyLowBalanceAfterCommit(user.getTenantId());
+        if (billingParamService.isItemBilling(user.getTenantId())) {
+            billingService.charge(user.getTenantId(), "sale:" + order.getId(), BillingFlow.BIZ_SALE,
+                order.getOrderNo(), -totalQty, null, "销售扣费");
+            billingNotifyService.notifyLowBalanceAfterCommit(user.getTenantId());
+        }
 
         // ERP 异步推送销售单（事务提交后执行，不阻塞门店业务）
         if (!SaleSubmitOptions.CHANNEL_WAREHOUSE.equals(order.getBusinessChannel())) {

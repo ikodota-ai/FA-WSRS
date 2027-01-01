@@ -1,6 +1,7 @@
 package org.dromara.fawrs.platform;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.hutool.core.date.DateUtil;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.domain.R;
 import org.dromara.common.mybatis.core.page.PageQuery;
@@ -47,11 +48,29 @@ public class PlatformTenantController {
         bo.setCompanyName((String) body.get("companyName"));
         bo.setContactUserName((String) body.get("contactUserName"));
         bo.setContactPhone((String) body.get("contactPhone"));
+        bo.setTenantId((String) body.get("tenantId"));
         bo.setUsername((String) body.get("username"));
         bo.setPassword((String) body.get("password"));
         bo.setRemark((String) body.get("remark"));
-        // 默认企业标准套餐（含企业业务全部菜单）
-        bo.setPackageId(body.get("packageId") == null ? 900001L : Long.valueOf(body.get("packageId").toString()));
+        bo.setLicenseNumber((String) body.get("licenseNumber"));
+        bo.setAddress((String) body.get("address"));
+        bo.setIntro((String) body.get("intro"));
+        bo.setDomain((String) body.get("domain"));
+        bo.setMallMchId((String) body.get("mallMchId"));
+        bo.setBillingMode((String) body.get("billingMode"));
+        if (body.get("trialDays") != null && !body.get("trialDays").toString().isBlank()) {
+            bo.setTrialDays(Integer.valueOf(body.get("trialDays").toString()));
+        }
+        if (body.get("accountCount") != null && !body.get("accountCount").toString().isBlank()) {
+            bo.setAccountCount(Long.valueOf(body.get("accountCount").toString()));
+        }
+        if (body.get("expireTime") != null && !body.get("expireTime").toString().isBlank()) {
+            bo.setExpireTime(DateUtil.parse(body.get("expireTime").toString()));
+        }
+        // 默认企业标准套餐（含企业业务全部菜单）；前端未选择时会提交空字符串。
+        Object packageId = body.get("packageId");
+        bo.setPackageId(packageId == null || packageId.toString().isBlank()
+            ? 900001L : Long.valueOf(packageId.toString()));
         return R.ok(platformTenantService.openTenant(bo));
     }
 

@@ -8,6 +8,8 @@ import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.redis.utils.RedisUtils;
 import org.dromara.common.tenant.helper.TenantHelper;
 import org.dromara.fawrs.platform.PlatformGuard;
+import org.dromara.fawrs.subscription.RenewalModeGuard;
+import org.dromara.fawrs.subscription.TenantSubscriptionService;
 import org.dromara.fawrs.scope.TenantScope;
 import org.dromara.system.domain.SysConfig;
 import org.dromara.system.domain.SysTenant;
@@ -49,6 +51,8 @@ public class TenantExpiryService {
     private final SysConfigMapper configMapper;
     private final SysTenantMapper sysTenantMapper;
     private final ISysTenantService sysTenantService;
+    private final RenewalModeGuard renewalModeGuard;
+    private final TenantSubscriptionService subscriptionService;
 
     /**
      * 提醒天数（0=关闭提醒；非法回退 7）
@@ -101,18 +105,20 @@ public class TenantExpiryService {
     }
 
     /**
-     * 定时巡检（每小时）：到期且仍正常的企业自动停用（审计日志）
+     * 定时巡检（每小时）：超过续费宽限期且仍正常的企业自动停用。
      */
     @Scheduled(fixedDelay = 3600_000, initialDelay = 300_000)
     public void scheduledDisableExpired() {
         if (!autoDisable()) {
             return;
         }
+        Date cutoff = Date.from(LocalDateTime.now().minusDays(renewalModeGuard.graceDays())
+            .atZone(ZoneId.systemDefault()).toInstant());
         List<SysTenant> expired = TenantHelper.ignore(() -> sysTenantMapper.selectList(new LambdaQueryWrapper<SysTenant>()
             .ne(SysTenant::getTenantId, PlatformGuard.PLATFORM_TENANT)
             .eq(SysTenant::getStatus, SystemConstants.NORMAL)
             .isNotNull(SysTenant::getExpireTime)
-            .lt(SysTenant::getExpireTime, new Date())));
+            .lt(SysTenant::getExpireTime, cutoff)));
         for (SysTenant tenant : expired) {
             // 走框架服务方法：@CacheEvict 清 sys_tenant#30d 缓存（否则登录 checkTenant 读旧缓存 30 天内仍可登录）
             SysTenantBo bo = new SysTenantBo();
@@ -121,6 +127,7 @@ public class TenantExpiryService {
             bo.setStatus(SystemConstants.DISABLE);
             int rows = TenantHelper.ignore(() -> sysTenantService.updateTenantStatus(bo));
             if (rows > 0) {
+                subscriptionService.markDisabledReason(tenant.getTenantId(), "EXPIRED");
                 log.warn("[TENANT-EXPIRY] 租户到期自动停用 tenant={} company={} expireTime={}",
                     tenant.getTenantId(), tenant.getCompanyName(), tenant.getExpireTime());
             }

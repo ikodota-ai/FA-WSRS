@@ -22,11 +22,15 @@ import org.dromara.fawrs.notify.domain.NotifyLog;
 import org.dromara.fawrs.notify.domain.TenantNotify;
 import org.dromara.fawrs.notify.mapper.NotifyLogMapper;
 import org.dromara.fawrs.notify.mapper.TenantNotifyMapper;
+import org.dromara.fawrs.qrcode.domain.TenantWeworkConfig;
+import org.dromara.fawrs.qrcode.service.TenantWeworkConfigService;
+import org.dromara.fawrs.qrcode.service.WeworkApiClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -49,6 +53,10 @@ public class NotifyService {
     private final ObjectProvider<MpPlatformService> mpPlatformServiceProvider;
     private final ObjectMapper objectMapper;
     private final PlatformScopeService platformScopeService;
+    private final MpSubscribeService mpSubscribeService;
+    private final NotifyBotService botService;
+    private final TenantWeworkConfigService weworkConfigService;
+    private final WeworkApiClient weworkApiClient;
 
     /**
      * 场景通知（异步线程/回调上下文均可调用；永不抛异常）
@@ -103,14 +111,16 @@ public class NotifyService {
                     : params;
                 mp.sendTemplateMessage(target, tplId, data);
                 row.setTemplateCode(tplId);
-            } else {
+            } else if (isSms(channel)) {
                 SmsService sms = smsServiceProvider.getIfAvailable();
                 if (sms == null) {
-                    throw new ServiceException("短信通道不可用（fawrs.integration.sms.provider=disabled）");
+                    throw new ServiceException("短信通道未启用：请设置 FAWRS_INTEGRATION_SMS_PROVIDER=aliyun 并重启");
                 }
                 String tplCode = configValue("notify.sms.tplcode." + scene, "SMS");
                 sms.send(target, tplCode, params);
                 row.setTemplateCode(tplCode);
+            } else {
+                throw new ServiceException("该通道不能通过公众号/短信重发：" + channel);
             }
             row.setStatus(STATUS_SUCCESS);
             row.setError(null);
@@ -167,16 +177,59 @@ public class NotifyService {
                 throw new ServiceException("无权重发他租户通知记录", 403);
             }
             platformScopeService.checkTenantVisible(platformScopeService.current(), row.getTenantId());
-            // 重发时按当前接收人配置重新解析触达对象（补配后重发才有效）；无配置则沿用日志原值
-            String target = resolveTarget(row.getTenantId(), row.getChannel());
-            if (StringUtils.isNotBlank(target)) {
-                row.setTarget(target);
+            if (isLegacyMpOrSms(row.getChannel())) {
+                // 仅公众号/短信兜底接收人支持补配后重新解析；企微、机器人等必须保留原触达对象。
+                String target = resolveTarget(row.getTenantId(), row.getChannel());
+                if (StringUtils.isNotBlank(target)) {
+                    row.setTarget(target);
+                }
             }
             Map<String, String> params = parseParams(row.getParams());
             row.setRetryCount((row.getRetryCount() == null ? 0 : row.getRetryCount()) + 1);
-            deliver(row.getTenantId(), row.getScene(), row.getChannel(), row.getTarget(), params, row);
+            switch (StringUtils.defaultString(row.getChannel()).toUpperCase(Locale.ROOT)) {
+                case NotifyLog.CHANNEL_WECOM -> resendWework(row);
+                case NotifyLog.CHANNEL_WECOM_BOT -> botService.resend(row);
+                case NotifyLog.CHANNEL_MP_SUBSCRIBE -> mpSubscribeService.send(row, params);
+                case NotifyLog.CHANNEL_IN_APP -> resendInApp(row);
+                default -> deliver(row.getTenantId(), row.getScene(), row.getChannel(),
+                    row.getTarget(), params, row);
+            }
             log.info("[NOTIFY] 重发完成 logId={} status={}", logId, row.getStatus());
         });
+    }
+
+    private void resendWework(NotifyLog row) {
+        try {
+            TenantWeworkConfig config = weworkConfigService.getByTenant(row.getTenantId());
+            if (config == null || StringUtils.isAnyBlank(config.getCorpId(),
+                config.getCorpSecretEnc(), config.getAgentId())) {
+                throw new ServiceException("企微基础应用凭证未配置完整");
+            }
+            if (StringUtils.isBlank(row.getTarget())) {
+                throw new ServiceException("原通知缺少企微成员 userid");
+            }
+            weworkApiClient.sendApplicationText(config, row.getTarget(),
+                StringUtils.defaultIfBlank(row.getContent(), row.getTitle()));
+            row.setStatus(STATUS_SUCCESS);
+            row.setError(null);
+        } catch (Exception e) {
+            row.setStatus(STATUS_FAIL);
+            row.setError(StringUtils.substring(e.getMessage(), 0, 500));
+        }
+        row.setUpdateTime(LocalDateTime.now());
+        TenantHelper.ignore(() -> notifyLogMapper.updateById(row));
+    }
+
+    private void resendInApp(NotifyLog row) {
+        if (StringUtils.isBlank(row.getPrincipalType()) || row.getPrincipalId() == null) {
+            row.setStatus(STATUS_FAIL);
+            row.setError("原站内消息缺少接收主体，无法重发");
+        } else {
+            row.setStatus(STATUS_SUCCESS);
+            row.setError(null);
+        }
+        row.setUpdateTime(LocalDateTime.now());
+        TenantHelper.ignore(() -> notifyLogMapper.updateById(row));
     }
 
     /**
@@ -268,8 +321,15 @@ public class NotifyService {
     }
 
     private boolean isWechatMp(String channel) {
-        return NotifyLog.CHANNEL_WECHAT_MP.equals(channel)
-            || NotifyLog.CHANNEL_WECHAT_MP.equalsIgnoreCase(channel);
+        return "wechat_mp".equalsIgnoreCase(channel) || "WECHAT_MP".equalsIgnoreCase(channel);
+    }
+
+    private boolean isSms(String channel) {
+        return "aliyun_sms".equalsIgnoreCase(channel) || "SMS".equalsIgnoreCase(channel);
+    }
+
+    private boolean isLegacyMpOrSms(String channel) {
+        return isWechatMp(channel) || isSms(channel);
     }
 
     /**

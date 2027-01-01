@@ -58,18 +58,21 @@ class DemoModeIntegrationTest {
     @Autowired
     private DemoModeService demoModeService;
 
+    private String originalDemoTenants;
+
     /**
      * V21 平台演示账号（900021）范围/额度行自愈：曾被其他测试类清理脚本全表清波及，
      * 逐方法前补齐，保证 platformDemoAccount 不依赖跨类执行顺序。
      */
     @BeforeEach
     void ensurePdemoRows() {
-        Integer scopeCnt = jdbcTemplate.queryForObject(
-            "select count(*) from user_tenant_scope where user_id = 900021", Integer.class);
-        if (scopeCnt == null || scopeCnt == 0) {
-            jdbcTemplate.update("insert into user_tenant_scope (tenant_id, user_id, scoped_tenant_id, create_by, create_time) values ('000000', 900021, '100001', 1, now())");
-            jdbcTemplate.update("insert into user_tenant_scope (tenant_id, user_id, scoped_tenant_id, create_by, create_time) values ('000000', 900021, '100002', 1, now())");
-        }
+        originalDemoTenants = jdbcTemplate.queryForObject(
+            "select config_value from sys_config where tenant_id='000000' and config_key=?",
+            String.class, DemoModeService.KEY_TENANTS);
+        jdbcTemplate.update("delete from user_tenant_scope where user_id = 900021");
+        jdbcTemplate.update("insert into user_tenant_scope (tenant_id, user_id, scoped_tenant_id, create_by, create_time) values ('000000', 900021, '100001', 1, now())");
+        jdbcTemplate.update("insert into user_tenant_scope (tenant_id, user_id, scoped_tenant_id, create_by, create_time) values ('000000', 900021, '100002', 1, now())");
+        setDemoTenants("100001,100002");
         Integer extCnt = jdbcTemplate.queryForObject(
             "select count(*) from platform_user_ext where user_id = 900021", Integer.class);
         if (extCnt == null || extCnt == 0) {
@@ -80,6 +83,9 @@ class DemoModeIntegrationTest {
     @AfterEach
     void restoreMode() {
         setDemoMode(DemoModeService.MODE_OFF);
+        if (originalDemoTenants != null) {
+            setDemoTenants(originalDemoTenants);
+        }
         cleanupDemoSeedRows();
     }
 
@@ -226,11 +232,41 @@ class DemoModeIntegrationTest {
         assertEquals(200, adminReset.get("code").asInt(), "admin 写应放行：" + adminReset);
     }
 
+    @Test
+    @DisplayName("平台演示配置只读取 000000，其他租户同名配置不得串租或导致多行查询")
+    void platformConfigIgnoresOtherTenantRows() {
+        jdbcTemplate.update("delete from sys_config where config_id = 990424901");
+        try {
+            jdbcTemplate.update("update sys_config set config_key = 'fawrs.demo.mode.platform-backup' "
+                + "where tenant_id = '000000' and config_key = ?", DemoModeService.KEY_MODE);
+            jdbcTemplate.update("insert into sys_config "
+                + "(config_id, tenant_id, config_name, config_key, config_value, config_type, create_by, create_time) "
+                + "values (990424901, '990424', '串租测试', ?, ?, 'N', 1, now())",
+                DemoModeService.KEY_MODE, DemoModeService.MODE_RESET);
+            RedisUtils.deleteObject(DemoModeService.CACHE_KEY_PREFIX + DemoModeService.KEY_MODE);
+
+            assertEquals(DemoModeService.MODE_OFF, demoModeService.mode(),
+                "平台 000000 缺少配置时应回退 off，不能读取 990424 的 reset");
+        } finally {
+            jdbcTemplate.update("delete from sys_config where config_id = 990424901");
+            jdbcTemplate.update("update sys_config set config_key = ? "
+                + "where tenant_id = '000000' and config_key = 'fawrs.demo.mode.platform-backup'",
+                DemoModeService.KEY_MODE);
+            RedisUtils.deleteObject(DemoModeService.CACHE_KEY_PREFIX + DemoModeService.KEY_MODE);
+        }
+    }
+
     // ---------- 内部 ----------
 
     private void setDemoMode(String mode) {
         jdbcTemplate.update("update sys_config set config_value=? where config_key=?", mode, DemoModeService.KEY_MODE);
         RedisUtils.deleteObject(DemoModeService.CACHE_KEY_PREFIX + DemoModeService.KEY_MODE);
+    }
+
+    private void setDemoTenants(String tenants) {
+        jdbcTemplate.update("update sys_config set config_value=? where tenant_id='000000' and config_key=?",
+            tenants, DemoModeService.KEY_TENANTS);
+        RedisUtils.deleteObject(DemoModeService.CACHE_KEY_PREFIX + DemoModeService.KEY_TENANTS);
     }
 
     private String login(String tenantId, String username, String password) throws Exception {

@@ -71,6 +71,12 @@
       }
     },
     {
+      "path": "pages/notify/settings",
+      "style": {
+        "navigationBarTitleText": "通知设置"
+      }
+    },
+    {
       "path": "pages/warehouse/ship",
       "style": {
         "navigationBarTitleText": "仓库发货扫码"

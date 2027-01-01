@@ -39,7 +39,7 @@ public class WechatMpPlatformService implements MpPlatformService {
     public void sendTemplateMessage(String openId, String templateId, Map<String, String> data) {
         IntegrationProperties.Mp.Wechat wechat = properties.getMp().getWechat();
         if (StringUtils.isBlank(wechat.getMpAppId()) || StringUtils.isBlank(wechat.getMpAppSecret())) {
-            throw new ServiceException("公众号凭证未配置（fawrs.integration.mp.wechat.mpAppId/mpAppSecret），请先在平台配置中心维护", 501);
+            throw new ServiceException("公众号凭证未配置：请在服务器 .env 设置 FAWRS_INTEGRATION_MP_PROVIDER=wechat、FAWRS_INTEGRATION_MP_WECHAT_MP_APP_ID 和 FAWRS_INTEGRATION_MP_WECHAT_MP_APP_SECRET，然后重启后端", 501);
         }
         if (StringUtils.isBlank(templateId)) {
             throw new ServiceException("公众号模板ID未配置（fawrs_platform_config 的 notify.mp.tplid.{scene}）", 501);
@@ -73,7 +73,7 @@ public class WechatMpPlatformService implements MpPlatformService {
     public String checkLiveness() {
         IntegrationProperties.Mp.Wechat wechat = properties.getMp().getWechat();
         if (StringUtils.isBlank(wechat.getMpAppId()) || StringUtils.isBlank(wechat.getMpAppSecret())) {
-            throw new ServiceException("公众号凭证未配置（fawrs.integration.mp.wechat.mpAppId/mpAppSecret），请先在平台配置中心维护", 501);
+            throw new ServiceException("公众号凭证未配置：请在服务器 .env 配置 FAWRS_INTEGRATION_MP_WECHAT_MP_APP_ID/MP_APP_SECRET 并重启后端", 501);
         }
         accessToken(wechat);
         return "公众号 access_token 获取成功（mpAppId=" + wechat.getMpAppId() + "）";

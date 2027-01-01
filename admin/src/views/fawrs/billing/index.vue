@@ -129,6 +129,8 @@
 <script setup name="FawrsBilling" lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
+import { useRouter } from 'vue-router';
+import { getCurrentSubscription } from '@/api/fawrs/subscription';
 import {
   createRechargeOrder,
   getBillingFlows,
@@ -141,6 +143,7 @@ import {
 } from '@/api/fawrs/billing';
 
 const overview = ref<any>({ balance: 0, alertThreshold: 100, thresholdMin: 50, thresholdMax: 500, pricePerItem: '0.05' });
+const router = useRouter();
 const packages = ref<any[]>([]);
 const flowRows = ref<any[]>([]);
 const flowTotal = ref(0);
@@ -280,10 +283,16 @@ async function refreshPayStatus(silent = false) {
 }
 
 onMounted(() => {
-  loadOverview();
-  loadPackages();
-  loadFlows();
-  loadPayOrders();
+  getCurrentSubscription().then(({ data }) => {
+    if (data?.billingMode && data.billingMode !== 'ITEM') {
+      router.replace('/fawrs/subscription');
+      return;
+    }
+    loadOverview();
+    loadPackages();
+    loadFlows();
+    loadPayOrders();
+  });
 });
 
 onBeforeUnmount(stopPoll);

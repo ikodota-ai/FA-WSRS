@@ -12,6 +12,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.jdbc.SqlConfig;
@@ -50,6 +51,8 @@ class PlatformApiIntegrationTest {
     private BillingService billingService;
     @Autowired
     private BillingParamService billingParamService;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private HttpHeaders auth(String token) {
         HttpHeaders headers = new HttpHeaders();
@@ -140,6 +143,58 @@ class PlatformApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("开户：前端提交空套餐字符串时使用标准套餐，而不是类型转换失败")
+    void openTenantTreatsBlankPackageAsDefault() throws Exception {
+        String platform = login("000000", "admin", "admin123");
+        String company = "空套餐企业" + System.currentTimeMillis() % 100000;
+        JsonNode opened = call(platform, "POST", "/fawrs/platform/tenant/open",
+            "{\"companyName\":\"" + company + "\",\"contactUserName\":\"测试联系人\",\"contactPhone\":\"13900000000\","
+                + "\"password\":\"123456\",\"packageId\":\"\"}");
+        assertEquals(200, opened.at("/code").asInt(), "空套餐开户失败：" + opened);
+        String newTenantId = opened.at("/data/tenantId").asText();
+        Long packageId = jdbcTemplate.queryForObject(
+            "select package_id from sys_tenant where tenant_id = ?", Long.class, newTenantId);
+        assertEquals(900001L, packageId, "应回退到标准企业套餐");
+    }
+
+    @Test
+    @DisplayName("开户可指定企业编号，并以此生成全局唯一的管理员账号")
+    void openTenantWithCustomTenantId() throws Exception {
+        String platform = login("000000", "admin", "admin123");
+        String suffix = Long.toHexString(System.nanoTime());
+        String customTenantId = "cs" + suffix.substring(Math.max(0, suffix.length() - 10));
+        String company = "自定义编号企业" + suffix;
+        JsonNode opened = call(platform, "POST", "/fawrs/platform/tenant/open",
+            "{\"companyName\":\"" + company + "\",\"tenantId\":\"" + customTenantId
+                + "\",\"username\":\"boss\",\"password\":\"123456\"}");
+        assertEquals(200, opened.at("/code").asInt(), "开户失败：" + opened);
+        assertEquals(customTenantId, opened.at("/data/tenantId").asText(), "应使用指定的企业编号");
+        assertEquals("boss@" + customTenantId, opened.at("/data/username").asText(), "管理员后缀应使用指定编号");
+        login("", "boss@" + customTenantId, "123456");
+    }
+
+    @Test
+    @DisplayName("开户拒绝保留编号和非法企业编号，避免账号后缀与租户路由混乱")
+    void openTenantRejectsInvalidCustomTenantId() throws Exception {
+        String platform = login("000000", "admin", "admin123");
+        String company = "非法编号企业" + System.nanoTime();
+        JsonNode reserved = call(platform, "POST", "/fawrs/platform/tenant/open",
+            "{\"companyName\":\"" + company + "\",\"tenantId\":\"000000\","
+                + "\"username\":\"boss\",\"password\":\"123456\"}");
+        assertEquals(500, reserved.at("/code").asInt(), "保留企业编号必须拒绝：" + reserved);
+
+        JsonNode malformed = call(platform, "POST", "/fawrs/platform/tenant/open",
+            "{\"companyName\":\"" + company + "b\",\"tenantId\":\"bad id\","
+                + "\"username\":\"boss\",\"password\":\"123456\"}");
+        assertEquals(500, malformed.at("/code").asInt(), "含空格的企业编号必须拒绝：" + malformed);
+
+        JsonNode duplicate = call(platform, "POST", "/fawrs/platform/tenant/open",
+            "{\"companyName\":\"" + company + "c\",\"tenantId\":\"" + TENANT + "\","
+                + "\"username\":\"boss\",\"password\":\"123456\"}");
+        assertEquals(500, duplicate.at("/code").asInt(), "重复企业编号必须拒绝：" + duplicate);
+    }
+
+    @Test
     @DisplayName("手动充值：流水含操作人审计；跨租户流水/运营报表可见")
     void manualRechargeAndOps() throws Exception {
         String platform = login("000000", "admin", "admin123");
@@ -223,5 +278,55 @@ class PlatformApiIntegrationTest {
         assertTrue(recharge.at("/code").asInt() != 200, "手动充值拒绝");
         JsonNode config = call(wholesaler, "GET", "/fawrs/platform/config", null);
         assertTrue(config.at("/code").asInt() != 200, "配置中心拒绝");
+    }
+
+    @Test
+    @DisplayName("平台代操作：目标管理员短期登录、身份正确、退出后审计闭环")
+    void impersonateTenantAdmin() throws Exception {
+        String platform = login("000000", "admin", "admin123");
+        String reason = "integration-impersonation-" + System.currentTimeMillis();
+        try {
+            String tenantAdmin = login(TENANT, "csa", "123456");
+            JsonNode nonPlatform = call(tenantAdmin, "POST",
+                "/fawrs/platform/impersonation/tenant/" + TENANT + "/start", "{\"reason\":\"越权测试\"}");
+            assertTrue(nonPlatform.at("/code").asInt() != 200, "企业管理员不能发起平台代操作");
+
+            String demo = login("000000", "demo", "123456");
+            JsonNode withoutPermission = call(demo, "POST",
+                "/fawrs/platform/impersonation/tenant/" + TENANT + "/start", "{\"reason\":\"越权测试\"}");
+            assertTrue(withoutPermission.at("/code").asInt() != 200, "无代操作权限的平台只读账号不能进入企业");
+
+            JsonNode forbidden = call(platform, "POST",
+                "/fawrs/platform/impersonation/tenant/000000/start", "{\"reason\":\"" + reason + "\"}");
+            assertTrue(forbidden.at("/code").asInt() != 200, "禁止代操作平台总公司");
+
+            JsonNode started = call(platform, "POST",
+                "/fawrs/platform/impersonation/tenant/" + TENANT + "/start", "{\"reason\":\"" + reason + "\"}");
+            assertEquals(200, started.at("/code").asInt(), "进入企业失败：" + started);
+            String targetToken = started.at("/data/access_token").asText();
+            assertTrue(!targetToken.isBlank(), "签发目标企业 token");
+            assertEquals(TENANT, started.at("/data/tenantId").asText());
+            assertEquals("csa", started.at("/data/username").asText());
+            assertEquals(1800, started.at("/data/expiresIn").asInt());
+
+            JsonNode current = call(targetToken, "GET", "/fawrs/platform/impersonation/current", null);
+            assertEquals(200, current.at("/code").asInt(), "查询代操作状态");
+            assertTrue(current.at("/data/active").asBoolean(), "当前会话带代操作标记");
+            assertEquals("admin", current.at("/data/platformUsername").asText());
+
+            JsonNode info = call(targetToken, "GET", "/system/user/getInfo", null);
+            assertEquals(200, info.at("/code").asInt(), "目标 token 可访问企业后台");
+            assertEquals("csa", info.at("/data/user/userName").asText(), "使用目标企业管理员身份");
+            assertEquals(TENANT, info.at("/data/user/tenantId").asText(), "登录态属于目标企业");
+
+            JsonNode exited = call(targetToken, "POST", "/fawrs/platform/impersonation/exit", null);
+            assertEquals(200, exited.at("/code").asInt(), "退出代操作");
+            String status = jdbcTemplate.queryForObject(
+                "select status from platform_impersonation_log where reason = ? order by id desc limit 1",
+                String.class, reason);
+            assertEquals("EXITED", status, "审计记录已退出");
+        } finally {
+            jdbcTemplate.update("delete from platform_impersonation_log where reason = ?", reason);
+        }
     }
 }

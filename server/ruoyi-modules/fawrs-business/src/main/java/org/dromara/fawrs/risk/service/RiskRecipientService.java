@@ -4,8 +4,13 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.StringUtils;
+import org.dromara.fawrs.notify.catalog.NotifyOwnerScope;
+import org.dromara.fawrs.notify.domain.NotifyPrincipal;
+import org.dromara.fawrs.notify.domain.NotifyReceiver;
 import org.dromara.fawrs.notify.service.NotifyDirectoryService;
 import org.dromara.fawrs.notify.service.NotifySensitive;
+import org.dromara.fawrs.notify.service.NotifySubscriptionService;
+import org.dromara.fawrs.notify.service.NotifySubscriptionService.SceneSelection;
 import org.dromara.fawrs.risk.domain.QrcodeRiskAlert;
 import org.dromara.fawrs.risk.domain.QrcodeRiskRecipient;
 import org.dromara.fawrs.risk.mapper.QrcodeRiskRecipientMapper;
@@ -13,8 +18,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -29,23 +37,24 @@ public class RiskRecipientService {
 
     private final QrcodeRiskRecipientMapper recipientMapper;
     private final NotifyDirectoryService directoryService;
+    private final NotifySubscriptionService subscriptionService;
 
     public List<QrcodeRiskRecipient> list(String tenantId) {
         List<QrcodeRiskRecipient> rows = recipientMapper.selectList(new LambdaQueryWrapper<QrcodeRiskRecipient>()
             .eq(QrcodeRiskRecipient::getTenantId, tenantId)
+            .apply("find_in_set('risk_alert', scenes)")
             .orderByAsc(QrcodeRiskRecipient::getId));
         rows.forEach(row -> row.setMpOpenid(NotifySensitive.maskOpenid(row.getMpOpenid())));
         return rows;
     }
 
+    public List<NotifyDirectoryService.ResolvedPrincipal> internalPrincipalOptions(String tenantId, String keyword) {
+        return directoryService.options(tenantId, NotifyPrincipal.SYS_USER, keyword);
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public QrcodeRiskRecipient save(String tenantId, QrcodeRiskRecipient body) {
-        if (body == null || StringUtils.isBlank(body.getName())) {
-            throw new ServiceException("负责人姓名不能为空");
-        }
-        if (body.getName().length() > 64) {
-            throw new ServiceException("负责人姓名不能超过 64 个字");
-        }
+        if (body == null) throw new ServiceException("负责人信息不能为空");
         Set<String> channels = RiskPolicy.actions(body.getChannels());
         if (channels.isEmpty() || !ALLOWED.containsAll(channels)) {
             throw new ServiceException("请至少选择一种有效的通知渠道");
@@ -55,14 +64,25 @@ public class RiskRecipientService {
             throw new ServiceException("通知主体类型和 ID 必须同时填写");
         }
         if (principalType != null) {
+            if (!NotifyPrincipal.SYS_USER.equals(principalType)) {
+                throw new ServiceException("风控固定接收人只能绑定企业内部系统账号或作为外部负责人；门店、商家和店员请在风险事件中查看");
+            }
             var principal = directoryService.resolve(tenantId, principalType, body.getPrincipalId());
-            body.setName(principal.name());
+            if (StringUtils.isBlank(body.getName())) {
+                body.setName(principal.name());
+            }
             if (StringUtils.isNotBlank(principal.phone())) {
                 body.setPhone(principal.phone());
             }
             if (StringUtils.isNotBlank(principal.wecomUserid())) {
                 body.setWecomUserid(principal.wecomUserid());
             }
+        }
+        if (StringUtils.isBlank(body.getName())) {
+            throw new ServiceException("负责人姓名不能为空");
+        }
+        if (body.getName().length() > 64) {
+            throw new ServiceException("负责人姓名不能超过 64 个字");
         }
         if (channels.contains(QrcodeRiskAlert.CHANNEL_IN_APP) && principalType == null) {
             throw new ServiceException("站内消息必须绑定系统用户、店员、门店或商家主体");
@@ -84,10 +104,15 @@ public class RiskRecipientService {
             if (row == null) {
                 throw new ServiceException("负责人不存在", 404);
             }
+            if (!NotifyOwnerScope.TENANT.equals(row.getOwnerScope())) {
+                throw new ServiceException("该接收人由对应商家、门店、店员或个人在各自通知设置中管理");
+            }
         }
         row.setName(StringUtils.trim(body.getName()));
         row.setPrincipalType(principalType);
         row.setPrincipalId(body.getPrincipalId());
+        row.setOwnerScope(NotifyOwnerScope.TENANT);
+        row.setOwnerId(null);
         String mpOpenid = StringUtils.trimToNull(body.getMpOpenid());
         if (row.getId() != null && NotifySensitive.isMasked(mpOpenid)) {
             mpOpenid = row.getMpOpenid();
@@ -98,7 +123,13 @@ public class RiskRecipientService {
         row.setMpOpenid(mpOpenid);
         row.setWecomUserid(StringUtils.trimToNull(body.getWecomUserid()));
         row.setChannels(String.join(",", channels));
-        row.setScenes("risk_alert");
+        LinkedHashSet<String> scenes = row.getId() == null ? new LinkedHashSet<>()
+            : Arrays.stream(StringUtils.defaultString(row.getScenes()).split(","))
+                .map(String::trim)
+                .filter(StringUtils::isNotBlank)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        scenes.add("risk_alert");
+        row.setScenes(String.join(",", scenes));
         row.setStatus("1".equals(body.getStatus()) ? "1" : "0");
         row.setUpdateTime(now);
         if (row.getId() == null) {
@@ -106,6 +137,13 @@ public class RiskRecipientService {
         } else {
             recipientMapper.updateById(row);
         }
+        NotifyReceiver receiver = new NotifyReceiver();
+        receiver.setId(row.getId());
+        receiver.setTenantId(tenantId);
+        receiver.setOwnerScope(NotifyOwnerScope.TENANT);
+        boolean active = "0".equals(row.getStatus());
+        subscriptionService.saveScene(receiver, new SceneSelection("risk_alert", active,
+            active ? new java.util.ArrayList<>(channels) : List.of()));
         row.setMpOpenid(NotifySensitive.maskOpenid(row.getMpOpenid()));
         return row;
     }

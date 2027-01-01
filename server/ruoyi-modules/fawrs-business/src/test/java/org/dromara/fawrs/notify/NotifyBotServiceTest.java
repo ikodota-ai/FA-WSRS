@@ -2,6 +2,7 @@ package org.dromara.fawrs.notify;
 
 import org.dromara.common.tenant.helper.TenantHelper;
 import org.dromara.fawrs.notify.domain.NotifyBot;
+import org.dromara.fawrs.notify.domain.NotifyLog;
 import org.dromara.fawrs.notify.mapper.NotifyBotMapper;
 import org.dromara.fawrs.notify.mapper.NotifyLogMapper;
 import org.dromara.fawrs.notify.service.NotifyBotService;
@@ -25,6 +26,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -85,5 +87,29 @@ class NotifyBotServiceTest {
 
         assertEquals(1, sent);
         verify(botClient).sendText(anyString(), contains("标题"));
+    }
+
+    @Test
+    void resendUsesOriginalBotAndUpdatesOriginalLog() {
+        NotifyBot bot = new NotifyBot();
+        bot.setId(3L);
+        bot.setTenantId("100001");
+        bot.setName("售后群");
+        bot.setWebhookCipher("cipher-text");
+        when(botMapper.selectOne(any())).thenReturn(bot);
+        when(crypto.decrypt("cipher-text")).thenReturn("https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=k");
+        NotifyLog row = new NotifyLog();
+        row.setId(8L);
+        row.setTenantId("100001");
+        row.setTarget("bot:3");
+        row.setTitle("标题");
+        row.setContent("正文");
+        row.setStatus(NotifyLog.STATUS_FAIL);
+
+        botService.resend(row);
+
+        assertEquals(NotifyLog.STATUS_SUCCESS, row.getStatus());
+        verify(logMapper).updateById(row);
+        verify(logMapper, never()).insert(row);
     }
 }

@@ -13,11 +13,14 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class FawrsWebConfig implements WebMvcConfigurer {
 
     private final StoreAuthInterceptor storeAuthInterceptor;
+    private final RenewalModeInterceptor renewalModeInterceptor;
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(storeAuthInterceptor)
             .addPathPatterns("/store-api/**")
-            .excludePathPatterns("/store-api/auth/login", "/store-api/auth/brand");
+            .excludePathPatterns("/store-api/auth/login", "/store-api/auth/brand", "/store-api/auth/logout");
+        registry.addInterceptor(renewalModeInterceptor)
+            .addPathPatterns("/system/**", "/monitor/**", "/tool/**", "/fawrs/**");
     }
 }

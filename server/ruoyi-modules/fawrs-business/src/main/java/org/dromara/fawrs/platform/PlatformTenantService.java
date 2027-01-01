@@ -24,15 +24,14 @@ import org.dromara.fawrs.sales.mapper.SaleOrderMapper;
 import org.dromara.fawrs.scope.PlatformScopeService;
 import org.dromara.fawrs.scope.TenantScope;
 import org.dromara.fawrs.platform.expiry.TenantExpiryService;
+import org.dromara.fawrs.subscription.TenantSubscriptionService;
 import org.dromara.fawrs.qrcode.mapper.QrcodeScanLogMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeClaimLogMapper;
 import org.dromara.fawrs.qrcode.domain.QrcodeClaimLog;
 import org.dromara.fawrs.qrcode.domain.QrcodeScanLog;
 import org.dromara.system.domain.SysTenant;
-import org.dromara.system.domain.SysUser;
 import org.dromara.system.domain.bo.SysTenantBo;
 import org.dromara.system.mapper.SysTenantMapper;
-import org.dromara.system.mapper.SysUserMapper;
 import org.dromara.system.service.ISysTenantService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,7 +54,6 @@ public class PlatformTenantService {
 
     private final ISysTenantService sysTenantService;
     private final SysTenantMapper sysTenantMapper;
-    private final SysUserMapper sysUserMapper;
     private final BillingService billingService;
     private final BillingParamService billingParamService;
     private final BillingNotifyService billingNotifyService;
@@ -66,9 +64,7 @@ public class PlatformTenantService {
     private final QrcodeScanLogMapper qrcodeScanLogMapper;
     private final QrcodeClaimLogMapper qrcodeClaimLogMapper;
     private final TenantExpiryService tenantExpiryService;
-    private final TenantDefaultRoleService tenantDefaultRoleService;
-    private final org.dromara.fawrs.identity.GlobalAccountService globalAccountService;
-
+    private final TenantSubscriptionService tenantSubscriptionService;
     /**
      * 开户：创建租户（框架同步角色/部门/管理员/字典）→ 自动建计费账户 + 计费参数（平台默认值）
      */
@@ -80,38 +76,13 @@ public class PlatformTenantService {
         String adminPrefix = StringUtils.isBlank(bo.getUsername()) ? "admin" : bo.getUsername();
         TenantScope scope = platformScopeService.current();
         platformScopeService.assertCanOpen(scope);
-        bo.setUsername("admin");
+        bo.setUsername(adminPrefix);
         sysTenantService.insertByBo(bo);
         SysTenant created = sysTenantMapper.selectById(bo.getId());
         if (created == null || StringUtils.isBlank(created.getTenantId())) {
             throw new ServiceException("开户后未查询到企业编号");
         }
         String tenantId = created.getTenantId();
-        String adminUsername = globalAccountService.tenantUsername(adminPrefix, tenantId);
-        globalAccountService.assertUsernameGloballyFree(adminUsername);
-        SysUser admin = TenantHelper.ignore(() -> sysUserMapper.selectOne(new LambdaQueryWrapper<SysUser>()
-            .eq(SysUser::getTenantId, tenantId).eq(SysUser::getUserName, "admin").last("limit 1")));
-        if (admin == null) {
-            throw new ServiceException("开户后未查询到企业管理员");
-        }
-        SysUser accountUpdate = new SysUser();
-        accountUpdate.setUserId(admin.getUserId());
-        accountUpdate.setUserName(adminUsername);
-        accountUpdate.setNickName(adminUsername);
-        TenantHelper.ignore(() -> sysUserMapper.updateById(accountUpdate));
-        bo.setUsername(adminUsername);
-        // 计费账户 + 计费参数（继承平台默认值）
-        billingService.ensureAccount(tenantId);
-        BillingParamService.EffectiveParams defaults = billingParamService.resolve(tenantId);
-        TenantBillingConfig config = new TenantBillingConfig();
-        config.setTenantId(tenantId);
-        config.setPricePerItem(defaults.pricePerItem());
-        config.setOverdraftLimit(defaults.overdraftLimit());
-        config.setBlockOnOverdraft(defaults.blockOnOverdraft() ? "1" : "0");
-        config.setAlertThreshold(defaults.alertThreshold());
-        billingParamService.saveTenantConfig(config);
-        // V24：开户默认角色（运营/财务/代管），子账号页直接可选
-        tenantDefaultRoleService.seedDefaults(tenantId);
         if (!scope.all()) {
             platformScopeService.grantTenant(LoginHelper.getUserId(), tenantId);
         }
@@ -133,13 +104,16 @@ public class PlatformTenantService {
             throw new ServiceException("状态值不正确");
         }
         platformScopeService.checkTenantVisible(platformScopeService.current(), tenantId);
-        SysTenant update = new SysTenant();
-        update.setStatus(status);
-        int rows = sysTenantMapper.update(update, new LambdaQueryWrapper<SysTenant>()
-            .eq(SysTenant::getTenantId, tenantId));
-        if (rows == 0) {
+        SysTenant tenant = TenantHelper.ignore(() -> sysTenantMapper.selectOne(new LambdaQueryWrapper<SysTenant>()
+            .eq(SysTenant::getTenantId, tenantId).last("limit 1")));
+        if (tenant == null) {
             throw new ServiceException("租户不存在：" + tenantId);
         }
+        SysTenantBo bo = new SysTenantBo();
+        bo.setId(tenant.getId());
+        bo.setTenantId(tenantId);
+        bo.setStatus(status);
+        sysTenantService.updateTenantStatus(bo);
     }
 
     /**
@@ -163,12 +137,20 @@ public class PlatformTenantService {
             row.put("status", tenant.getStatus());
             row.put("expireTime", tenant.getExpireTime());
             row.put("createTime", tenant.getCreateTime());
-            row.put("balance", billingService.balance(tenant.getTenantId()));
-            BillingParamService.EffectiveParams params = billingParamService.resolve(tenant.getTenantId());
-            row.put("pricePerItem", params.pricePerItem());
-            row.put("overdraftLimit", params.overdraftLimit());
-            row.put("blockOnOverdraft", params.blockOnOverdraft());
-            row.put("alertThreshold", params.alertThreshold());
+            row.put("packageId", tenant.getPackageId());
+            row.put("accountCount", tenant.getAccountCount());
+            var config = tenantSubscriptionService.findConfig(tenant.getTenantId());
+            String billingMode = config == null || config.getBillingMode() == null ? "ITEM" : config.getBillingMode();
+            row.put("billingMode", billingMode);
+            row.put("disabledReason", config == null ? null : config.getDisabledReason());
+            if ("ITEM".equals(billingMode)) {
+                row.put("balance", billingService.balance(tenant.getTenantId()));
+                BillingParamService.EffectiveParams params = billingParamService.resolve(tenant.getTenantId());
+                row.put("pricePerItem", params.pricePerItem());
+                row.put("overdraftLimit", params.overdraftLimit());
+                row.put("blockOnOverdraft", params.blockOnOverdraft());
+                row.put("alertThreshold", params.alertThreshold());
+            }
             return row;
         }).toList());
     }

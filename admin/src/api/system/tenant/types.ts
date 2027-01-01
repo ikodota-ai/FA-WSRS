@@ -14,6 +14,8 @@ export interface TenantVO extends BaseEntity {
   packageId: string | number;
   expireTime: string;
   accountCount: number;
+  billingMode?: string;
+  disabledReason?: string | null;
   status: string;
 }
 
@@ -44,5 +46,7 @@ export interface TenantForm {
   packageId: string | number;
   expireTime: string;
   accountCount: number;
+  billingMode?: string;
+  trialDays?: number;
   status: string;
 }

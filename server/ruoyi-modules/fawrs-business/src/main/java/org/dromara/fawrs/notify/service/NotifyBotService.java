@@ -128,6 +128,33 @@ public class NotifyBotService {
         }
     }
 
+    public void resend(NotifyLog row) {
+        try {
+            String target = StringUtils.defaultString(row.getTarget());
+            if (!target.startsWith("bot:")) {
+                throw new ServiceException("原机器人接收对象无效");
+            }
+            Long botId = Long.valueOf(target.substring(4));
+            NotifyBot bot = require(row.getTenantId(), botId);
+            if (bot == null) {
+                throw new ServiceException("机器人不存在或已删除");
+            }
+            String webhook = crypto.decrypt(bot.getWebhookCipher());
+            botClient.sendText(webhook, StringUtils.defaultIfBlank(row.getTitle(), "通知") + "\n"
+                + StringUtils.defaultString(row.getContent()));
+            row.setStatus(NotifyLog.STATUS_SUCCESS);
+            row.setError(null);
+        } catch (Exception e) {
+            row.setStatus(NotifyLog.STATUS_FAIL);
+            row.setError(StringUtils.substring(e.getMessage(), 0, 500));
+        }
+        row.setUpdateTime(LocalDateTime.now());
+        TenantHelper.ignore(() -> {
+            logMapper.updateById(row);
+            return row;
+        });
+    }
+
     private NotifyLog deliver(String tenantId, NotifyBot bot, String batchNo, String title,
                               String content, String bizType, String bizId) {
         NotifyLog row = new NotifyLog();

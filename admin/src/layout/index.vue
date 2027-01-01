@@ -1,7 +1,7 @@
 <template>
   <div :class="classObj" class="app-wrapper" :style="{ '--current-color': theme }">
     <div v-if="device === 'mobile' && sidebar.opened" class="drawer-bg" @click="handleClickOutside" />
-    <side-bar v-if="!sidebar.hide" class="sidebar-container" />
+    <side-bar v-if="!sidebar.hide && !renewalOnly" class="sidebar-container" />
     <div :class="{ hasTagsView: needTagsView, sidebarHide: sidebar.hide }" class="main-container">
       <!-- <el-scrollbar>
         <div :class="{ 'fixed-header': fixedHeader }">
@@ -13,8 +13,22 @@
       </el-scrollbar> -->
       <div :class="{ 'fixed-header': fixedHeader }">
         <navbar ref="navbarRef" @set-layout="setLayout" />
-        <tags-view v-if="needTagsView" />
+        <tags-view v-if="needTagsView && !renewalOnly" />
       </div>
+      <el-alert
+        v-if="impersonation"
+        type="warning"
+        :closable="false"
+        class="demo-banner impersonation-banner"
+        show-icon
+      >
+        <template #default>
+          <div class="flex items-center justify-between gap-3">
+            <span>平台代操作：{{ impersonation.companyName || impersonation.tenantId }}（{{ impersonation.username || '' }}），所有操作将记录审计。</span>
+            <el-button size="small" type="warning" plain :loading="returning" @click="returnToPlatform">退出并返回平台</el-button>
+          </div>
+        </template>
+      </el-alert>
       <el-alert
         v-if="demoInfo.active"
         :title="demoInfo.message"
@@ -46,6 +60,12 @@ import { NavTypeEnum } from '@/enums/NavTypeEnum';
 import { initWebSocket } from '@/utils/websocket';
 import request from '@/utils/request';
 import { initSSE } from '@/utils/sse';
+import { exitImpersonation } from '@/api/fawrs/platform';
+import { getImpersonationContext, restorePlatformToken, type ImpersonationContext } from '@/utils/impersonation';
+import { ElMessage } from 'element-plus';
+import { useRoute, useRouter } from 'vue-router';
+import { getCurrentSubscription, getSubscriptionPayConfig } from '@/api/fawrs/subscription';
+import { getSubscriptionViewState, subscriptionCopy } from '@/views/fawrs/subscription/subscriptionUtils';
 
 const settingsStore = useSettingsStore();
 const theme = computed(() => settingsStore.theme);
@@ -87,7 +107,58 @@ const navbarRef = ref<InstanceType<typeof Navbar>>();
 
 // 演示模式横幅（M13）：当前租户为演示租户且模式开启时显示
 const demoInfo = ref<any>({ active: false, mode: 'off', message: '' });
+const impersonation = ref<ImpersonationContext | null>(getImpersonationContext());
+const returning = ref(false);
+const route = useRoute();
+const router = useRouter();
+const renewalOnly = ref(false);
+
+async function loadSubscriptionState() {
+  try {
+    const { data } = await getCurrentSubscription();
+    let graceDays = 7;
+    try {
+      const payConfig = await getSubscriptionPayConfig();
+      const configuredDays = Number(payConfig.data?.graceDays);
+      if (Number.isFinite(configuredDays)) graceDays = configuredDays;
+    } catch {
+      graceDays = 7;
+    }
+    const state = getSubscriptionViewState(data || {}, Date.now(), graceDays);
+    renewalOnly.value = subscriptionCopy(state).renewalOnly;
+    if (renewalOnly.value && route.path !== '/fawrs/subscription') {
+      await router.replace('/fawrs/subscription');
+    }
+  } catch {
+    renewalOnly.value = false;
+  }
+}
+
+watch(
+  () => route.path,
+  (path) => {
+    if (renewalOnly.value && path !== '/fawrs/subscription') {
+      router.replace('/fawrs/subscription');
+    }
+  }
+);
+
+async function returnToPlatform() {
+  if (!impersonation.value) return;
+  returning.value = true;
+  try {
+    await exitImpersonation();
+    const returnTo = impersonation.value.returnTo || '/';
+    restorePlatformToken();
+    window.location.replace(returnTo);
+  } catch (error) {
+    ElMessage.error('返回平台失败，请检查网络或重新登录平台');
+  } finally {
+    returning.value = false;
+  }
+}
 onMounted(async () => {
+  loadSubscriptionState();
   try {
     const res: any = await request({ url: '/fawrs/demo/info', method: 'get' });
     demoInfo.value = res.data || { active: false };

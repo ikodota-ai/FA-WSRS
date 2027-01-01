@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.tenant.helper.TenantHelper;
+import org.dromara.fawrs.notify.catalog.NotifyOwnerScope;
 import org.dromara.fawrs.notify.domain.NotifyLog;
 import org.dromara.fawrs.notify.domain.NotifyPrincipal;
 import org.dromara.fawrs.notify.domain.NotifyReceiver;
@@ -18,6 +19,8 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +52,7 @@ public class NotifyDeliveryService {
             receivers = TenantHelper.ignore(() -> receiverMapper.selectList(
                 new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<NotifyReceiver>()
                     .eq(NotifyReceiver::getTenantId, tenantId)
+                    .eq(NotifyReceiver::getOwnerScope, NotifyOwnerScope.TENANT)
                     .in(NotifyReceiver::getId, receiverIds)));
             if (receivers.size() != receiverIds.stream().distinct().count()) {
                 throw new ServiceException("部分接收人不存在或不属于当前企业");
@@ -77,10 +81,25 @@ public class NotifyDeliveryService {
         if (receiver == null) {
             throw new ServiceException("接收人不能为空");
         }
+        return deliverChannels(tenantId, receiver, batchNo, title, content, bizType, bizId, link,
+            Arrays.stream(StringUtils.defaultString(receiver.getChannels()).split(","))
+                .map(String::trim)
+                .filter(StringUtils::isNotBlank)
+                .toList());
+    }
+
+    public List<NotifyLog> deliverChannels(String tenantId, NotifyReceiver receiver, String batchNo,
+                                           String title, String content, String bizType, String bizId,
+                                           String link, Collection<String> channels) {
+        if (receiver == null) {
+            throw new ServiceException("接收人不能为空");
+        }
         refreshBoundTargets(tenantId, receiver);
         Map<String, String> params = params(title, content, link);
-        return Arrays.stream(StringUtils.defaultString(receiver.getChannels()).split(","))
-            .map(String::trim)
+        if (channels == null || channels.isEmpty()) {
+            return List.of();
+        }
+        return new LinkedHashSet<>(channels).stream()
             .filter(StringUtils::isNotBlank)
             .map(channel -> deliverChannel(tenantId, receiver, batchNo, title, content,
                 bizType, bizId, link, channel, params))

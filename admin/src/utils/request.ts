@@ -157,6 +157,12 @@ service.interceptors.response.use(
     } else if (code === HttpStatus.WARN) {
       ElMessage({ message: msg, type: 'warning' });
       return Promise.reject(new Error(msg));
+    } else if (code === 403 && typeof msg === 'string' && msg.includes('当前仅可访问服务订阅与续费功能')) {
+      ElMessage.warning(msg);
+      if (router.currentRoute.value.path !== '/fawrs/subscription') {
+        router.replace('/fawrs/subscription');
+      }
+      return Promise.reject(new Error(msg));
     } else if (code !== HttpStatus.SUCCESS) {
       ElNotification.error({ title: msg });
       return Promise.reject('error');

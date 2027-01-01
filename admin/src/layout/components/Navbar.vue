@@ -25,6 +25,19 @@
           <el-option v-for="item in tenantList" :key="item.tenantId" :label="item.companyName" :value="item.tenantId"> </el-option>
           <template #prefix><svg-icon icon-class="company" class="el-input__icon input-icon" /></template>
         </el-select>
+        <el-button v-if="userId === 1" type="primary" plain size="small" class="mr-2" @click="goCreateTenant">
+          {{ CREATE_TENANT_LABEL }}
+        </el-button>
+        <el-button
+          v-if="userStore.tenantId && userStore.tenantId !== '000000'"
+          type="success"
+          plain
+          size="small"
+          class="mr-2"
+          @click="router.push('/fawrs/subscription')"
+        >
+          服务订阅
+        </el-button>
 
         <search-menu ref="searchMenuRef" />
         <el-tooltip content="搜索" effect="dark" placement="bottom">
@@ -99,6 +112,9 @@ import { ElMessageBoxOptions } from 'element-plus/es/components/message-box/src/
 import { NavTypeEnum } from '@/enums/NavTypeEnum';
 import Logo from "@/layout/components/Sidebar/Logo.vue";
 import TopBar from './TopBar'
+import { exitImpersonation } from '@/api/fawrs/platform';
+import { getImpersonationContext, restorePlatformToken } from '@/utils/impersonation';
+import { CREATE_TENANT_LABEL, createTenantLocation } from '@/utils/tenantEntry';
 
 const appStore = useAppStore();
 const userStore = useUserStore();
@@ -123,6 +139,10 @@ const searchMenuRef = ref<InstanceType<typeof SearchMenu>>();
 
 const openSearchMenu = () => {
   searchMenuRef.value?.openSearch();
+};
+
+const goCreateTenant = () => {
+  router.push(createTenantLocation());
 };
 
 // 动态切换
@@ -167,7 +187,15 @@ const logout = async () => {
     cancelButtonText: '取消',
     type: 'warning'
   } as ElMessageBoxOptions);
-  userStore.logout().then(() => {
+  const impersonation = getImpersonationContext();
+  if (impersonation) {
+    await exitImpersonation();
+    const returnTo = impersonation.returnTo || '/';
+    restorePlatformToken();
+    window.location.replace(returnTo);
+    return;
+  }
+  await userStore.logout().then(() => {
     router.replace({
       path: '/login',
       query: {

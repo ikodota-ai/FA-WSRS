@@ -102,7 +102,10 @@
                 <strong>按风险维度设置阈值和动作</strong>
                 <div class="sub-line">同一对象存在待处理预警时持续归并；解除后重新计数。冻结动作不影响正常销售上报。</div>
               </div>
-              <el-button type="primary" :loading="configSaving" @click="saveConfig">保存规则</el-button>
+              <div class="header-actions">
+                <el-button v-if="canNotify" @click="goNotifyReceivers">管理通知接收人</el-button>
+                <el-button type="primary" :loading="configSaving" @click="saveConfig">保存规则</el-button>
+              </div>
             </div>
           </template>
 
@@ -180,6 +183,13 @@
 
       <el-tab-pane v-if="canRecipient" label="通知负责人" name="recipients">
         <el-card shadow="never">
+          <el-alert
+            type="info"
+            :closable="false"
+            class="mb-3"
+            title="固定负责人只面向供应商内部系统账号或外部联系人；门店、商家和上报店员仅在风险事件详情中展示，不在此固定指定。"
+            description="这里只维护“售后风控”订阅。同一员工还接收余额、充值等通知时，请在通知中心编辑，其他场景会一并保留。"
+          />
           <div class="table-toolbar">
             <div>
               <strong>逐人配置通知通道</strong>
@@ -189,6 +199,9 @@
           </div>
           <el-table v-loading="recipientLoading" :data="recipients" border>
             <el-table-column label="姓名" prop="name" width="130" />
+            <el-table-column label="账号类型" width="120">
+              <template #default="{ row }">{{ principalTypeLabel(row.principalType) }}</template>
+            </el-table-column>
             <el-table-column label="启用通道" min-width="180">
               <template #default="{ row }">
                 <el-tag v-for="channel in splitCsv(row.channels)" :key="channel" size="small" effect="plain" class="channel-tag">
@@ -360,13 +373,37 @@
 
     <el-dialog v-model="recipientDialog.visible" :title="recipientDialog.form.id ? '编辑负责人' : '新增负责人'" width="560px">
       <el-form :model="recipientDialog.form" label-width="120px">
-        <el-form-item label="绑定账号/主体">
-          <el-select v-model="recipientDialog.principalValue" filterable remote clearable :remote-method="searchPrincipals" placeholder="可绑定系统账号、店员、门店或商家" style="width: 100%">
-            <el-option v-for="item in principalOptions" :key="`${item.type}:${item.id}`" :value="`${item.type}:${item.id}`" :label="`${item.name} · ${principalTypeLabel(item.type)}${item.subtitle ? ' · ' + item.subtitle : ''}`" />
+        <el-alert
+          v-if="legacyPrincipalBinding"
+          type="warning"
+          :closable="false"
+          class="mb-3"
+          title="历史门店/商家/店员绑定不能继续作为固定风控接收人。请清空绑定，改为内部账号或外部负责人后保存。"
+        />
+        <el-form-item label="内部账号">
+          <el-select
+            v-model="recipientDialog.principalValue"
+            filterable
+            remote
+            clearable
+            :remote-method="searchPrincipals"
+            placeholder="搜索企业内部账号；不绑定则手工填写外部负责人"
+            style="width: 100%"
+            @change="handlePrincipalChange"
+          >
+            <el-option label="外部负责人（不绑定账号）" value="" />
+            <el-option-group v-for="group in principalGroups" :key="group.type" :label="group.label">
+              <el-option
+                v-for="item in group.options"
+                :key="`${item.type}:${item.id}`"
+                :value="`${item.type}:${item.id}`"
+                :label="`${item.name}${item.subtitle ? ' · ' + item.subtitle : ''}`"
+              />
+            </el-option-group>
           </el-select>
         </el-form-item>
         <el-form-item label="姓名" required>
-          <el-input v-model="recipientDialog.form.name" :disabled="Boolean(recipientDialog.principalValue)" maxlength="64" placeholder="便于识别的负责人姓名" />
+          <el-input v-model="recipientDialog.form.name" maxlength="64" placeholder="选择账号后自动带出，可修改为风控值班显示名" />
         </el-form-item>
         <el-form-item label="通知通道" required>
           <el-checkbox-group v-model="recipientDialog.channels">
@@ -398,7 +435,8 @@
 </template>
 
 <script setup name="FawrsRisk" lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { checkPermi } from '@/utils/permission';
 import {
@@ -407,6 +445,7 @@ import {
   getRiskAlert,
   getRiskConfig,
   listRiskAlerts,
+  listRiskPrincipals,
   listRiskRecipients,
   releaseRiskAlert,
   saveRiskConfig,
@@ -417,12 +456,13 @@ import {
   type RiskRecipientVO
 } from '@/api/fawrs/risk';
 import { buildRiskQuery, riskActionText, riskChannelText, riskStatusText, riskTypeText, splitCsv, validateRiskConfig } from './riskUtils';
-import { getNotifyPrincipals } from '@/api/fawrs/notify';
-import { principalTypeLabel } from '@/views/fawrs/notify/notifyUtils';
+import { groupPrincipalOptions, principalSelectionPatch, principalTypeLabel } from '@/views/fawrs/notify/notifyUtils';
 
 const canConfig = checkPermi(['fawrs:risk:config']);
 const canRecipient = checkPermi(['fawrs:risk:recipient']);
 const canHandle = checkPermi(['fawrs:risk:handle']);
+const canNotify = checkPermi(['fawrs:notify:list']);
+const router = useRouter();
 
 const activeTab = ref('alerts');
 const loading = ref(false);
@@ -505,6 +545,11 @@ const recipientDialog = reactive({
   form: emptyRecipient()
 });
 const principalOptions = ref<any[]>([]);
+const principalGroups = computed(() => groupPrincipalOptions(principalOptions.value));
+const legacyPrincipalBinding = computed(() => {
+  const type = recipientDialog.principalValue.split(':')[0];
+  return Boolean(type) && type !== 'SYS_USER';
+});
 
 const detailState = reactive<{ visible: boolean; loading: boolean; data: RiskAlertDetail | null }>({
   visible: false,
@@ -688,22 +733,35 @@ function openRecipient(row?: RiskRecipientVO) {
   recipientDialog.form = row ? { ...row } : emptyRecipient();
   recipientDialog.principalValue = row?.principalType && row?.principalId ? `${row.principalType}:${row.principalId}` : '';
   recipientDialog.channels = splitCsv(row?.channels);
-  if (row?.principalType && row?.principalId) {
-    principalOptions.value = [{ type: row.principalType, id: row.principalId, name: row.name, subtitle: row.principalType }];
-  }
+  principalOptions.value =
+    row?.principalType && row?.principalId ? [{ type: row.principalType, id: row.principalId, name: row.name, subtitle: row.principalType }] : [];
   recipientDialog.visible = true;
   searchPrincipals();
 }
 
 async function searchPrincipals(keyword = '') {
-  const res: any = await getNotifyPrincipals({ keyword });
-  principalOptions.value = res.data || [];
+  const res: any = await listRiskPrincipals(keyword);
+  const options = res.data || [];
+  const selectedValue = recipientDialog.principalValue;
+  const selected = principalOptions.value.find((item) => `${item.type}:${item.id}` === selectedValue);
+  if (selected && !options.some((item: any) => `${item.type}:${item.id}` === selectedValue)) {
+    options.unshift(selected);
+  }
+  principalOptions.value = options;
+}
+
+function handlePrincipalChange(value: string) {
+  Object.assign(recipientDialog.form, principalSelectionPatch(principalOptions.value, value));
 }
 
 async function saveRecipient() {
   const form = recipientDialog.form;
-  if (!form.name?.trim() && !recipientDialog.principalValue) {
+  if (!form.name?.trim()) {
     ElMessage.warning('请填写负责人姓名');
+    return;
+  }
+  if (legacyPrincipalBinding.value) {
+    ElMessage.warning('请先清空历史门店/商家/店员绑定，或改选企业内部账号');
     return;
   }
   if (!recipientDialog.channels.length) {
@@ -751,6 +809,10 @@ async function removeRecipient(row: RiskRecipientVO) {
 function handleTabChange(name: string | number) {
   if (name === 'config' && canConfig && !configLoaded.value) loadConfig();
   if (name === 'recipients' && canRecipient && !recipientLoaded.value) loadRecipients();
+}
+
+function goNotifyReceivers() {
+  router.push('/fawrs/notify?tab=receivers&scene=risk_alert');
 }
 
 onMounted(getList);
@@ -806,6 +868,13 @@ onMounted(getList);
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
+}
+.header-actions {
+  display: flex;
+  gap: 8px;
+}
+.mb-3 {
+  margin-bottom: 12px;
 }
 .table-toolbar {
   margin-bottom: 14px;

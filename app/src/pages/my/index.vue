@@ -15,6 +15,10 @@
         <text class="cell-label">消息中心</text>
         <text class="cell-value link">{{ unreadCount > 0 ? `${unreadCount} 条未读 ›` : '查看 ›' }}</text>
       </view>
+      <view class="cell" @click="goNotifySettings">
+        <text class="cell-label">通知设置</text>
+        <text class="cell-value link">场景与通道偏好 ›</text>
+      </view>
       <view v-if="user?.identity === 'staff'" class="cell" @click="goCommission">
         <text class="cell-label">我的佣金</text>
         <text class="cell-value link">余额、明细与收款绑定 ›</text>
@@ -71,6 +75,10 @@ function goCommission() {
 
 function goNotify() {
   uni.navigateTo({ url: '/pages/notify/index' });
+}
+
+function goNotifySettings() {
+  uni.navigateTo({ url: '/pages/notify/settings' });
 }
 
 function handleLogout() {

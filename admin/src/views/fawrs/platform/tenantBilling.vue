@@ -3,16 +3,22 @@
     <el-card shadow="hover">
       <template #header>
         <div class="card-head">
-          <span>租户计费</span>
-          <el-button type="primary" icon="Plus" @click="openDialog = true">开户</el-button>
+          <span>用量与充值</span>
+          <el-button type="primary" icon="Plus" @click="goCreate">{{ CREATE_TENANT_LABEL }}</el-button>
         </div>
       </template>
       <el-table v-loading="loading" :data="rows" stripe size="small">
         <el-table-column prop="tenantId" label="租户编号" width="90" />
         <el-table-column prop="companyName" label="公司" min-width="150" show-overflow-tooltip />
+        <el-table-column label="计费方式" width="110">
+          <template #default="{ row }">{{ billingModeLabel(row.billingMode) }}</template>
+        </el-table-column>
         <el-table-column prop="balance" label="余额(件)" width="90">
           <template #default="{ row }">
-            <span :style="{ color: row.balance <= row.alertThreshold ? '#e65d57' : '#1f2329', fontWeight: 600 }">{{ row.balance }}</span>
+            <span v-if="row.billingMode === 'ITEM'" :style="{ color: row.balance <= row.alertThreshold ? '#e65d57' : '#1f2329', fontWeight: 600 }">{{
+              row.balance
+            }}</span>
+            <span v-else>-</span>
           </template>
         </el-table-column>
         <el-table-column prop="pricePerItem" label="单价(元)" width="90" />
@@ -33,49 +39,30 @@
             <el-tooltip v-if="row.expireTime" :content="'到期日 ' + formatExpire(row).date" placement="top">
               <el-tag :type="formatExpire(row).type" size="small">{{ formatExpire(row).text }}</el-tag>
             </el-tooltip>
-            <span v-else style="color:#909399">长期</span>
+            <span v-else style="color: #909399">长期</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="260" fixed="right">
+        <el-table-column label="操作" width="400" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" size="small" @click="openRecharge(row)">充值</el-button>
-            <el-button link type="primary" size="small" @click="openParams(row)">计费参数</el-button>
+            <el-button
+              v-if="row.tenantId !== '000000' && row.status === '0'"
+              link
+              type="warning"
+              size="small"
+              :loading="impersonatingId === row.tenantId"
+              @click="handleImpersonate(row)"
+              >进入企业</el-button
+            >
+            <el-button v-if="row.billingMode === 'ITEM'" link type="primary" size="small" @click="openRecharge(row)">充值</el-button>
+            <el-button v-if="row.billingMode === 'ITEM'" link type="primary" size="small" @click="openParams(row)">计费参数</el-button>
+            <el-button link type="success" size="small" @click="openRenew(row)">{{ renewActionLabel(row.billingMode) }}</el-button>
+            <el-button link type="primary" size="small" @click="openRecords(row)">续费记录</el-button>
             <el-button v-if="row.status === '0'" link type="danger" size="small" @click="toggleStatus(row, '1')">停用</el-button>
             <el-button v-else link type="success" size="small" @click="toggleStatus(row, '0')">恢复</el-button>
           </template>
         </el-table-column>
       </el-table>
     </el-card>
-
-    <el-dialog v-model="openDialog" title="租户开户" width="520px">
-      <el-form :model="openForm" label-width="110px">
-        <el-form-item label="公司/品牌名" required>
-          <el-input v-model="openForm.companyName" placeholder="如：杭州某某服饰" />
-        </el-form-item>
-        <el-form-item label="联系人">
-          <el-input v-model="openForm.contactUserName" />
-        </el-form-item>
-        <el-form-item label="联系电话">
-          <el-input v-model="openForm.contactPhone" placeholder="余额提醒接收号码" />
-        </el-form-item>
-        <el-form-item label="管理员账号">
-          <el-input v-model="openForm.username" placeholder="默认 admin，可修改" maxlength="20">
-            <template #append>@企业编号</template>
-          </el-input>
-          <div class="form-tip">完整账号：{{ openForm.username || 'admin' }}@企业编号，实际编号开户后生成</div>
-        </el-form-item>
-        <el-form-item label="管理员密码" required>
-          <el-input v-model="openForm.password" type="password" show-password />
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="openForm.remark" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="openDialog = false">取消</el-button>
-        <el-button type="primary" :loading="opening" @click="handleOpen">开户</el-button>
-      </template>
-    </el-dialog>
 
     <el-dialog v-model="rechargeDialog" title="手动充值（线下收款）" width="440px">
       <el-form label-width="90px">
@@ -118,11 +105,12 @@
         <el-button type="primary" :loading="paramsSaving" @click="handleSaveParams">保存</el-button>
       </template>
     </el-dialog>
+    <renew-tenant-dialog v-model:visible="renewVisible" :tenant="current" @saved="loadList" />
+    <renewal-record-drawer v-model:visible="recordsVisible" :tenant="current" />
   </div>
 </template>
 
 <script setup name="FawrsPlatformTenantBilling" lang="ts">
-
 function formatExpire(row: any): { date: string; text: string; type: 'danger' | 'warning' | 'info' } {
   const date = String(row.expireTime).slice(0, 10);
   const days = Math.ceil((new Date(date + 'T23:59:59').getTime() - Date.now()) / 86400000);
@@ -131,21 +119,20 @@ function formatExpire(row: any): { date: string; text: string; type: 'danger' | 
   return { date, text: days + '天后', type: 'info' };
 }
 
-import { onMounted, ref } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import {
-  changeTenantStatus,
-  getPlatformTenantList,
-  manualRecharge,
-  openTenant,
-  saveTenantBillingParams
-} from '@/api/fawrs/platform';
+import { changeTenantStatus, getPlatformTenantList, startImpersonation, manualRecharge, saveTenantBillingParams } from '@/api/fawrs/platform';
+import { beginImpersonation } from '@/utils/impersonation';
+import { CREATE_TENANT_LABEL, createTenantLocation, shouldOpenCreateTenantDialog } from '@/utils/tenantEntry';
+import { useRoute, useRouter } from 'vue-router';
+import RenewTenantDialog from './RenewTenantDialog.vue';
+import RenewalRecordDrawer from './RenewalRecordDrawer.vue';
+import { billingModeLabel, renewActionLabel } from '@/views/fawrs/subscription/subscriptionUtils';
 
 const rows = ref<any[]>([]);
 const loading = ref(false);
-const openDialog = ref(false);
-const opening = ref(false);
-const openForm = ref<any>({ companyName: '', contactUserName: '', contactPhone: '', username: 'admin', password: '', remark: '' });
+const renewVisible = ref(false);
+const recordsVisible = ref(false);
 const rechargeDialog = ref(false);
 const recharging = ref(false);
 const rechargeForm = ref<any>({ qty: 1000, remark: '' });
@@ -153,6 +140,9 @@ const paramsDialog = ref(false);
 const paramsSaving = ref(false);
 const paramsForm = ref<any>({});
 const current = ref<any>(null);
+const impersonatingId = ref('');
+const route = useRoute();
+const router = useRouter();
 
 async function loadList() {
   loading.value = true;
@@ -164,22 +154,23 @@ async function loadList() {
   }
 }
 
-async function handleOpen() {
-  if (!openForm.value.companyName || !openForm.value.password) {
-    ElMessage.warning('公司名/管理员密码必填');
-    return;
-  }
-  opening.value = true;
-  try {
-    const payload: any = { ...openForm.value };
-    const { data } = await openTenant(payload);
-    ElMessage.success(`开户成功：租户编号 ${data.tenantId}，管理员 ${data.username}`);
-    openDialog.value = false;
-    openForm.value = { companyName: '', contactUserName: '', contactPhone: '', username: 'admin', password: '', remark: '' };
-    loadList();
-  } finally {
-    opening.value = false;
-  }
+function consumeCreateRequest() {
+  if (!shouldOpenCreateTenantDialog(route.query)) return;
+  router.replace(createTenantLocation());
+}
+
+function goCreate() {
+  router.push(createTenantLocation());
+}
+
+function openRenew(row: any) {
+  current.value = row;
+  renewVisible.value = true;
+}
+
+function openRecords(row: any) {
+  current.value = row;
+  recordsVisible.value = true;
 }
 
 function openRecharge(row: any) {
@@ -206,7 +197,7 @@ function openParams(row: any) {
     pricePerItem: Number(row.pricePerItem),
     overdraftLimit: row.overdraftLimit,
     blockOnOverdraft: row.blockOnOverdraft,
-    alertThreshold: row.alertThreshold,
+    alertThreshold: row.alertThreshold
   };
   paramsDialog.value = true;
 }
@@ -231,13 +222,39 @@ async function handleSaveParams() {
 
 async function toggleStatus(row: any, status: string) {
   const action = status === '1' ? '停用' : '恢复';
-  await ElMessageBox.confirm(`确认${action}租户「${row.companyName}」？${status === '1' ? '停用后其门店端与后台将不可登录。' : ''}`, `${action}确认`, { type: 'warning' });
+  await ElMessageBox.confirm(
+    `确认${action}租户「${row.companyName}」？${status === '1' ? '停用后其门店端与后台将不可登录。' : ''}`,
+    `${action}确认`,
+    { type: 'warning' }
+  );
   await changeTenantStatus(row.tenantId, status);
   ElMessage.success(`已${action}`);
   loadList();
 }
 
-onMounted(loadList);
+async function handleImpersonate(row: any) {
+  await ElMessageBox.confirm(`将以「${row.companyName}」管理员身份进入企业，有效期 30 分钟。操作会记录审计，确认继续？`, '进入企业确认', {
+    type: 'warning',
+    confirmButtonText: '进入企业',
+    cancelButtonText: '取消'
+  });
+  impersonatingId.value = row.tenantId;
+  try {
+    const { data } = await startImpersonation(row.tenantId, '平台运维支持');
+    const returnTo = route.fullPath || createTenantLocation().path;
+    beginImpersonation(data.access_token, { ...data, returnTo });
+    window.location.replace('/');
+  } finally {
+    impersonatingId.value = '';
+  }
+}
+
+watch(() => route.query.create, consumeCreateRequest);
+
+onMounted(() => {
+  loadList();
+  consumeCreateRequest();
+});
 </script>
 
 <style scoped>

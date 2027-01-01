@@ -13,6 +13,8 @@ public class QrcodeRiskRecipient {
     @TableId(type = IdType.AUTO)
     private Long id;
     private String tenantId;
+    private String ownerScope;
+    private Long ownerId;
     private String principalType;
     private Long principalId;
     private String name;

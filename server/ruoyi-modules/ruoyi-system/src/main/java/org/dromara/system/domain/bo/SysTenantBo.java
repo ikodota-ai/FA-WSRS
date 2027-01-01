@@ -111,6 +111,12 @@ public class SysTenantBo extends BaseEntity {
      */
     private Long accountCount;
 
+    /** 商务计费方式：ITEM/PERIOD/NONE，仅创建时使用 */
+    private String billingMode;
+
+    /** 新 PERIOD 企业试用天数，空则读取平台默认值 */
+    private Integer trialDays;
+
     /**
      * 租户状态（0正常 1停用）
      */

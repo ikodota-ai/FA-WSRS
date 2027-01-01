@@ -27,6 +27,7 @@ import org.dromara.common.redis.utils.RedisUtils;
 import org.dromara.common.satoken.utils.LoginHelper;
 import org.dromara.common.tenant.exception.TenantException;
 import org.dromara.common.tenant.helper.TenantHelper;
+import org.dromara.fawrs.subscription.RenewalModeGuard;
 import org.dromara.system.domain.SysUser;
 import org.dromara.system.domain.bo.SysSocialBo;
 import org.dromara.system.domain.vo.*;
@@ -63,6 +64,7 @@ public class SysLoginService {
     private final ISysDeptService deptService;
     private final ISysPostService postService;
     private final SysUserMapper userMapper;
+    private final RenewalModeGuard renewalModeGuard;
 
 
     /**
@@ -243,6 +245,10 @@ public class SysLoginService {
             throw new TenantException("tenant.blocked");
         } else if (ObjectUtil.isNotNull(tenant.getExpireTime())
             && new Date().after(tenant.getExpireTime())) {
+            if (renewalModeGuard.allowsExpiredAdminLogin(tenant.getExpireTime())) {
+                log.info("登录租户：{} 处于续费宽限期，仅允许续费相关操作.", tenantId);
+                return;
+            }
             log.info("登录租户：{} 已超过有效期.", tenantId);
             throw new TenantException("tenant.expired");
         }

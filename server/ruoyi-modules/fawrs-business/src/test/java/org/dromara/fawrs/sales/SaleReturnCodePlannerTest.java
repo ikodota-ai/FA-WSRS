@@ -69,6 +69,14 @@ class SaleReturnCodePlannerTest {
     }
 
     @Test
+    void unmanagedItemWithoutCodesUsesQuantityOnly() {
+        List<SaleReturnCodePlanner.Selection> result = SaleReturnCodePlanner.plan(
+            "partial", List.of(req(99, 2)), List.of(), Set.of(), false);
+
+        assertTrue(result.isEmpty());
+    }
+
+    @Test
     void legacyOrderWithoutScannedCodesUsesQuantityFallback() {
         assertTrue(SaleReturnCodePlanner.plan(
             "partial", List.of(req(11, 1)), codes(), MANAGED, true).isEmpty());

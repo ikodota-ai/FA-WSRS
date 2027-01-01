@@ -51,6 +51,29 @@ public class MpSubscribeService {
             .toList();
     }
 
+    public boolean hasQuota(String tenantId, NotifyPrincipal principal, String scene) {
+        if (principal == null || StringUtils.isBlank(scene)) {
+            return false;
+        }
+        List<NotifyWxBinding> bindings = TenantHelper.ignore(() -> bindingMapper.selectList(
+            new LambdaQueryWrapper<NotifyWxBinding>()
+                .eq(NotifyWxBinding::getTenantId, tenantId)
+                .eq(NotifyWxBinding::getPrincipalType, principal.type())
+                .eq(NotifyWxBinding::getPrincipalId, principal.id())
+                .eq(NotifyWxBinding::getStatus, "0")));
+        if (bindings.isEmpty()) {
+            return false;
+        }
+        List<Long> bindingIds = bindings.stream().map(NotifyWxBinding::getId).toList();
+        Long count = TenantHelper.ignore(() -> quotaMapper.selectCount(
+            new LambdaQueryWrapper<NotifySubscribeQuota>()
+                .eq(NotifySubscribeQuota::getTenantId, tenantId)
+                .in(NotifySubscribeQuota::getBindingId, bindingIds)
+                .eq(NotifySubscribeQuota::getScene, scene)
+                .gt(NotifySubscribeQuota::getRemaining, 0)));
+        return count != null && count > 0;
+    }
+
     public NotifyMpTemplate saveTemplate(String tenantId, NotifyMpTemplate body) {
         if (body == null || StringUtils.isAnyBlank(body.getScene(), body.getTemplateId())) {
             throw new ServiceException("场景和订阅模板 ID 不能为空");
@@ -193,7 +216,11 @@ public class MpSubscribeService {
         }
         row.setUpdateTime(LocalDateTime.now());
         TenantHelper.ignore(() -> {
-            logMapper.insert(row);
+            if (row.getId() == null) {
+                logMapper.insert(row);
+            } else {
+                logMapper.updateById(row);
+            }
             return row;
         });
         return row;
