@@ -100,6 +100,25 @@
         "navigationBarTitleText": "仓库发货记录",
         "enablePullDownRefresh": true
       }
+    },
+    {
+      "path": "pages/risk/list",
+      "style": {
+        "navigationBarTitleText": "风险中心",
+        "enablePullDownRefresh": true
+      }
+    },
+    {
+      "path": "pages/risk/detail",
+      "style": {
+        "navigationBarTitleText": "风险详情"
+      }
+    },
+    {
+      "path": "pages/appearance/index",
+      "style": {
+        "navigationBarTitleText": "移动外观"
+      }
     }
   ],
   "globalStyle": {

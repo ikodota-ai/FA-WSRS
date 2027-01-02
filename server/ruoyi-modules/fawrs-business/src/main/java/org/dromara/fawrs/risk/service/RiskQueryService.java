@@ -70,6 +70,20 @@ public class RiskQueryService {
             throw new ServiceException("无权查看该风险预警", 403);
         }
         boolean canHandle = scope.all() || (!allEvents.isEmpty() && visibleEvents.size() == allEvents.size());
+        return buildDetail(alert, visibleEvents, canHandle);
+    }
+
+    /**
+     * 已明确分配给当前负责人的预警，不再按其 PC 数据范围裁剪。
+     */
+    public Map<String, Object> detailForRecipient(Long alertId, String tenantId) {
+        QrcodeRiskAlert alert = requireAlert(alertId, tenantId);
+        return buildDetail(alert, events(alert), true);
+    }
+
+    private Map<String, Object> buildDetail(QrcodeRiskAlert alert, List<QrcodeRiskEvent> visibleEvents,
+                                            boolean canHandle) {
+        Long alertId = alert.getId();
         List<QrcodeRiskAction> actions = actionMapper.selectList(
             new LambdaQueryWrapper<QrcodeRiskAction>()
                 .eq(QrcodeRiskAction::getAlertId, alertId)

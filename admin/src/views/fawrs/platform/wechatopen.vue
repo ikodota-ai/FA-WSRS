@@ -34,6 +34,14 @@
                 <el-color-picker v-model="brandForm.themeColor" />
                 <span style="margin-left: 8px">{{ brandForm.themeColor }}</span>
               </el-form-item>
+              <el-form-item label="移动风格">
+                <el-select v-model="brandForm.mobileTemplate" style="width: 260px">
+                  <el-option v-for="item in mobileTemplates" :key="item.value" :label="item.label" :value="item.value">
+                    <span>{{ item.label }}</span>
+                    <span style="float: right; margin-left: 16px; color: var(--el-text-color-secondary); font-size: 12px">{{ item.description }}</span>
+                  </el-option>
+                </el-select>
+              </el-form-item>
             </el-form>
           </el-card>
         </el-col>
@@ -154,7 +162,14 @@ const qrcodeVisible = ref(false);
 const qrcodeBase64 = ref('');
 const templateVisible = ref(false);
 const templateInfo = ref<any>({});
-const brandForm = reactive<any>({ brandName: '', logo: '', themeColor: '#409EFF' });
+const mobileTemplates = [
+  { value: 'TAG_WORKSHOP', label: '吊牌工坊', description: '冷灰白 / 信号橙' },
+  { value: 'NIGHT_FULFILLMENT', label: '夜间履约舱', description: '深墨绿 / 荧光黄绿' },
+  { value: 'SOFT_RETAIL', label: '柔光零售', description: '蓝紫渐变 / 大圆角' }
+];
+const brandForm = reactive<any>({
+  brandName: '', logo: '', themeColor: '#409EFF', mobileTemplate: 'TAG_WORKSHOP'
+});
 const savingBrand = ref(false);
 const authorizer = ref<any>(null);
 const preauthInfo = ref<any>(null);
@@ -184,6 +199,7 @@ async function loadBrand() {
   brandForm.brandName = res.data?.brandName || '';
   brandForm.logo = res.data?.logo || '';
   brandForm.themeColor = res.data?.themeColor || '#409EFF';
+  brandForm.mobileTemplate = res.data?.mobileTemplate || 'TAG_WORKSHOP';
 }
 
 async function saveBrand() {

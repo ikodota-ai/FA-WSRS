@@ -1,10 +1,10 @@
 <template>
-  <view class="notify-page">
+  <view class="f-page notify-page" :style="rootStyle">
     <view class="summary-card">
-      <view>
-        <view class="summary-title">消息中心</view>
-        <view class="summary-sub">{{ unreadCount > 0 ? `${unreadCount} 条未读消息` : '所有消息都已读完' }}</view>
-      </view>
+      <view class="f-eyebrow summary-kicker">MESSAGE CENTER</view>
+      <view class="summary-title">消息中心</view>
+      <view class="summary-sub">{{ unreadCount > 0 ? `${unreadCount} 条未读，重要事项及时处理` : '所有消息都已读完' }}</view>
+      <view class="summary-code"></view>
       <button class="read-all-btn" :disabled="unreadCount === 0" @click="readAll">全部已读</button>
     </view>
 
@@ -12,29 +12,30 @@
     <button class="subscribe-btn" :loading="subscribing" @click="enableSubscribe">开启微信订阅提醒</button>
     <!-- #endif -->
 
-    <view v-if="rows.length === 0 && !loading" class="empty">暂无消息</view>
-    <view v-for="item in rows" :key="item.id" class="message-card" @click="openMessage(item)">
+    <view v-if="rows.length === 0 && !loading" class="f-empty">暂无消息</view>
+    <view v-for="item in rows" :key="item.id" :class="['message-card', { unread: !item.readTime }]" @click="openMessage(item)">
       <view class="message-head">
         <view class="message-title">
           <text v-if="!item.readTime" class="unread-dot"></text>
           {{ item.title || sceneText(item.scene) }}
         </view>
-        <text class="message-time">{{ item.createTime || '' }}</text>
+        <text class="message-time">{{ formatTime(item.createTime) }}</text>
       </view>
       <view class="message-content">{{ item.content || '点击查看详情' }}</view>
       <view class="message-foot">
         <text class="scene-tag">{{ sceneText(item.scene) }}</text>
-        <text v-if="safePageUrl(item.link)" class="detail-link">查看业务 ›</text>
+        <text v-if="businessUrl(item)" class="detail-link">查看业务 ›</text>
       </view>
     </view>
-    <view v-if="loading" class="loading-text">加载中...</view>
-    <view v-else-if="rows.length > 0 && rows.length >= total" class="loading-text">没有更多了</view>
+    <view v-if="loading" class="f-loading">加载中…</view>
+    <view v-else-if="rows.length > 0 && rows.length >= total" class="f-loading">没有更多了</view>
   </view>
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue';
 import { onPullDownRefresh, onReachBottom, onShow } from '@dcloudio/uni-app';
+import { ensurePageAccess } from '@/access/routeGuard';
 import {
   bindNotifySubscribe,
   getNotifyUnreadCount,
@@ -45,8 +46,12 @@ import {
   type NotifyMessage,
   type SubscribeOption
 } from '@/api/notify';
-import { openPage, safePageUrl, sceneText } from './notifyUtils';
+import { getUser } from '@/store/user';
+import { useTheme } from '@/store/theme';
+import { openPage, sceneText } from './notifyUtils';
+import { messageBusinessUrl } from './messageNavigation';
 
+const { rootStyle } = useTheme();
 const rows = ref<NotifyMessage[]>([]);
 const total = ref(0);
 const unreadCount = ref(0);
@@ -54,6 +59,11 @@ const loading = ref(false);
 const subscribing = ref(false);
 const subscribeOptions = ref<SubscribeOption[]>([]);
 const query = { pageNum: 1, pageSize: 15 };
+
+function formatTime(value?: string) { return (value || '').replace('T', ' ').slice(0, 16); }
+function businessUrl(item: NotifyMessage) {
+  return messageBusinessUrl(item, getUser()?.identity);
+}
 
 async function load(reset = false) {
   if (loading.value) return;
@@ -79,20 +89,22 @@ async function refreshOptions() {
 async function readAll() {
   if (unreadCount.value === 0) return;
   const result = await readAllNotifyMessages();
-  rows.value.forEach((item) => {
-    item.readTime = item.readTime || new Date().toISOString();
-  });
+  rows.value.forEach((item) => { item.readTime = item.readTime || new Date().toISOString(); });
   unreadCount.value = 0;
   uni.showToast({ title: `已读 ${result.updated || 0} 条`, icon: 'none' });
 }
 
 async function openMessage(item: NotifyMessage) {
   if (!item.readTime) {
-    await readNotifyMessage(item.id);
+    await readNotifyMessage(item.id).catch(() => {});
     item.readTime = new Date().toISOString();
     unreadCount.value = Math.max(0, unreadCount.value - 1);
   }
-  const pageUrl = safePageUrl(item.link);
+  const pageUrl = businessUrl(item);
+  if (item.scene === 'risk_alert' && pageUrl) {
+    openPage(pageUrl);
+    return;
+  }
   uni.showModal({
     title: item.title || sceneText(item.scene),
     content: item.content || item.title || '暂无正文',
@@ -135,9 +147,7 @@ async function enableSubscribe() {
     for (let index = 0; index < subscribeOptions.value.length; index += 3) {
       const batch = subscribeOptions.value.slice(index, index + 3);
       const result = await requestSubscribe(batch.map((item) => item.templateId));
-      batch.forEach((item) => {
-        decisions[item.scene] = result[item.templateId] || 'reject';
-      });
+      batch.forEach((item) => { decisions[item.scene] = result[item.templateId] || 'reject'; });
     }
     const code = await loginCode();
     const saved = await bindNotifySubscribe(code, decisions);
@@ -148,15 +158,12 @@ async function enableSubscribe() {
 }
 
 onShow(() => {
+  if (!ensurePageAccess('pages/notify/index')) return;
   load(true);
   refreshOptions();
 });
 
-onPullDownRefresh(async () => {
-  await load(true);
-  uni.stopPullDownRefresh();
-});
-
+onPullDownRefresh(async () => { await load(true); uni.stopPullDownRefresh(); });
 onReachBottom(() => {
   if (!loading.value && rows.value.length < total.value) {
     query.pageNum += 1;
@@ -166,21 +173,22 @@ onReachBottom(() => {
 </script>
 
 <style scoped>
-.notify-page { min-height: 100vh; background: #f5f6fa; padding: 24rpx; box-sizing: border-box; }
-.summary-card { background: linear-gradient(135deg, #2b6cb0, #4a90d9); color: #fff; border-radius: 20rpx; padding: 32rpx; display: flex; align-items: center; justify-content: space-between; }
-.summary-title { font-size: 36rpx; font-weight: 700; }
-.summary-sub { margin-top: 10rpx; font-size: 24rpx; opacity: .86; }
-.read-all-btn { margin: 0; padding: 0 24rpx; height: 60rpx; line-height: 60rpx; font-size: 24rpx; color: #2b6cb0; background: #fff; border-radius: 30rpx; }
-.read-all-btn[disabled] { opacity: .55; }
-.subscribe-btn { margin: 20rpx 0 0; height: 76rpx; line-height: 76rpx; border-radius: 38rpx; background: #fff; color: #2b6cb0; font-size: 27rpx; }
-.message-card { margin-top: 20rpx; padding: 28rpx; background: #fff; border-radius: 18rpx; box-shadow: 0 4rpx 18rpx rgba(31,35,41,.05); }
+.summary-card { position: relative; overflow: hidden; padding: 34rpx 32rpx; border-radius: var(--f-radius-lg); background: var(--f-hero); color: var(--f-hero-text); box-shadow: var(--f-shadow); }
+.summary-kicker { color: var(--f-hero-muted); }
+.summary-title { margin-top: 14rpx; font-size: 42rpx; font-weight: 680; letter-spacing: -1.5rpx; }
+.summary-sub { margin-top: 10rpx; color: var(--f-hero-muted); font-size: 23rpx; }
+.summary-code { position: absolute; right: 30rpx; top: 34rpx; width: 92rpx; height: 92rpx; border: 3rpx solid var(--f-hero-muted); opacity: .35; background: repeating-linear-gradient(90deg, var(--f-hero-muted) 0 3rpx, transparent 3rpx 9rpx); }
+.read-all-btn { position: relative; z-index: 1; margin-top: 28rpx; padding: 0 24rpx; height: 58rpx; line-height: 58rpx; font-size: 22rpx; color: var(--f-hero); background: var(--f-hero-text); border-radius: var(--f-radius); }
+.read-all-btn[disabled] { opacity: .45; }
+.subscribe-btn { margin-top: 18rpx; height: 78rpx; line-height: 78rpx; border: 1rpx solid var(--f-line); border-radius: var(--f-radius); background: var(--f-surface); color: var(--f-text); font-size: 26rpx; }
+.message-card { margin-top: 16rpx; padding: 26rpx; border: 1rpx solid var(--f-line); border-radius: var(--f-radius); background: var(--f-surface); box-shadow: var(--f-shadow); }
+.message-card.unread { border-left: 5rpx solid var(--f-primary); }
 .message-head { display: flex; justify-content: space-between; gap: 16rpx; }
-.message-title { font-size: 30rpx; font-weight: 600; color: #1f2329; display: flex; align-items: center; }
-.unread-dot { width: 14rpx; height: 14rpx; border-radius: 50%; background: #e65d57; margin-right: 12rpx; }
-.message-time { font-size: 22rpx; color: #a0a4ab; flex-shrink: 0; }
-.message-content { margin-top: 14rpx; color: #606266; font-size: 27rpx; line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.message-foot { margin-top: 18rpx; display: flex; justify-content: space-between; align-items: center; }
-.scene-tag { font-size: 22rpx; color: #2b6cb0; background: #edf4fc; padding: 6rpx 14rpx; border-radius: 8rpx; }
-.detail-link { font-size: 24rpx; color: #2b6cb0; }
-.empty, .loading-text { text-align: center; color: #909399; font-size: 25rpx; padding: 60rpx 0 30rpx; }
+.message-title { flex: 1; font-size: 29rpx; font-weight: 650; color: var(--f-text); line-height: 1.45; }
+.unread-dot { display: inline-block; width: 13rpx; height: 13rpx; margin-right: 12rpx; border-radius: 50%; background: var(--f-primary); vertical-align: 3rpx; }
+.message-time { flex-shrink: 0; color: var(--f-muted); font: 19rpx ui-monospace, monospace; }
+.message-content { margin-top: 14rpx; color: var(--f-text-2); font-size: 25rpx; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.message-foot { margin-top: 20rpx; display: flex; justify-content: space-between; align-items: center; }
+.scene-tag { padding: 6rpx 12rpx; border-radius: 6rpx; background: var(--f-surface-2); color: var(--f-muted); font-size: 20rpx; }
+.detail-link { color: var(--f-primary); font-size: 23rpx; }
 </style>

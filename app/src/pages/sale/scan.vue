@@ -1,5 +1,5 @@
 <template>
-  <view class="scan-page">
+  <view class="scan-page" :style="rootStyle">
     <view v-if="isMerchant" class="notice">商家可选择名下门店代报销售；请确认本次领奖归属员工。</view>
 
     <view class="entry-card">
@@ -77,6 +77,7 @@
 </template>
 
 <script setup lang="ts">
+import { useTheme } from '@/store/theme';
 import { onShow } from '@dcloudio/uni-app';
 import { computed, ref } from 'vue';
 import { listSalespersons } from '@/api/org';
@@ -84,7 +85,8 @@ import { scanContent, submitSale } from '@/api/sale';
 import { listMyStores } from '@/api/store';
 import type { Salesperson, StoreIdentity, StoreOption } from '@/api/types';
 import ClaimOwnerPicker from '@/components/ClaimOwnerPicker.vue';
-import { getUser, isLoggedIn } from '@/store/user';
+import { getUser } from '@/store/user';
+import { ensurePageAccess } from '@/access/routeGuard';
 import { uuid } from '@/utils/uuid';
 
 interface ScanItem {
@@ -98,6 +100,8 @@ interface ScanItem {
   /** 溯源码（一物一码；数量=qty） */
   traceCodes: string[];
 }
+
+const { rootStyle } = useTheme();
 
 const items = ref<ScanItem[]>([]);
 const manualCode = ref('');
@@ -311,10 +315,7 @@ function handleStoreChange(storeId: number | undefined) {
 }
 
 onShow(() => {
-  if (!isLoggedIn()) {
-    uni.reLaunch({ url: '/pages/login/index' });
-    return;
-  }
+  if (!ensurePageAccess('pages/sale/scan')) return;
   const user = getUser();
   identity.value = user?.identity;
   isMerchant.value = user?.identity === 'merchant';
@@ -330,20 +331,20 @@ onShow(() => {
 <style scoped>
 .scan-page {
   min-height: 100vh;
-  background: #f5f6fa;
+  background: var(--f-bg);
   padding: 24rpx 24rpx 180rpx;
   box-sizing: border-box;
 }
 .notice {
-  background: #fdf3e7;
-  color: #b96a1b;
+  background: var(--f-warning-soft);
+  color: var(--f-warning);
   border-radius: 16rpx;
   padding: 20rpx 24rpx;
   font-size: 24rpx;
   margin-bottom: 20rpx;
 }
 .entry-card {
-  background: #ffffff;
+  background: var(--f-surface);
   border-radius: 20rpx;
   padding: 28rpx;
   box-shadow: 0 6rpx 24rpx rgba(31, 35, 41, 0.06);
@@ -351,8 +352,8 @@ onShow(() => {
 .scan-btn {
   height: 96rpx;
   line-height: 96rpx;
-  background: #2b6cb0;
-  color: #ffffff;
+  background: var(--f-primary);
+  color: var(--f-primary-contrast);
   font-size: 32rpx;
   font-weight: 600;
   border-radius: 16rpx;
@@ -364,14 +365,14 @@ onShow(() => {
 }
 .manual-toggle {
   margin-top: 20rpx;
-  color: #606266;
+  color: var(--f-text-2);
   font-size: 24rpx;
   text-align: center;
 }
 .manual-input {
   flex: 1;
   height: 80rpx;
-  background: #f7f8fa;
+  background: var(--f-bg);
   border-radius: 12rpx;
   padding: 0 24rpx;
   font-size: 28rpx;
@@ -380,19 +381,19 @@ onShow(() => {
   width: 160rpx;
   height: 80rpx;
   line-height: 80rpx;
-  background: #eef3fa;
-  color: #2b6cb0;
+  background: var(--f-primary-soft);
+  color: var(--f-primary);
   font-size: 28rpx;
   border-radius: 12rpx;
 }
 .empty {
   text-align: center;
-  color: #a0a4ab;
+  color: var(--f-muted);
   font-size: 26rpx;
   padding: 96rpx 0;
 }
 .sp-card {
-  background: #ffffff;
+  background: var(--f-surface);
   border-radius: 20rpx;
   padding: 24rpx 28rpx;
   margin-bottom: 20rpx;
@@ -400,7 +401,7 @@ onShow(() => {
 }
 .sp-title {
   font-size: 26rpx;
-  color: #909399;
+  color: var(--f-muted);
   margin-bottom: 16rpx;
 }
 .sp-chips {
@@ -411,20 +412,20 @@ onShow(() => {
 .sp-chip {
   padding: 12rpx 28rpx;
   border-radius: 999rpx;
-  background: #f2f3f7;
-  color: #606266;
+  background: var(--f-line);
+  color: var(--f-text-2);
   font-size: 26rpx;
 }
 .sp-chip.active {
-  background: #2b6cb0;
-  color: #ffffff;
+  background: var(--f-primary);
+  color: var(--f-primary-contrast);
 }
 .sp-chip.locked {
   opacity: 0.85;
 }
 .item-card {
   margin-top: 20rpx;
-  background: #ffffff;
+  background: var(--f-surface);
   border-radius: 20rpx;
   padding: 28rpx;
   display: flex;
@@ -434,25 +435,25 @@ onShow(() => {
 .item-name {
   font-size: 30rpx;
   font-weight: 600;
-  color: #1f2329;
+  color: var(--f-text);
 }
 .item-sku {
   margin-top: 8rpx;
   font-size: 26rpx;
-  color: #606266;
+  color: var(--f-text-2);
 }
 .item-barcode {
   margin-top: 8rpx;
   font-size: 22rpx;
-  color: #a0a4ab;
+  color: var(--f-muted);
 }
 .qrcode-badge {
   display: inline-block;
   margin-top: 10rpx;
   padding: 4rpx 16rpx;
   border-radius: 999rpx;
-  background: #e8f4ee;
-  color: #1f8a4c;
+  background: var(--f-success-soft);
+  color: var(--f-success);
   font-size: 20rpx;
 }
 .item-ops {
@@ -470,10 +471,10 @@ onShow(() => {
   height: 56rpx;
   line-height: 52rpx;
   text-align: center;
-  background: #f2f3f7;
+  background: var(--f-line);
   border-radius: 12rpx;
   font-size: 36rpx;
-  color: #2b6cb0;
+  color: var(--f-primary);
 }
 .step-num {
   min-width: 72rpx;
@@ -483,14 +484,14 @@ onShow(() => {
 }
 .del-btn {
   font-size: 24rpx;
-  color: #e65d57;
+  color: var(--f-danger);
 }
 .bottom-bar {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
-  background: #ffffff;
+  background: var(--f-surface);
   padding: 20rpx 24rpx calc(20rpx + env(safe-area-inset-bottom));
   display: flex;
   align-items: center;
@@ -503,26 +504,26 @@ onShow(() => {
 }
 .total-qty {
   font-size: 24rpx;
-  color: #909399;
+  color: var(--f-muted);
 }
 .total-amount {
   font-size: 40rpx;
   font-weight: 700;
-  color: #e65d57;
+  color: var(--f-danger);
 }
 .submit-btn {
   width: 320rpx;
   height: 88rpx;
   line-height: 88rpx;
-  background: #2b6cb0;
-  color: #ffffff;
+  background: var(--f-primary);
+  color: var(--f-primary-contrast);
   font-size: 30rpx;
   font-weight: 600;
   border-radius: 44rpx;
   margin: 0;
 }
 .submit-btn[disabled] {
-  background: #c0c4cc;
-  color: #ffffff;
+  background: var(--f-muted);
+  color: var(--f-primary-contrast);
 }
 </style>

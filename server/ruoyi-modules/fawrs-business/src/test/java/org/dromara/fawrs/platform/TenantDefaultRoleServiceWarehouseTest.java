@@ -51,5 +51,13 @@ class TenantDefaultRoleServiceWarehouseTest {
         assertEquals(6, warehouseMenuIds.size());
         assertTrue(warehouseMenuIds.containsAll(List.of(
             9000L, 9017L, 901703L, 901704L, 9018L, 901804L)));
+
+        SysRole operations = roleCaptor.getAllValues().stream()
+            .filter(role -> "ops".equals(role.getRoleKey()))
+            .findFirst().orElseThrow();
+        List<Long> operationsMenuIds = menuCaptor.getAllValues().stream()
+            .filter(menu -> operations.getRoleId().equals(menu.getRoleId()))
+            .map(SysRoleMenu::getMenuId).toList();
+        assertTrue(operationsMenuIds.contains(901103L));
     }
 }

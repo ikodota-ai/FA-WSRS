@@ -1,5 +1,5 @@
 <template>
-  <view class="sp-page">
+  <view class="sp-page" :style="rootStyle">
     <view v-if="!isStore" class="empty">仅门店账号可管理营业员</view>
 
     <block v-else>
@@ -40,6 +40,7 @@
 </template>
 
 <script setup lang="ts">
+import { useTheme } from '@/store/theme';
 import { onShow } from '@dcloudio/uni-app';
 import { ref } from 'vue';
 import {
@@ -50,7 +51,10 @@ import {
   setDefaultSalesperson
 } from '@/api/org';
 import type { Salesperson } from '@/api/types';
-import { getUser, isLoggedIn } from '@/store/user';
+import { getUser } from '@/store/user';
+import { ensurePageAccess } from '@/access/routeGuard';
+
+const { rootStyle } = useTheme();
 
 const list = ref<Salesperson[]>([]);
 const isStore = ref(false);
@@ -142,10 +146,7 @@ function handleToggle(sp: Salesperson, status: '0' | '1') {
 }
 
 onShow(() => {
-  if (!isLoggedIn()) {
-    uni.reLaunch({ url: '/pages/login/index' });
-    return;
-  }
+  if (!ensurePageAccess('pages/org/salesperson')) return;
   isStore.value = getUser()?.identity === 'store';
   if (isStore.value) {
     loadList();
@@ -156,15 +157,15 @@ onShow(() => {
 <style scoped>
 .sp-page {
   min-height: 100vh;
-  background: #f5f6fa;
+  background: var(--f-bg);
   padding: 24rpx;
   box-sizing: border-box;
 }
 .add-btn {
   height: 88rpx;
   line-height: 88rpx;
-  background: #2b6cb0;
-  color: #ffffff;
+  background: var(--f-primary);
+  color: var(--f-primary-contrast);
   font-size: 30rpx;
   font-weight: 600;
   border-radius: 16rpx;
@@ -172,12 +173,12 @@ onShow(() => {
 }
 .empty {
   text-align: center;
-  color: #a0a4ab;
+  color: var(--f-muted);
   font-size: 26rpx;
   padding: 96rpx 0;
 }
 .sp-card {
-  background: #ffffff;
+  background: var(--f-surface);
   border-radius: 20rpx;
   padding: 28rpx;
   margin-bottom: 20rpx;
@@ -191,7 +192,7 @@ onShow(() => {
 .sp-name {
   font-size: 30rpx;
   font-weight: 600;
-  color: #1f2329;
+  color: var(--f-text);
 }
 .badge {
   font-size: 20rpx;
@@ -199,35 +200,35 @@ onShow(() => {
   border-radius: 8rpx;
 }
 .badge-default {
-  background: #e8f0fb;
-  color: #2b6cb0;
+  background: var(--f-primary-soft);
+  color: var(--f-primary);
 }
 .badge-on {
-  background: #e8f5ec;
-  color: #2a9d5c;
+  background: var(--f-success-soft);
+  color: var(--f-success);
 }
 .badge-off {
-  background: #fdecec;
-  color: #e65d57;
+  background: var(--f-danger-soft);
+  color: var(--f-danger);
 }
 .sp-time {
   margin-top: 10rpx;
   font-size: 22rpx;
-  color: #a0a4ab;
+  color: var(--f-muted);
 }
 .sp-ops {
   display: flex;
   gap: 28rpx;
   margin-top: 20rpx;
   padding-top: 20rpx;
-  border-top: 1rpx solid #f2f3f7;
+  border-top: 1rpx solid var(--f-line);
 }
 .op {
   font-size: 26rpx;
-  color: #2b6cb0;
+  color: var(--f-primary);
 }
 .op.danger {
-  color: #e65d57;
+  color: var(--f-danger);
 }
 .mask {
   position: fixed;
@@ -240,19 +241,19 @@ onShow(() => {
 }
 .dialog {
   width: 600rpx;
-  background: #ffffff;
+  background: var(--f-surface);
   border-radius: 20rpx;
   padding: 36rpx 32rpx;
 }
 .dialog-title {
   font-size: 30rpx;
   font-weight: 600;
-  color: #1f2329;
+  color: var(--f-text);
   margin-bottom: 24rpx;
 }
 .dialog-input {
   height: 80rpx;
-  background: #f7f8fa;
+  background: var(--f-bg);
   border-radius: 12rpx;
   padding: 0 24rpx;
   font-size: 28rpx;
@@ -267,13 +268,13 @@ onShow(() => {
   flex: 1;
   height: 80rpx;
   line-height: 80rpx;
-  background: #f2f3f7;
-  color: #606266;
+  background: var(--f-line);
+  color: var(--f-text-2);
   font-size: 28rpx;
   border-radius: 12rpx;
 }
 .dialog-btn.primary {
-  background: #2b6cb0;
-  color: #ffffff;
+  background: var(--f-primary);
+  color: var(--f-primary-contrast);
 }
 </style>

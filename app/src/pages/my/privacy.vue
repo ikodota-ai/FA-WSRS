@@ -1,5 +1,5 @@
 <template>
-  <view class="privacy-page">
+  <view class="privacy-page" :style="rootStyle">
     <view class="doc-card">
       <view class="doc-title">隐私政策</view>
       <view class="doc-update">更新日期：2026-10-13</view>
@@ -29,6 +29,9 @@
 </template>
 
 <script setup lang="ts">
+import { useTheme } from '@/store/theme';
+
+const { rootStyle } = useTheme();
 </script>
 
 <style scoped>
@@ -36,7 +39,7 @@
   padding: 24rpx;
 }
 .doc-card {
-  background: #fff;
+  background: var(--f-surface);
   border-radius: 16rpx;
   padding: 32rpx;
 }
@@ -47,7 +50,7 @@
 }
 .doc-update {
   font-size: 22rpx;
-  color: #909399;
+  color: var(--f-muted);
   text-align: center;
   margin: 12rpx 0 24rpx;
 }

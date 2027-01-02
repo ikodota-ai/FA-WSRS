@@ -1,5 +1,5 @@
 <template>
-  <view class="settings-page">
+  <view class="settings-page" :style="rootStyle">
     <view class="context-card">
       <view class="context-title">{{ contextTitle }}</view>
       <view class="context-desc">{{ contextDescription }}</view>
@@ -19,7 +19,7 @@
         <switch
           :checked="row.enabled"
           :disabled="!row.editable || savingScene === row.scene"
-          color="#2b6cb0"
+          color="var(--f-primary)"
           @change="onEnabledChange(row, $event)"
         />
       </view>
@@ -31,7 +31,7 @@
             <checkbox
               :checked="row.channels.includes(channel)"
               :disabled="!row.enabled || savingScene === row.scene"
-              color="#2b6cb0"
+              color="var(--f-primary)"
               @change="onChannelChange(row, channel, $event)"
             />
             <text>{{ channelLabel(channel) }}</text>
@@ -52,6 +52,7 @@
 </template>
 
 <script setup lang="ts">
+import { useTheme } from '@/store/theme';
 import { computed, ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import {
@@ -63,9 +64,12 @@ import {
   type NotifyPreferenceView
 } from '@/api/notify';
 import { getUser } from '@/store/user';
+import { ensurePageAccess } from '@/access/routeGuard';
 import { nextChannels, storePickerOptions, visibleScenes } from './preferenceUtils';
 
 type EditableScene = NotifyPreferenceScene & { editable: boolean };
+
+const { rootStyle } = useTheme();
 
 const user = getUser();
 const loading = ref(false);
@@ -208,26 +212,27 @@ async function saveRow(row: EditableScene) {
 }
 
 onLoad(() => {
+  if (!ensurePageAccess('pages/notify/settings')) return;
   load();
 });
 </script>
 
 <style scoped>
-.settings-page { min-height: 100vh; padding: 24rpx; background: #f5f6fa; box-sizing: border-box; }
-.context-card { padding: 30rpx; border-radius: 20rpx; background: linear-gradient(135deg, #2b6cb0, #4a90d9); color: #fff; }
+.settings-page { min-height: 100vh; padding: 24rpx; background: var(--f-bg); box-sizing: border-box; }
+.context-card { padding: 30rpx; border-radius: 20rpx; background: var(--f-hero); color: var(--f-hero-text); }
 .context-title { font-size: 34rpx; font-weight: 700; }
 .context-desc { margin-top: 10rpx; font-size: 24rpx; line-height: 1.55; opacity: .88; }
-.store-picker { display: inline-block; margin-top: 20rpx; padding: 12rpx 22rpx; border-radius: 30rpx; background: rgba(255,255,255,.18); font-size: 25rpx; }
-.scene-card { margin-top: 20rpx; padding: 28rpx; border-radius: 18rpx; background: #fff; box-shadow: 0 4rpx 18rpx rgba(31,35,41,.05); }
+.store-picker { display: inline-block; margin-top: 20rpx; padding: 12rpx 22rpx; border-radius: 30rpx; background: color-mix(in srgb, var(--f-hero-text) 14%, transparent); font-size: 25rpx; }
+.scene-card { margin-top: 20rpx; padding: 28rpx; border-radius: 18rpx; background: var(--f-surface); box-shadow: 0 4rpx 18rpx rgba(31,35,41,.05); }
 .scene-card.planned { opacity: .72; }
 .scene-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20rpx; }
 .scene-main { flex: 1; }
-.scene-title { font-size: 30rpx; font-weight: 650; color: #1f2329; }
+.scene-title { font-size: 30rpx; font-weight: 650; color: var(--f-text); }
 .scene-desc { margin-top: 8rpx; color: #808695; font-size: 24rpx; line-height: 1.5; }
-.planned-tag { margin-top: 18rpx; color: #909399; font-size: 23rpx; }
+.planned-tag { margin-top: 18rpx; color: var(--f-muted); font-size: 23rpx; }
 .channel-list { display: flex; flex-wrap: wrap; gap: 16rpx 28rpx; margin-top: 22rpx; }
-.channel-item { display: flex; align-items: center; gap: 8rpx; color: #4e5969; font-size: 25rpx; }
+.channel-item { display: flex; align-items: center; gap: 8rpx; color: var(--f-text-2); font-size: 25rpx; }
 .digest-time, .quota-hint { margin-top: 16rpx; color: #86909c; font-size: 23rpx; }
-.save-btn { margin-top: 24rpx; height: 72rpx; line-height: 72rpx; border-radius: 36rpx; background: #edf4fc; color: #2b6cb0; font-size: 26rpx; }
-.loading-text, .empty { padding: 60rpx 0; text-align: center; color: #909399; font-size: 25rpx; }
+.save-btn { margin-top: 24rpx; height: 72rpx; line-height: 72rpx; border-radius: 36rpx; background: var(--f-primary-soft); color: var(--f-primary); font-size: 26rpx; }
+.loading-text, .empty { padding: 60rpx 0; text-align: center; color: var(--f-muted); font-size: 25rpx; }
 </style>

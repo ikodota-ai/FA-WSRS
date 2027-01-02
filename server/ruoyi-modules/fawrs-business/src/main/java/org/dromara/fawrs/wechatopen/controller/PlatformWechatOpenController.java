@@ -63,7 +63,8 @@ public class PlatformWechatOpenController {
     public R<Void> saveBrand(@PathVariable String tenantId, @RequestBody Map<String, String> body) {
         checkTenant(tenantId);
         PlatformGuard.requirePlatform();
-        brandService.save(tenantId, body.get("brandName"), body.get("logo"), body.get("themeColor"));
+        brandService.save(tenantId, body.get("brandName"), body.get("logo"), body.get("themeColor"),
+            body.get("mobileTemplate"));
         return R.ok();
     }
 

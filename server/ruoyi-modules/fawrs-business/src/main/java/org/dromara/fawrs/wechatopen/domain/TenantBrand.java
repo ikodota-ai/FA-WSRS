@@ -23,6 +23,8 @@ public class TenantBrand {
     private String logo;
     /** 主题色 */
     private String themeColor;
+    /** 移动端风格模板 */
+    private String mobileTemplate;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 }

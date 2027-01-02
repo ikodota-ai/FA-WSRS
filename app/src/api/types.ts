@@ -35,6 +35,7 @@ export interface BrandInfo {
   logo: string;
   servicePhone: string;
   themeColor?: string;
+  mobileTemplate?: string;
 }
 
 export interface BarcodeResolve {

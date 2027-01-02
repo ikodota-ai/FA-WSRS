@@ -1,5 +1,5 @@
 <template>
-  <view class="detail-page">
+  <view class="detail-page" :style="rootStyle">
     <view v-if="detail.order" class="content">
       <view class="card">
         <view class="row">
@@ -119,13 +119,17 @@
 </template>
 
 <script setup lang="ts">
+import { useTheme } from '@/store/theme';
 import { onLoad } from '@dcloudio/uni-app';
+import { ensurePageAccess } from '@/access/routeGuard';
 import { computed, ref } from 'vue';
 import { getSaleDetail, scanReturnCode, submitReturn } from '@/api/sale';
 import type { ReturnItemInput } from '@/api/sale';
 import type { SaleDetail, SaleItemVO } from '@/api/types';
 import { getUser } from '@/store/user';
 import { uuid } from '@/utils/uuid';
+
+const { rootStyle } = useTheme();
 
 const detail = ref<Partial<SaleDetail>>({});
 const loadError = ref('');
@@ -323,6 +327,7 @@ function doSubmit(items?: ReturnItemInput[]) {
 }
 
 onLoad((options) => {
+  if (!ensurePageAccess('pages/sale/detail')) return;
   const id = Number(options?.id);
   if (!id) {
     loadError.value = '缺少单据 ID';
@@ -338,12 +343,12 @@ onLoad((options) => {
 <style scoped>
 .detail-page {
   min-height: 100vh;
-  background: #f5f6fa;
+  background: var(--f-bg);
   padding: 24rpx 24rpx 180rpx;
   box-sizing: border-box;
 }
 .card {
-  background: #ffffff;
+  background: var(--f-surface);
   border-radius: 20rpx;
   padding: 28rpx;
   margin-bottom: 20rpx;
@@ -356,11 +361,11 @@ onLoad((options) => {
 }
 .label {
   font-size: 26rpx;
-  color: #909399;
+  color: var(--f-muted);
 }
 .value {
   font-size: 26rpx;
-  color: #1f2329;
+  color: var(--f-text);
 }
 .status {
   padding: 2rpx 16rpx;
@@ -368,58 +373,58 @@ onLoad((options) => {
   font-size: 22rpx;
 }
 .st-ok {
-  background: #e8f5ec;
-  color: #2a9d5c;
+  background: var(--f-success-soft);
+  color: var(--f-success);
 }
 .st-partial {
-  background: #fdf3e7;
-  color: #b96a1b;
+  background: var(--f-warning-soft);
+  color: var(--f-warning);
 }
 .st-voided {
-  background: #fdecec;
-  color: #e65d57;
+  background: var(--f-danger-soft);
+  color: var(--f-danger);
 }
 .card-title {
   font-size: 28rpx;
   font-weight: 600;
-  color: #1f2329;
+  color: var(--f-text);
   margin-bottom: 16rpx;
 }
 .goods {
   display: flex;
   justify-content: space-between;
   padding: 20rpx 0;
-  border-top: 1rpx solid #f2f3f7;
+  border-top: 1rpx solid var(--f-line);
 }
 .goods-name {
   font-size: 28rpx;
   font-weight: 600;
-  color: #1f2329;
+  color: var(--f-text);
 }
 .goods-sku {
   margin-top: 8rpx;
   font-size: 24rpx;
-  color: #606266;
+  color: var(--f-text-2);
 }
 .goods-barcode {
   margin-top: 6rpx;
   font-size: 22rpx;
-  color: #a0a4ab;
+  color: var(--f-muted);
 }
 .goods-returned {
   margin-top: 6rpx;
   font-size: 22rpx;
-  color: #b96a1b;
+  color: var(--f-warning);
 }
 .return-code-panel {
   margin-top: 16rpx;
   padding: 16rpx;
-  background: #f7f9fc;
+  background: var(--f-surface-2);
   border-radius: 12rpx;
 }
 .return-code-tip {
   font-size: 22rpx;
-  color: #606266;
+  color: var(--f-text-2);
   margin-bottom: 12rpx;
 }
 .return-code-row {
@@ -427,18 +432,18 @@ onLoad((options) => {
   justify-content: space-between;
   align-items: center;
   padding: 8rpx 0;
-  border-top: 1rpx solid #edf0f5;
+  border-top: 1rpx solid var(--f-line);
 }
 .return-code-value {
   flex: 1;
   font-size: 22rpx;
-  color: #1f2329;
+  color: var(--f-text);
   word-break: break-all;
 }
 .return-code-remove {
   margin-left: 16rpx;
   font-size: 22rpx;
-  color: #e65d57;
+  color: var(--f-danger);
 }
 .code-input-row {
   display: flex;
@@ -449,8 +454,8 @@ onLoad((options) => {
   flex: 1;
   height: 64rpx;
   padding: 0 16rpx;
-  background: #ffffff;
-  border: 1rpx solid #dcdfe6;
+  background: var(--f-surface);
+  border: 1rpx solid var(--f-line);
   border-radius: 10rpx;
   font-size: 24rpx;
 }
@@ -459,8 +464,8 @@ onLoad((options) => {
   height: 64rpx;
   line-height: 64rpx;
   text-align: center;
-  background: #2b6cb0;
-  color: #ffffff;
+  background: var(--f-primary);
+  color: var(--f-primary-contrast);
   border-radius: 10rpx;
   font-size: 24rpx;
 }
@@ -468,32 +473,33 @@ onLoad((options) => {
   margin: 14rpx 0 0;
   height: 64rpx;
   line-height: 64rpx;
-  background: #eef3fa;
-  color: #2b6cb0;
+  background: var(--f-primary-soft);
+  color: var(--f-primary);
   font-size: 24rpx;
   border-radius: 10rpx;
 }
 .scanned-count {
   font-size: 24rpx;
-  color: #2b6cb0;
+  color: var(--f-primary);
   white-space: nowrap;
 }
 .check {
   width: 40rpx;
   height: 40rpx;
   border-radius: 50%;
-  border: 2rpx solid #c0c4cc;
+  border: 2rpx solid var(--f-muted);
   margin-right: 20rpx;
   align-self: center;
   text-align: center;
   line-height: 40rpx;
   font-size: 24rpx;
-  color: #ffffff;
+  color: transparent;
   flex-shrink: 0;
 }
 .check.checked {
-  background: #2b6cb0;
-  border-color: #2b6cb0;
+  background: var(--f-primary);
+  border-color: var(--f-primary);
+  color: var(--f-primary-contrast);
 }
 .stepper {
   display: flex;
@@ -504,8 +510,8 @@ onLoad((options) => {
   height: 56rpx;
   line-height: 56rpx;
   text-align: center;
-  background: #eef3fa;
-  color: #2b6cb0;
+  background: var(--f-primary-soft);
+  color: var(--f-primary);
   border-radius: 10rpx;
   font-size: 32rpx;
 }
@@ -514,7 +520,7 @@ onLoad((options) => {
   text-align: center;
   font-size: 28rpx;
   font-weight: 600;
-  color: #1f2329;
+  color: var(--f-text);
 }
 .type-row {
   display: flex;
@@ -526,18 +532,18 @@ onLoad((options) => {
   line-height: 72rpx;
   text-align: center;
   border-radius: 12rpx;
-  background: #f2f3f7;
-  color: #606266;
+  background: var(--f-line);
+  color: var(--f-text-2);
   font-size: 28rpx;
 }
 .type-chip.active {
-  background: #2b6cb0;
-  color: #ffffff;
+  background: var(--f-primary);
+  color: var(--f-primary-contrast);
 }
 .reason-input {
   margin-top: 20rpx;
   height: 80rpx;
-  background: #f7f8fa;
+  background: var(--f-bg);
   border-radius: 12rpx;
   padding: 0 24rpx;
   font-size: 28rpx;
@@ -545,7 +551,7 @@ onLoad((options) => {
 .void-hint {
   margin-top: 16rpx;
   font-size: 22rpx;
-  color: #b96a1b;
+  color: var(--f-warning);
 }
 .bottom-bar {
   position: fixed;
@@ -555,54 +561,54 @@ onLoad((options) => {
   display: flex;
   gap: 20rpx;
   padding: 20rpx 24rpx calc(20rpx + env(safe-area-inset-bottom));
-  background: #ffffff;
+  background: var(--f-surface);
   box-shadow: 0 -4rpx 16rpx rgba(31, 35, 41, 0.06);
 }
 .bar-btn {
   flex: 1;
   height: 88rpx;
   line-height: 88rpx;
-  background: #f2f3f7;
-  color: #606266;
+  background: var(--f-line);
+  color: var(--f-text-2);
   font-size: 30rpx;
   border-radius: 14rpx;
 }
 .bar-btn.danger {
-  background: #e65d57;
-  color: #ffffff;
+  background: var(--f-danger);
+  color: var(--f-primary-contrast);
 }
 .goods-right {
   text-align: right;
 }
 .goods-qty {
   font-size: 26rpx;
-  color: #606266;
+  color: var(--f-text-2);
 }
 .goods-amount {
   margin-top: 8rpx;
   font-size: 28rpx;
   font-weight: 600;
-  color: #e65d57;
+  color: var(--f-danger);
 }
 .total-card {
-  background: #ffffff;
+  background: var(--f-surface);
   border-radius: 20rpx;
   padding: 28rpx;
   display: flex;
   justify-content: space-between;
   align-items: center;
   font-size: 28rpx;
-  color: #606266;
+  color: var(--f-text-2);
   box-shadow: 0 6rpx 24rpx rgba(31, 35, 41, 0.06);
 }
 .total-amount {
   font-size: 36rpx;
   font-weight: 700;
-  color: #e65d57;
+  color: var(--f-danger);
 }
 .empty {
   text-align: center;
-  color: #a0a4ab;
+  color: var(--f-muted);
   font-size: 26rpx;
   padding: 96rpx 0;
 }

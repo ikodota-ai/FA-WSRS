@@ -34,16 +34,30 @@ public class BrandService {
      * 保存租户品牌（upsert；平台）
      */
     public void save(String tenantId, String brandName, String logo, String themeColor) {
+        save(tenantId, brandName, logo, themeColor, null);
+    }
+
+    /**
+     * 保存租户品牌（upsert；平台或获授权的企业管理员）
+     */
+    public void save(String tenantId, String brandName, String logo, String themeColor,
+                     String mobileTemplate) {
         TenantHelper.ignore(() -> {
             TenantBrand row = get(tenantId);
             if (row == null) {
                 row = new TenantBrand();
                 row.setTenantId(tenantId);
+                row.setMobileTemplate(MobileTemplate.DEFAULT.value());
                 row.setCreateTime(LocalDateTime.now());
             }
             row.setBrandName(brandName);
             row.setLogo(logo);
             row.setThemeColor(themeColor);
+            if (mobileTemplate != null) {
+                row.setMobileTemplate(MobileTemplate.normalize(mobileTemplate));
+            } else if (row.getMobileTemplate() == null) {
+                row.setMobileTemplate(MobileTemplate.DEFAULT.value());
+            }
             row.setUpdateTime(LocalDateTime.now());
             if (row.getId() == null) {
                 tenantBrandMapper.insert(row);
@@ -63,12 +77,20 @@ public class BrandService {
             data.put("platformName", brand.getBrandName());
             data.put("logo", brand.getLogo() == null ? "" : brand.getLogo());
             data.put("themeColor", brand.getThemeColor() == null ? "#409EFF" : brand.getThemeColor());
+            data.put("mobileTemplate", MobileTemplate.normalize(brand.getMobileTemplate()));
         } else {
             data.put("platformName", platformBrand.getPlatformName());
             data.put("logo", platformBrand.getLogo());
             data.put("themeColor", "#409EFF");
+            data.put("mobileTemplate", MobileTemplate.DEFAULT.value());
         }
         data.put("servicePhone", platformBrand.getServicePhone());
+        return data;
+    }
+
+    public Map<String, Object> appearanceForClient(String tenantId) {
+        Map<String, Object> data = new LinkedHashMap<>(brandForClient(tenantId));
+        data.put("templates", MobileTemplate.options());
         return data;
     }
 }

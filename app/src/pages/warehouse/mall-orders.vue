@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <view class="page" :style="rootStyle">
     <view class="card filters">
       <picker v-if="warehouses.length" :range="warehouses" range-key="name" @change="onWarehouseChange">
         <view class="picker-value">{{ selectedWarehouse?.name || '请选择仓库' }} ›</view>
@@ -43,12 +43,15 @@
 </template>
 
 <script setup lang="ts">
+import { useTheme } from '@/store/theme';
 import { computed, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { getWarehouseOptions } from '@/api/warehouse';
 import { pageMallOrders, type MallOrderVO } from '@/api/mall';
 import type { StoreOption } from '@/api/types';
-import { isLoggedIn } from '@/store/user';
+import { ensurePageAccess } from '@/access/routeGuard';
+
+const { rootStyle } = useTheme();
 
 const warehouses = ref<StoreOption[]>([]);
 const warehouseId = ref(0);
@@ -110,10 +113,7 @@ function goShip(id: number) {
 }
 
 onShow(() => {
-  if (!isLoggedIn()) {
-    uni.reLaunch({ url: '/pages/login/index' });
-    return;
-  }
+  if (!ensurePageAccess('pages/warehouse/mall-orders')) return;
   void (async () => {
     await loadWarehouses();
     await loadOrders();
@@ -122,28 +122,28 @@ onShow(() => {
 </script>
 
 <style scoped>
-.page { min-height: 100vh; background: #f5f6fa; padding: 24rpx; }
-.card, .order-card { background: #fff; border-radius: 20rpx; padding: 26rpx; margin-bottom: 20rpx; box-shadow: 0 6rpx 24rpx rgba(31,35,41,.06); }
-.picker-value { font-size: 30rpx; font-weight: 600; color: #1f2329; padding-bottom: 20rpx; }
+.page { min-height: 100vh; background: var(--f-bg); padding: 24rpx; }
+.card, .order-card { background: var(--f-surface); border-radius: 20rpx; padding: 26rpx; margin-bottom: 20rpx; box-shadow: 0 6rpx 24rpx rgba(31,35,41,.06); }
+.picker-value { font-size: 30rpx; font-weight: 600; color: var(--f-text); padding-bottom: 20rpx; }
 .search-row { display: flex; gap: 14rpx; }
-.search-input { flex: 1; height: 72rpx; background: #f5f6fa; border-radius: 12rpx; padding: 0 20rpx; font-size: 26rpx; }
-.search-btn { width: 112rpx; height: 72rpx; line-height: 72rpx; text-align: center; background: #2b6cb0; color: #fff; border-radius: 12rpx; font-size: 26rpx; }
+.search-input { flex: 1; height: 72rpx; background: var(--f-bg); border-radius: 12rpx; padding: 0 20rpx; font-size: 26rpx; }
+.search-btn { width: 112rpx; height: 72rpx; line-height: 72rpx; text-align: center; background: var(--f-primary); color: var(--f-primary-contrast); border-radius: 12rpx; font-size: 26rpx; }
 .status-row { display: flex; gap: 12rpx; margin-top: 20rpx; flex-wrap: wrap; }
-.status-chip { padding: 10rpx 22rpx; background: #f3f4f7; color: #606266; border-radius: 28rpx; font-size: 24rpx; }
-.status-chip.active { background: #e8f1fb; color: #2b6cb0; font-weight: 600; }
+.status-chip { padding: 10rpx 22rpx; background: var(--f-surface-2); color: var(--f-text-2); border-radius: 28rpx; font-size: 24rpx; }
+.status-chip.active { background: var(--f-primary-soft); color: var(--f-primary); font-weight: 600; }
 .order-head { display: flex; justify-content: space-between; gap: 16rpx; align-items: center; }
-.order-no { font-size: 29rpx; font-weight: 700; color: #1f2329; word-break: break-all; }
-.status-tag { font-size: 22rpx; color: #2b6cb0; background: #e8f1fb; border-radius: 20rpx; padding: 8rpx 16rpx; white-space: nowrap; }
-.status-tag.PARTIAL_SHIPPED { color: #b96a1b; background: #fdf3e7; }
-.status-tag.SHIPPED { color: #23855b; background: #e9f7f0; }
-.order-meta { margin-top: 12rpx; color: #909399; font-size: 23rpx; }
-.order-items { margin-top: 18rpx; padding-top: 16rpx; border-top: 1rpx solid #f0f1f5; }
-.item-line { display: flex; justify-content: space-between; gap: 16rpx; font-size: 25rpx; color: #4e5969; line-height: 1.8; }
-.item-line text { color: #2b6cb0; white-space: nowrap; }
-.more { color: #909399; font-size: 23rpx; margin-top: 6rpx; }
+.order-no { font-size: 29rpx; font-weight: 700; color: var(--f-text); word-break: break-all; }
+.status-tag { font-size: 22rpx; color: var(--f-primary); background: var(--f-primary-soft); border-radius: 20rpx; padding: 8rpx 16rpx; white-space: nowrap; }
+.status-tag.PARTIAL_SHIPPED { color: var(--f-warning); background: var(--f-warning-soft); }
+.status-tag.SHIPPED { color: var(--f-success); background: var(--f-success-soft); }
+.order-meta { margin-top: 12rpx; color: var(--f-muted); font-size: 23rpx; }
+.order-items { margin-top: 18rpx; padding-top: 16rpx; border-top: 1rpx solid var(--f-line); }
+.item-line { display: flex; justify-content: space-between; gap: 16rpx; font-size: 25rpx; color: var(--f-text-2); line-height: 1.8; }
+.item-line text { color: var(--f-primary); white-space: nowrap; }
+.more { color: var(--f-muted); font-size: 23rpx; margin-top: 6rpx; }
 .order-footer { margin-top: 20rpx; display: flex; justify-content: space-between; align-items: center; gap: 16rpx; }
-.order-footer > text { color: #606266; font-size: 24rpx; }
-.ship-btn { margin: 0; background: #2b6cb0; color: #fff; font-size: 25rpx; border-radius: 32rpx; padding: 0 30rpx; height: 66rpx; line-height: 66rpx; }
+.order-footer > text { color: var(--f-text-2); font-size: 24rpx; }
+.ship-btn { margin: 0; background: var(--f-primary); color: var(--f-primary-contrast); font-size: 25rpx; border-radius: 32rpx; padding: 0 30rpx; height: 66rpx; line-height: 66rpx; }
 .ship-btn[disabled] { opacity: .45; }
-.empty, .empty-inline { color: #a0a4ab; font-size: 26rpx; text-align: center; padding: 40rpx 0; }
+.empty, .empty-inline { color: var(--f-muted); font-size: 26rpx; text-align: center; padding: 40rpx 0; }
 </style>

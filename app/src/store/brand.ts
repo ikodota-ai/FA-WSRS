@@ -2,6 +2,7 @@ import { reactive } from 'vue';
 import { getBrand } from '@/api/auth';
 import type { BrandInfo } from '@/api/types';
 import { resolveExtTenantId } from '@/ext';
+import { applyTheme, restoreTheme } from './theme';
 
 /**
  * 品牌store：按 ext 租户标识下发租户品牌（代发小程序），否则平台默认品牌；
@@ -16,15 +17,24 @@ export function useBrand() {
   return state;
 }
 
-export function loadBrand(force = false): Promise<BrandInfo> {
-  if (state.loaded && !force) {
+let loadedTenant = '';
+
+export function loadBrand(force = false, tenantId?: string): Promise<BrandInfo> {
+  const targetTenant = tenantId || resolveExtTenantId() || '';
+  if (state.loaded && !force && loadedTenant === targetTenant) {
+    applyTheme(state.brand.mobileTemplate, state.brand.themeColor, targetTenant);
     return Promise.resolve(state.brand);
   }
-  return getBrand(resolveExtTenantId() || undefined)
+  if (targetTenant) {
+    restoreTheme(targetTenant);
+  }
+  return getBrand(targetTenant || undefined)
     .then((data) => {
       state.brand = data;
       state.loaded = true;
+      loadedTenant = targetTenant;
       applyThemeColor(data.themeColor);
+      applyTheme(data.mobileTemplate, data.themeColor, targetTenant);
       return data;
     })
     .catch(() => state.brand);

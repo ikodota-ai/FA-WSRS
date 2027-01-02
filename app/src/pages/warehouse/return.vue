@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <view class="page" :style="rootStyle">
     <view class="card">
       <view class="field-label">退货仓库</view>
       <picker v-if="warehouses.length" :range="warehouses" range-key="name" @change="onWarehouseChange">
@@ -58,11 +58,12 @@
 </template>
 
 <script setup lang="ts">
+import { useTheme } from '@/store/theme';
 import { computed, ref } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { getWarehouseOptions, scanWarehouseReturn, submitWarehouseReturn } from '@/api/warehouse';
 import type { StoreOption, WarehouseReturnScanResult } from '@/api/types';
-import { isLoggedIn } from '@/store/user';
+import { ensurePageAccess } from '@/access/routeGuard';
 import { uuid } from '@/utils/uuid';
 
 interface ReturnGroup {
@@ -70,6 +71,8 @@ interface ReturnGroup {
   orderNo: string;
   codes: WarehouseReturnScanResult[];
 }
+
+const { rootStyle } = useTheme();
 
 const warehouses = ref<StoreOption[]>([]);
 const warehouseId = ref(0);
@@ -206,38 +209,35 @@ async function doSubmit() {
 }
 
 onShow(() => {
-  if (!isLoggedIn()) {
-    uni.reLaunch({ url: '/pages/login/index' });
-    return;
-  }
+  if (!ensurePageAccess('pages/warehouse/return')) return;
   void loadOptions().catch(() => {});
 });
 </script>
 
 <style scoped>
-.page { min-height: 100vh; background: #f5f6fa; padding: 24rpx 24rpx 180rpx; box-sizing: border-box; }
-.card { background: #fff; border-radius: 20rpx; padding: 28rpx; margin-bottom: 20rpx; box-shadow: 0 6rpx 24rpx rgba(31,35,41,.06); }
-.field-label { font-size: 26rpx; color: #606266; margin-bottom: 16rpx; }
-.picker-value { font-size: 30rpx; color: #1f2329; padding: 12rpx 0; }
+.page { min-height: 100vh; background: var(--f-bg); padding: 24rpx 24rpx 180rpx; box-sizing: border-box; }
+.card { background: var(--f-surface); border-radius: 20rpx; padding: 28rpx; margin-bottom: 20rpx; box-shadow: 0 6rpx 24rpx rgba(31,35,41,.06); }
+.field-label { font-size: 26rpx; color: var(--f-text-2); margin-bottom: 16rpx; }
+.picker-value { font-size: 30rpx; color: var(--f-text); padding: 12rpx 0; }
 .scan-row { display: flex; gap: 16rpx; align-items: center; }
-.code-input, .reason-input { flex: 1; height: 80rpx; background: #f5f6fa; border-radius: 12rpx; padding: 0 20rpx; font-size: 26rpx; }
-.add-btn { width: 112rpx; height: 80rpx; line-height: 80rpx; text-align: center; background: #2b6cb0; color: #fff; border-radius: 12rpx; font-size: 28rpx; }
+.code-input, .reason-input { flex: 1; height: 80rpx; background: var(--f-bg); border-radius: 12rpx; padding: 0 20rpx; font-size: 26rpx; }
+.add-btn { width: 112rpx; height: 80rpx; line-height: 80rpx; text-align: center; background: var(--f-primary); color: var(--f-primary-contrast); border-radius: 12rpx; font-size: 28rpx; }
 .add-btn.disabled { opacity: .6; }
-.camera-btn { margin-top: 20rpx; height: 76rpx; line-height: 76rpx; background: #eef4fb; color: #2b6cb0; font-size: 28rpx; border-radius: 12rpx; }
-.tip { margin-top: 18rpx; color: #909399; font-size: 22rpx; line-height: 1.6; }
-.empty, .empty-inline { color: #a0a4ab; font-size: 26rpx; text-align: center; padding: 36rpx 0; }
-.order-head { display: flex; justify-content: space-between; padding-bottom: 12rpx; border-bottom: 1rpx solid #eef0f4; }
-.order-no { font-size: 28rpx; font-weight: 600; color: #1f2329; }
-.order-count { font-size: 24rpx; color: #2b6cb0; }
-.code-row { display: flex; align-items: center; padding: 20rpx 0; border-bottom: 1rpx solid #f0f1f5; }
+.camera-btn { margin-top: 20rpx; height: 76rpx; line-height: 76rpx; background: var(--f-primary-soft); color: var(--f-primary); font-size: 28rpx; border-radius: 12rpx; }
+.tip { margin-top: 18rpx; color: var(--f-muted); font-size: 22rpx; line-height: 1.6; }
+.empty, .empty-inline { color: var(--f-muted); font-size: 26rpx; text-align: center; padding: 36rpx 0; }
+.order-head { display: flex; justify-content: space-between; padding-bottom: 12rpx; border-bottom: 1rpx solid var(--f-line); }
+.order-no { font-size: 28rpx; font-weight: 600; color: var(--f-text); }
+.order-count { font-size: 24rpx; color: var(--f-primary); }
+.code-row { display: flex; align-items: center; padding: 20rpx 0; border-bottom: 1rpx solid var(--f-line); }
 .code-row:last-child { border-bottom: none; }
 .code-main { flex: 1; min-width: 0; }
-.goods { font-size: 26rpx; color: #303133; }
-.code-value { margin-top: 8rpx; font-size: 22rpx; color: #909399; word-break: break-all; }
-.reward-warning { margin-top: 8rpx; color: #d48806; font-size: 22rpx; }
-.remove { color: #e65d57; font-size: 24rpx; margin-left: 16rpx; }
-.bottom-bar { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; padding: 18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 24rpx; box-shadow: 0 -4rpx 20rpx rgba(31,35,41,.06); }
-.total { font-size: 24rpx; color: #606266; white-space: nowrap; }
-.submit-btn { flex: 1; height: 88rpx; line-height: 88rpx; background: #2b6cb0; color: #fff; border-radius: 44rpx; font-size: 30rpx; }
+.goods { font-size: 26rpx; color: var(--f-text); }
+.code-value { margin-top: 8rpx; font-size: 22rpx; color: var(--f-muted); word-break: break-all; }
+.reward-warning { margin-top: 8rpx; color: var(--f-warning); font-size: 22rpx; }
+.remove { color: var(--f-danger); font-size: 24rpx; margin-left: 16rpx; }
+.bottom-bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--f-surface); padding: 18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 24rpx; box-shadow: 0 -4rpx 20rpx rgba(31,35,41,.06); }
+.total { font-size: 24rpx; color: var(--f-text-2); white-space: nowrap; }
+.submit-btn { flex: 1; height: 88rpx; line-height: 88rpx; background: var(--f-primary); color: var(--f-primary-contrast); border-radius: 44rpx; font-size: 30rpx; }
 .submit-btn[disabled] { opacity: .5; }
 </style>

@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <view class="page" :style="rootStyle">
     <view class="card">
       <view class="field-label">发货仓库</view>
       <picker v-if="warehouses.length" :range="warehouses" range-key="name" @change="onWarehouseChange">
@@ -41,7 +41,7 @@
     <view v-if="mallOrderId && canOverride" class="card override-card">
       <view class="override-head">
         <text>错 SKU / 超量时申请异常发货</text>
-        <switch :checked="override" color="#e6a23c" @change="onOverrideChange" />
+        <switch :checked="override" color="var(--f-warning)" @change="onOverrideChange" />
       </view>
       <input v-if="override" v-model="overrideReason" class="reason-input" placeholder="必填：异常发货原因，将写入审计" maxlength="500" />
     </view>
@@ -72,12 +72,14 @@
 </template>
 
 <script setup lang="ts">
+import { useTheme } from '@/store/theme';
 import { computed, ref } from 'vue';
 import { onLoad, onShow } from '@dcloudio/uni-app';
 import { getWarehouseOptions, scanWarehouseCode, shipWarehouse } from '@/api/warehouse';
 import { getMallOrder, shipMallOrder, type MallOrderVO } from '@/api/mall';
 import type { StoreOption } from '@/api/types';
 import { getUser, isLoggedIn } from '@/store/user';
+import { ensurePageAccess } from '@/access/routeGuard';
 import { uuid } from '@/utils/uuid';
 import {
   addWarehouseCode,
@@ -89,6 +91,8 @@ import {
   type WarehouseCartItem,
   type WarehouseCartStorage
 } from '@/utils/warehouseCart';
+
+const { rootStyle } = useTheme();
 
 const user = getUser();
 const storage = uni as unknown as WarehouseCartStorage;
@@ -278,10 +282,7 @@ async function doSubmit() {
 }
 
 onShow(() => {
-  if (!isLoggedIn()) {
-    uni.reLaunch({ url: '/pages/login/index' });
-    return;
-  }
+  if (!ensurePageAccess('pages/warehouse/ship')) return;
   void loadOptions().catch(() => {});
   if (mallOrderId.value) void loadMallOrder().catch(() => {});
 });
@@ -292,36 +293,36 @@ onLoad((query) => {
 </script>
 
 <style scoped>
-.page { min-height: 100vh; background: #f5f6fa; padding: 24rpx 24rpx 180rpx; box-sizing: border-box; }
-.card { background: #fff; border-radius: 20rpx; padding: 28rpx; margin-bottom: 20rpx; box-shadow: 0 6rpx 24rpx rgba(31,35,41,.06); }
-.field-label { font-size: 26rpx; color: #606266; margin-bottom: 16rpx; }
-.picker-value { font-size: 30rpx; color: #1f2329; padding: 12rpx 0; }
+.page { min-height: 100vh; background: var(--f-bg); padding: 24rpx 24rpx 180rpx; box-sizing: border-box; }
+.card { background: var(--f-surface); border-radius: 20rpx; padding: 28rpx; margin-bottom: 20rpx; box-shadow: 0 6rpx 24rpx rgba(31,35,41,.06); }
+.field-label { font-size: 26rpx; color: var(--f-text-2); margin-bottom: 16rpx; }
+.picker-value { font-size: 30rpx; color: var(--f-text); padding: 12rpx 0; }
 .scan-row { display: flex; gap: 16rpx; align-items: center; }
-.code-input { flex: 1; height: 80rpx; background: #f5f6fa; border-radius: 12rpx; padding: 0 20rpx; font-size: 26rpx; }
-.add-btn { width: 112rpx; height: 80rpx; line-height: 80rpx; text-align: center; background: #2b6cb0; color: #fff; border-radius: 12rpx; font-size: 28rpx; }
+.code-input { flex: 1; height: 80rpx; background: var(--f-bg); border-radius: 12rpx; padding: 0 20rpx; font-size: 26rpx; }
+.add-btn { width: 112rpx; height: 80rpx; line-height: 80rpx; text-align: center; background: var(--f-primary); color: var(--f-primary-contrast); border-radius: 12rpx; font-size: 28rpx; }
 .add-btn.disabled { opacity: .6; }
-.camera-btn { margin-top: 20rpx; height: 76rpx; line-height: 76rpx; background: #eef4fb; color: #2b6cb0; font-size: 28rpx; border-radius: 12rpx; }
-.tip { margin-top: 18rpx; color: #909399; font-size: 22rpx; line-height: 1.6; }
+.camera-btn { margin-top: 20rpx; height: 76rpx; line-height: 76rpx; background: var(--f-primary-soft); color: var(--f-primary); font-size: 28rpx; border-radius: 12rpx; }
+.tip { margin-top: 18rpx; color: var(--f-muted); font-size: 22rpx; line-height: 1.6; }
 .mall-order .list-head { margin-bottom: 8rpx; }
-.mall-status { color: #2b6cb0; font-size: 23rpx; font-weight: 400; }
-.mall-totals { color: #606266; font-size: 24rpx; margin-bottom: 12rpx; }
-.mall-item { display: flex; justify-content: space-between; gap: 16rpx; padding: 10rpx 0; color: #4e5969; font-size: 24rpx; }
-.mall-item text:last-child { color: #2b6cb0; white-space: nowrap; }
-.override-head { display: flex; justify-content: space-between; align-items: center; color: #8a5a16; font-size: 26rpx; }
-.reason-input { margin-top: 16rpx; height: 76rpx; background: #fdf7ec; border-radius: 12rpx; padding: 0 20rpx; font-size: 25rpx; }
+.mall-status { color: var(--f-primary); font-size: 23rpx; font-weight: 400; }
+.mall-totals { color: var(--f-text-2); font-size: 24rpx; margin-bottom: 12rpx; }
+.mall-item { display: flex; justify-content: space-between; gap: 16rpx; padding: 10rpx 0; color: var(--f-text-2); font-size: 24rpx; }
+.mall-item text:last-child { color: var(--f-primary); white-space: nowrap; }
+.override-head { display: flex; justify-content: space-between; align-items: center; color: var(--f-warning); font-size: 26rpx; }
+.reason-input { margin-top: 16rpx; height: 76rpx; background: var(--f-warning-soft); border-radius: 12rpx; padding: 0 20rpx; font-size: 25rpx; }
 .list-head { display: flex; justify-content: space-between; font-size: 28rpx; font-weight: 600; margin-bottom: 12rpx; }
-.clear { color: #e65d57; font-size: 24rpx; font-weight: 400; }
-.empty, .empty-inline { color: #a0a4ab; font-size: 26rpx; text-align: center; padding: 36rpx 0; }
-.code-row { display: flex; align-items: center; padding: 22rpx 0; border-bottom: 1rpx solid #f0f1f5; }
+.clear { color: var(--f-danger); font-size: 24rpx; font-weight: 400; }
+.empty, .empty-inline { color: var(--f-muted); font-size: 26rpx; text-align: center; padding: 36rpx 0; }
+.code-row { display: flex; align-items: center; padding: 22rpx 0; border-bottom: 1rpx solid var(--f-line); }
 .code-row:last-child { border-bottom: none; }
-.code-index { width: 44rpx; color: #909399; font-size: 24rpx; }
+.code-index { width: 44rpx; color: var(--f-muted); font-size: 24rpx; }
 .code-main { flex: 1; min-width: 0; }
-.goods { font-size: 26rpx; color: #303133; }
-.code-value { margin-top: 8rpx; font-size: 22rpx; color: #909399; word-break: break-all; }
-.remove { color: #e65d57; font-size: 24rpx; margin-left: 16rpx; }
-.bottom-bar { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; padding: 18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 24rpx; box-shadow: 0 -4rpx 20rpx rgba(31,35,41,.06); }
-.total { font-size: 26rpx; color: #606266; white-space: nowrap; }
-.total text { color: #2b6cb0; font-size: 36rpx; font-weight: 700; }
-.submit-btn { flex: 1; height: 88rpx; line-height: 88rpx; background: #2b6cb0; color: #fff; border-radius: 44rpx; font-size: 30rpx; }
+.goods { font-size: 26rpx; color: var(--f-text); }
+.code-value { margin-top: 8rpx; font-size: 22rpx; color: var(--f-muted); word-break: break-all; }
+.remove { color: var(--f-danger); font-size: 24rpx; margin-left: 16rpx; }
+.bottom-bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--f-surface); padding: 18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 24rpx; box-shadow: 0 -4rpx 20rpx rgba(31,35,41,.06); }
+.total { font-size: 26rpx; color: var(--f-text-2); white-space: nowrap; }
+.total text { color: var(--f-primary); font-size: 36rpx; font-weight: 700; }
+.submit-btn { flex: 1; height: 88rpx; line-height: 88rpx; background: var(--f-primary); color: var(--f-primary-contrast); border-radius: 44rpx; font-size: 30rpx; }
 .submit-btn[disabled] { opacity: .5; }
 </style>

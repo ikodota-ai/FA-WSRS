@@ -1,5 +1,5 @@
 <template>
-  <view class="ocr-page">
+  <view class="ocr-page" :style="rootStyle">
     <view class="entry-card">
       <view class="entry-title">拍吊牌自动识别</view>
       <view class="entry-desc">对准鞋服吊牌拍照，识别条码、货号、颜色尺码与吊牌价；识别后请人工核对再提交。</view>
@@ -86,6 +86,7 @@
 </template>
 
 <script setup lang="ts">
+import { useTheme } from '@/store/theme';
 import { onShow } from '@dcloudio/uni-app';
 import { ref } from 'vue';
 import { recognizeTag } from '@/api/ocr';
@@ -94,7 +95,8 @@ import { submitSale } from '@/api/sale';
 import { listMyStores } from '@/api/store';
 import type { OcrDraft, Salesperson, StoreIdentity, StoreOption } from '@/api/types';
 import ClaimOwnerPicker from '@/components/ClaimOwnerPicker.vue';
-import { getUser, isLoggedIn } from '@/store/user';
+import { getUser } from '@/store/user';
+import { ensurePageAccess } from '@/access/routeGuard';
 import { uuid } from '@/utils/uuid';
 
 interface DraftForm {
@@ -106,6 +108,8 @@ interface DraftForm {
   retailPrice: string;
   qty: number;
 }
+
+const { rootStyle } = useTheme();
 
 const draft = ref<OcrDraft | null>(null);
 const form = ref<DraftForm>({ barcode: '', productCode: '', productName: '', colorName: '', sizeName: '', retailPrice: '', qty: 1 });
@@ -221,10 +225,7 @@ function handleSubmit() {
 }
 
 onShow(() => {
-  if (!isLoggedIn()) {
-    uni.reLaunch({ url: '/pages/login/index' });
-    return;
-  }
+  if (!ensurePageAccess('pages/sale/ocr')) return;
   const user = getUser();
   identity.value = user?.identity;
   isMerchant.value = user?.identity === 'merchant';
@@ -255,12 +256,12 @@ function handleStoreChange(id: number | undefined) {
 <style scoped>
 .ocr-page {
   min-height: 100vh;
-  background: #f5f6fa;
+  background: var(--f-bg);
   padding: 24rpx 24rpx 180rpx;
   box-sizing: border-box;
 }
 .entry-card {
-  background: #ffffff;
+  background: var(--f-surface);
   border-radius: 20rpx;
   padding: 32rpx 28rpx;
   box-shadow: 0 6rpx 24rpx rgba(31, 35, 41, 0.06);
@@ -268,12 +269,12 @@ function handleStoreChange(id: number | undefined) {
 .entry-title {
   font-size: 32rpx;
   font-weight: 600;
-  color: #1f2329;
+  color: var(--f-text);
 }
 .entry-desc {
   margin-top: 12rpx;
   font-size: 24rpx;
-  color: #909399;
+  color: var(--f-muted);
   line-height: 1.6;
 }
 .entry-btns {
@@ -285,20 +286,20 @@ function handleStoreChange(id: number | undefined) {
   flex: 1;
   height: 88rpx;
   line-height: 88rpx;
-  background: #eef3fa;
-  color: #2b6cb0;
+  background: var(--f-primary-soft);
+  color: var(--f-primary);
   font-size: 28rpx;
   border-radius: 14rpx;
 }
 .entry-btn.primary {
-  background: #2b6cb0;
-  color: #ffffff;
+  background: var(--f-primary);
+  color: var(--f-primary-contrast);
 }
 .draft {
   margin-top: 24rpx;
 }
 .card {
-  background: #ffffff;
+  background: var(--f-surface);
   border-radius: 20rpx;
   padding: 28rpx;
   margin-bottom: 20rpx;
@@ -307,18 +308,18 @@ function handleStoreChange(id: number | undefined) {
 .card-title {
   font-size: 28rpx;
   font-weight: 600;
-  color: #1f2329;
+  color: var(--f-text);
   margin-bottom: 16rpx;
 }
 .tag-image {
   width: 100%;
   border-radius: 12rpx;
-  background: #f7f8fa;
+  background: var(--f-bg);
 }
 .mock-hint {
   margin-top: 16rpx;
-  background: #fdf3e7;
-  color: #b96a1b;
+  background: var(--f-warning-soft);
+  color: var(--f-warning);
   border-radius: 12rpx;
   padding: 16rpx 20rpx;
   font-size: 22rpx;
@@ -326,15 +327,15 @@ function handleStoreChange(id: number | undefined) {
 .raw-toggle {
   margin-top: 16rpx;
   font-size: 24rpx;
-  color: #2b6cb0;
+  color: var(--f-primary);
 }
 .raw-text {
   margin-top: 12rpx;
-  background: #f7f8fa;
+  background: var(--f-bg);
   border-radius: 12rpx;
   padding: 20rpx;
   font-size: 22rpx;
-  color: #606266;
+  color: var(--f-text-2);
   white-space: pre-wrap;
   word-break: break-all;
 }
@@ -342,17 +343,17 @@ function handleStoreChange(id: number | undefined) {
   display: flex;
   align-items: center;
   padding: 16rpx 0;
-  border-top: 1rpx solid #f2f3f7;
+  border-top: 1rpx solid var(--f-line);
 }
 .field-label {
   width: 150rpx;
   font-size: 26rpx;
-  color: #606266;
+  color: var(--f-text-2);
 }
 .field-input {
   flex: 1;
   height: 72rpx;
-  background: #f7f8fa;
+  background: var(--f-bg);
   border-radius: 12rpx;
   padding: 0 20rpx;
   font-size: 28rpx;
@@ -366,13 +367,13 @@ function handleStoreChange(id: number | undefined) {
 .size-chip {
   padding: 10rpx 28rpx;
   border-radius: 999rpx;
-  background: #f2f3f7;
-  color: #606266;
+  background: var(--f-line);
+  color: var(--f-text-2);
   font-size: 24rpx;
 }
 .size-chip.active {
-  background: #2b6cb0;
-  color: #ffffff;
+  background: var(--f-primary);
+  color: var(--f-primary-contrast);
 }
 .stepper {
   display: flex;
@@ -383,8 +384,8 @@ function handleStoreChange(id: number | undefined) {
   height: 64rpx;
   line-height: 64rpx;
   text-align: center;
-  background: #eef3fa;
-  color: #2b6cb0;
+  background: var(--f-primary-soft);
+  color: var(--f-primary);
   border-radius: 12rpx;
   font-size: 36rpx;
 }
@@ -393,7 +394,7 @@ function handleStoreChange(id: number | undefined) {
   text-align: center;
   font-size: 30rpx;
   font-weight: 600;
-  color: #1f2329;
+  color: var(--f-text);
 }
 .bottom-bar {
   position: fixed;
@@ -403,15 +404,15 @@ function handleStoreChange(id: number | undefined) {
   display: flex;
   gap: 20rpx;
   padding: 20rpx 24rpx calc(20rpx + env(safe-area-inset-bottom));
-  background: #ffffff;
+  background: var(--f-surface);
   box-shadow: 0 -4rpx 16rpx rgba(31, 35, 41, 0.06);
 }
 .reset-btn {
   width: 220rpx;
   height: 88rpx;
   line-height: 88rpx;
-  background: #f2f3f7;
-  color: #606266;
+  background: var(--f-line);
+  color: var(--f-text-2);
   font-size: 28rpx;
   border-radius: 14rpx;
 }
@@ -419,8 +420,8 @@ function handleStoreChange(id: number | undefined) {
   flex: 1;
   height: 88rpx;
   line-height: 88rpx;
-  background: #2b6cb0;
-  color: #ffffff;
+  background: var(--f-primary);
+  color: var(--f-primary-contrast);
   font-size: 30rpx;
   font-weight: 600;
   border-radius: 14rpx;

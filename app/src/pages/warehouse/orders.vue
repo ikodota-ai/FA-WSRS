@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <view class="page" :style="rootStyle">
     <view class="filter-card">
       <view class="filter-row">
         <picker v-if="warehouses.length" :range="warehouses" range-key="name" @change="onWarehouseChange">
@@ -46,11 +46,14 @@
 </template>
 
 <script setup lang="ts">
+import { useTheme } from '@/store/theme';
 import { computed, ref } from 'vue';
 import { onPullDownRefresh, onReachBottom, onShow } from '@dcloudio/uni-app';
 import { getWarehouseOptions, pageWarehouseOrders } from '@/api/warehouse';
 import type { SaleOrderVO, StoreOption } from '@/api/types';
-import { isLoggedIn } from '@/store/user';
+import { ensurePageAccess } from '@/access/routeGuard';
+
+const { rootStyle } = useTheme();
 
 const statusTabs = [
   { label: '全部', value: '' },
@@ -137,10 +140,7 @@ function statusClass(status: string) {
 }
 
 onShow(() => {
-  if (!isLoggedIn()) {
-    uni.reLaunch({ url: '/pages/login/index' });
-    return;
-  }
+  if (!ensurePageAccess('pages/warehouse/orders')) return;
   if (!warehouses.value.length) void loadOptions().catch(() => {});
 });
 
@@ -149,27 +149,27 @@ onReachBottom(loadMore);
 </script>
 
 <style scoped>
-.page { min-height: 100vh; background: #f5f6fa; padding: 24rpx 24rpx 48rpx; box-sizing: border-box; }
-.filter-card { background: #fff; border-radius: 20rpx; padding: 24rpx; margin-bottom: 20rpx; }
+.page { min-height: 100vh; background: var(--f-bg); padding: 24rpx 24rpx 48rpx; box-sizing: border-box; }
+.filter-card { background: var(--f-surface); border-radius: 20rpx; padding: 24rpx; margin-bottom: 20rpx; }
 .filter-row { display: flex; justify-content: space-between; align-items: center; }
-.warehouse-picker { font-size: 30rpx; font-weight: 600; color: #1f2329; }
-.home-link { color: #2b6cb0; font-size: 24rpx; }
+.warehouse-picker { font-size: 30rpx; font-weight: 600; color: var(--f-text); }
+.home-link { color: var(--f-primary); font-size: 24rpx; }
 .search-row { display: flex; gap: 16rpx; margin-top: 20rpx; }
-.search-input { flex: 1; height: 72rpx; background: #f5f6fa; border-radius: 12rpx; padding: 0 20rpx; font-size: 24rpx; }
-.search-btn { width: 104rpx; height: 72rpx; line-height: 72rpx; text-align: center; background: #2b6cb0; color: #fff; border-radius: 12rpx; font-size: 26rpx; }
+.search-input { flex: 1; height: 72rpx; background: var(--f-bg); border-radius: 12rpx; padding: 0 20rpx; font-size: 24rpx; }
+.search-btn { width: 104rpx; height: 72rpx; line-height: 72rpx; text-align: center; background: var(--f-primary); color: var(--f-primary-contrast); border-radius: 12rpx; font-size: 26rpx; }
 .status-row { display: flex; gap: 14rpx; margin-top: 20rpx; }
-.status-chip { padding: 8rpx 24rpx; background: #f5f6fa; color: #606266; border-radius: 28rpx; font-size: 24rpx; }
-.status-chip.active { background: #eaf2fb; color: #2b6cb0; font-weight: 600; }
-.empty { text-align: center; color: #a0a4ab; font-size: 26rpx; padding: 96rpx 0; }
-.order-card { background: #fff; border-radius: 20rpx; padding: 28rpx; margin-bottom: 20rpx; box-shadow: 0 6rpx 24rpx rgba(31,35,41,.06); }
+.status-chip { padding: 8rpx 24rpx; background: var(--f-bg); color: var(--f-text-2); border-radius: 28rpx; font-size: 24rpx; }
+.status-chip.active { background: var(--f-primary-soft); color: var(--f-primary); font-weight: 600; }
+.empty { text-align: center; color: var(--f-muted); font-size: 26rpx; padding: 96rpx 0; }
+.order-card { background: var(--f-surface); border-radius: 20rpx; padding: 28rpx; margin-bottom: 20rpx; box-shadow: 0 6rpx 24rpx rgba(31,35,41,.06); }
 .order-head, .order-body, .order-foot { display: flex; justify-content: space-between; align-items: center; }
-.order-no { font-size: 28rpx; font-weight: 600; color: #1f2329; }
+.order-no { font-size: 28rpx; font-weight: 600; color: var(--f-text); }
 .order-status { font-size: 24rpx; }
-.st-ok { color: #2f9e44; }
-.st-partial { color: #d48806; }
-.st-voided { color: #e65d57; }
-.order-body { margin-top: 18rpx; color: #606266; font-size: 25rpx; }
-.order-foot { margin-top: 14rpx; color: #909399; font-size: 22rpx; }
-.amount { color: #1f2329; font-size: 28rpx; }
-.load-more { text-align: center; color: #909399; font-size: 24rpx; padding: 24rpx; }
+.st-ok { color: var(--f-success); }
+.st-partial { color: var(--f-warning); }
+.st-voided { color: var(--f-danger); }
+.order-body { margin-top: 18rpx; color: var(--f-text-2); font-size: 25rpx; }
+.order-foot { margin-top: 14rpx; color: var(--f-muted); font-size: 22rpx; }
+.amount { color: var(--f-text); font-size: 28rpx; }
+.load-more { text-align: center; color: var(--f-muted); font-size: 24rpx; padding: 24rpx; }
 </style>

@@ -6,6 +6,8 @@ export interface NotifyMessage {
   title?: string;
   content?: string;
   scene?: string;
+  bizType?: string;
+  bizId?: string | number;
   link?: string;
   readTime?: string;
   createTime?: string;
