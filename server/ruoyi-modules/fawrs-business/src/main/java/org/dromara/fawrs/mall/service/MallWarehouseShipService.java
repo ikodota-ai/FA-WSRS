@@ -29,6 +29,7 @@ import org.dromara.fawrs.qrcode.mapper.QrcodeCodeCycleMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
 import org.dromara.fawrs.qrcode.service.QrcodeScanService;
 import org.dromara.fawrs.qrcode.service.QrcodeSignService;
+import org.dromara.fawrs.notify.event.WarehouseShipExceptionEvent;
 import org.dromara.fawrs.sales.domain.SaleOrder;
 import org.dromara.fawrs.sales.domain.SaleOrderItem;
 import org.dromara.fawrs.sales.domain.SaleOrderQrcode;
@@ -40,6 +41,7 @@ import org.dromara.fawrs.sales.service.SaleService;
 import org.dromara.fawrs.sales.service.SaleSubmitOptions;
 import org.dromara.fawrs.sales.service.WarehouseCodeInputParser;
 import org.springframework.stereotype.Service;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -78,6 +80,7 @@ public class MallWarehouseShipService {
     private final WarehouseAccessService warehouseAccess;
     private final MallShipmentPlanner planner;
     private final SaleService saleService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> ship(StoreLoginUser user, Long orderId, MallShipBody body) {
@@ -282,6 +285,12 @@ public class MallWarehouseShipService {
         Map<String, Object> result = result(shipment, false);
         result.put("exceptionCount", exceptionCount);
         result.put("orderStatus", order.getStatus());
+        if (eventPublisher != null && exceptionCount > 0) {
+            eventPublisher.publishEvent(new WarehouseShipExceptionEvent(user.getTenantId(),
+                shipment.getId(), shipment.getShipmentNo(), order.getId(),
+                order.getExternalOrderNo(), user.getUserId(), user.getDisplayName(),
+                exceptionCount));
+        }
         return result;
     }
 

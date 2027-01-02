@@ -77,6 +77,24 @@ class NotifySubscriptionServiceTest {
         assertTrue(service.enabledChannels(7L, "risk_alert").isEmpty());
     }
 
+    @Test
+    void missingPersonalSubscriptionUsesDefaultInAppOnly() {
+        when(subscriptionMapper.selectOne(any())).thenReturn(null);
+
+        assertEquals(List.of("IN_APP"), List.copyOf(service.enabledChannels(7L, "sale_reported")));
+        assertEquals(List.of("IN_APP"), List.copyOf(service.enabledChannels(7L, "sale_returned")));
+    }
+
+    @Test
+    void explicitlyDisabledPersonalSubscriptionStaysOff() {
+        NotifySubscription row = new NotifySubscription();
+        row.setEnabled(false);
+        row.setChannels("IN_APP");
+        when(subscriptionMapper.selectOne(any())).thenReturn(row);
+
+        assertTrue(service.enabledChannels(7L, "sale_reported").isEmpty());
+    }
+
     private NotifyReceiver receiver(Long id, String ownerScope) {
         NotifyReceiver receiver = new NotifyReceiver();
         receiver.setId(id);

@@ -18,6 +18,7 @@ import org.dromara.fawrs.commission.mapper.StaffPayoutOrderMapper;
 import org.dromara.fawrs.commission.service.CommissionPayoutService;
 import org.dromara.fawrs.commission.service.CommissionSettlementService;
 import org.dromara.fawrs.commission.service.StaffCommissionConfigService;
+import org.dromara.fawrs.notify.event.CommissionPayoutResultEvent;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -27,6 +28,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -55,6 +57,7 @@ class CommissionPayoutServiceTest {
     @Mock private StaffPayoutAuditMapper auditMapper;
     @Mock private StaffCommissionConfigService configService;
     @Mock private CommissionSettlementService settlementService;
+    @Mock private ApplicationEventPublisher eventPublisher;
     @InjectMocks private CommissionPayoutService payoutService;
 
     private LocalDateTime now;
@@ -85,6 +88,7 @@ class CommissionPayoutServiceTest {
         assertEquals(StaffCommissionRecord.STATUS_PAID, second.getStatus());
         verify(itemMapper, org.mockito.Mockito.times(2)).insert(any(StaffPayoutItem.class));
         verify(auditMapper).insert(any(StaffPayoutAudit.class));
+        verify(eventPublisher).publishEvent(any(CommissionPayoutResultEvent.class));
     }
 
     @Test

@@ -1,10 +1,13 @@
 package org.dromara.fawrs.notify.catalog;
 
 import org.dromara.common.core.exception.ServiceException;
+import org.dromara.fawrs.notify.domain.NotifyPrincipal;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 @Component
 public class NotifySceneCatalog {
@@ -21,6 +24,14 @@ public class NotifySceneCatalog {
     private static final List<String> PERSONAL_CHANNELS = List.of(IN_APP, MP_SUBSCRIBE);
     private static final List<String> MERCHANT_STORE_CHANNELS =
         List.of(IN_APP, MP_SUBSCRIBE, WECHAT_MP, SMS);
+    private static final Map<String, Set<String>> SELF_PRINCIPALS = Map.of(
+        "sale_reported", Set.of(NotifyPrincipal.SALESPERSON),
+        "sale_returned", Set.of(NotifyPrincipal.SALESPERSON),
+        "commission_daily", Set.of(NotifyPrincipal.SALESPERSON),
+        "commission_payout_result", Set.of(NotifyPrincipal.SALESPERSON),
+        "warehouse_task_digest", Set.of(NotifyPrincipal.SYS_USER),
+        "warehouse_exception", Set.of(NotifyPrincipal.SYS_USER)
+    );
 
     private final List<NotifySceneDefinition> scenes = List.of(
         active("low_balance", "余额不足", "企业件数余额低于提醒阈值时通知企业财务或管理员",
@@ -32,13 +43,13 @@ public class NotifySceneCatalog {
         active("risk_alert", "售后风险预警", "退货、解冻和风险升级事件通知企业风控负责人及企微群",
             "企业风控负责人/企微群", "TENANT", "REALTIME"),
 
-        planned("sale_reported", "销售上报结果", "本单已上报及预计佣金信息，按订单合并提醒",
+        activePersonal("sale_reported", "销售上报结果", "本单已上报及预计佣金信息，按订单合并提醒",
             "上报店员/领奖归属店员", "SELF", "PERSONAL", "REALTIME", 1),
-        planned("sale_returned", "退货与佣金追回", "退货或作废影响本人佣金时提醒",
+        activePersonal("sale_returned", "退货与佣金追回", "退货或作废影响本人佣金时提醒",
             "原上报店员/佣金所属店员", "SELF", "PERSONAL", "REALTIME", 1),
         planned("commission_daily", "个人佣金日报", "每日新增预计佣金、退货追回和净变动；零变动不发送",
             "店员本人", "SELF", "PERSONAL", "DAILY", 1),
-        planned("commission_payout_result", "佣金付款结果", "本人佣金付款成功、失败或需要核对时提醒",
+        activePersonal("commission_payout_result", "佣金付款结果", "本人佣金付款成功、失败或需要核对时提醒",
             "佣金所属店员", "SELF", "PERSONAL", "REALTIME", 1),
 
         planned("sales_daily_merchant", "商家经营日报", "本商家及旗下门店的销售、退货和吊牌价金额汇总",
@@ -67,7 +78,7 @@ public class NotifySceneCatalog {
             "门店账号", "STORE", "STORE", "WEEKLY", 2),
         planned("warehouse_task_digest", "仓库待办摘要", "待发货、待退货、异常授权和积压订单摘要",
             "仓库负责人/仓库员工本人", "SELF", "PERSONAL", "DAILY", 2),
-        planned("warehouse_exception", "仓库作业异常", "错 SKU、超量、发货失败和退货收货异常",
+        activePersonal("warehouse_exception", "仓库作业异常", "商城发货出现错 SKU、超量等异常时通知当前操作仓管",
             "仓库负责人/作业员工本人", "SELF", "PERSONAL", "REALTIME", 2),
         planned("qrcode_batch_result", "溯源码批次结果", "大批生码、导入和标签包生成完成或失败通知",
             "企业运营/批次操作人", "TENANT", "TENANT", "REALTIME", 2),
@@ -83,6 +94,13 @@ public class NotifySceneCatalog {
 
     public List<NotifySceneDefinition> forOwner(String ownerScope) {
         return scenes.stream().filter(scene -> scene.ownerScope().equals(ownerScope)).toList();
+    }
+
+    public boolean supportsPrincipal(NotifySceneDefinition definition, String principalType) {
+        if (!NotifyOwnerScope.SELF.equals(definition.ownerScope())) {
+            return true;
+        }
+        return SELF_PRINCIPALS.getOrDefault(definition.scene(), Set.of()).contains(principalType);
     }
 
     public Optional<NotifySceneDefinition> find(String scene) {
@@ -125,5 +143,13 @@ public class NotifySceneCatalog {
         return new NotifySceneDefinition(scene, name, description, ownerScope,
             recipientStrategy, dataScope, List.of(IN_APP), channels, frequency,
             phase, true, false);
+    }
+
+    private static NotifySceneDefinition activePersonal(String scene, String name, String description,
+                                                        String recipientStrategy, String ownerScope,
+                                                        String dataScope, String frequency, int phase) {
+        return new NotifySceneDefinition(scene, name, description, ownerScope,
+            recipientStrategy, dataScope, List.of(IN_APP), PERSONAL_CHANNELS, frequency,
+            phase, true, true);
     }
 }

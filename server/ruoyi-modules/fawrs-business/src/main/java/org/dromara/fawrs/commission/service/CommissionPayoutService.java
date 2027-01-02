@@ -17,7 +17,9 @@ import org.dromara.fawrs.commission.mapper.StaffCommissionRecordMapper;
 import org.dromara.fawrs.commission.mapper.StaffPayoutAuditMapper;
 import org.dromara.fawrs.commission.mapper.StaffPayoutItemMapper;
 import org.dromara.fawrs.commission.mapper.StaffPayoutOrderMapper;
+import org.dromara.fawrs.notify.event.CommissionPayoutResultEvent;
 import org.springframework.stereotype.Service;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -36,6 +38,7 @@ public class CommissionPayoutService {
     private final StaffPayoutAuditMapper auditMapper;
     private final StaffCommissionConfigService configService;
     private final CommissionSettlementService settlementService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional(rollbackFor = Exception.class)
     public StaffPayoutOrder createOffline(String tenantId, CommissionPayoutBody body,
@@ -88,6 +91,11 @@ public class CommissionPayoutService {
         }
         audit(order, "OFFLINE_CONFIRMED", "线下付款登记成功，金额 " + amount + " 分",
             operatorId, operatorName, now);
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new CommissionPayoutResultEvent(tenantId, order.getId(),
+                order.getPayoutNo(), order.getSalespersonId(), order.getSalespersonName(),
+                StaffPayoutOrder.STATUS_SUCCESS, order.getAmountFen(), null));
+        }
         return order;
     }
 

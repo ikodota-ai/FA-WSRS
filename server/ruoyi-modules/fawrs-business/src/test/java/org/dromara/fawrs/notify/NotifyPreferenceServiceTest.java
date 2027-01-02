@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -139,6 +140,32 @@ class NotifyPreferenceServiceTest {
 
         assertThrows(ServiceException.class, () -> service.saveStorePreference(
             staffUser(88L, 12L),
+            new SaveStorePreference(null, "commission_daily", true, List.of("IN_APP"))));
+    }
+
+    @Test
+    void personalSceneListMatchesSalespersonOrWarehouseEmployeePrincipal() {
+        ManagedNotifySubject employee = new ManagedNotifySubject(
+            "100001", NotifyOwnerScope.SELF, 901L,
+            NotifyPrincipal.SYS_USER, 901L, "仓管甲", null);
+        when(subjectService.resolve(any(), any())).thenReturn(employee);
+        when(subjectService.manageableStores(any())).thenReturn(List.of());
+        when(receiverMapper.selectOne(any())).thenReturn(receiver(employee));
+        when(subscriptionService.viewMap(70L)).thenReturn(Map.of());
+        when(policyService.effective(anyString(), anyString())).thenReturn(
+            new NotifyScenePolicyService.EffectivePolicy(true, Set.of("IN_APP"), null, null, false));
+
+        NotifyPreferenceService.StorePreferenceView view = service.storePreferences(
+            employeeUser(901L), null);
+
+        assertTrue(view.scenes().stream().noneMatch(item -> "sale_reported".equals(item.scene())));
+        NotifyPreferenceService.ScenePreferenceView warehouse = view.scenes().stream()
+            .filter(item -> "warehouse_exception".equals(item.scene()))
+            .findFirst().orElseThrow();
+        assertTrue(warehouse.enabled());
+        assertEquals(List.of("IN_APP"), warehouse.channels());
+        assertThrows(ServiceException.class, () -> service.saveStorePreference(
+            employeeUser(901L),
             new SaveStorePreference(null, "sale_reported", true, List.of("IN_APP"))));
     }
 
@@ -167,6 +194,14 @@ class NotifyPreferenceServiceTest {
         user.setTenantId("100001");
         user.setIdentity(StoreIdentities.STORE);
         user.setStoreId(storeId);
+        return user;
+    }
+
+    private StoreLoginUser employeeUser(Long userId) {
+        StoreLoginUser user = new StoreLoginUser();
+        user.setTenantId("100001");
+        user.setIdentity(StoreIdentities.EMPLOYEE);
+        user.setUserId(userId);
         return user;
     }
 

@@ -13,6 +13,7 @@ import org.dromara.fawrs.commission.mapper.StaffPayoutItemMapper;
 import org.dromara.fawrs.commission.mapper.StaffPayoutOrderMapper;
 import org.dromara.fawrs.commission.service.StaffPayoutStateService;
 import org.dromara.fawrs.commission.service.StaffWxTransferGateway;
+import org.dromara.fawrs.notify.event.CommissionPayoutResultEvent;
 import org.dromara.fawrs.risk.service.QrcodeRiskGuard;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -49,6 +51,7 @@ class StaffPayoutStateServiceTest {
     @Mock private StaffCommissionRecordMapper recordMapper;
     @Mock private StaffPayoutAuditMapper auditMapper;
     @Mock private QrcodeRiskGuard riskGuard;
+    @Mock private ApplicationEventPublisher eventPublisher;
     @InjectMocks private StaffPayoutStateService stateService;
 
     private LocalDateTime now;
@@ -96,6 +99,7 @@ class StaffPayoutStateServiceTest {
         assertEquals(88L, record.getPayoutOrderId());
         assertEquals(now, record.getPaidTime());
         verify(recordMapper).updateById(record);
+        verify(eventPublisher).publishEvent(any(CommissionPayoutResultEvent.class));
     }
 
     @Test

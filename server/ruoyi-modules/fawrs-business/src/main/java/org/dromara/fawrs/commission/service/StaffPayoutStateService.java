@@ -13,8 +13,10 @@ import org.dromara.fawrs.commission.mapper.StaffCommissionRecordMapper;
 import org.dromara.fawrs.commission.mapper.StaffPayoutAuditMapper;
 import org.dromara.fawrs.commission.mapper.StaffPayoutItemMapper;
 import org.dromara.fawrs.commission.mapper.StaffPayoutOrderMapper;
+import org.dromara.fawrs.notify.event.CommissionPayoutResultEvent;
 import org.dromara.fawrs.risk.service.QrcodeRiskGuard;
 import org.springframework.stereotype.Service;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -30,6 +32,7 @@ public class StaffPayoutStateService {
     private final StaffCommissionRecordMapper recordMapper;
     private final StaffPayoutAuditMapper auditMapper;
     private final QrcodeRiskGuard riskGuard;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional(rollbackFor = Exception.class)
     public StaffPayoutOrder apply(Long orderId, StaffWxTransferGateway.Result result,
@@ -109,6 +112,7 @@ public class StaffPayoutStateService {
         order.setFailCode(null);
         order.setFailReason(null);
         audit(order, "WX_SUCCESS", "微信商家转账成功", now);
+        publishResult(order, "SUCCESS", null);
     }
 
     private void markFailed(StaffPayoutOrder order, StaffWxTransferGateway.Result result,
@@ -145,6 +149,16 @@ public class StaffPayoutStateService {
             result.failReason() == null ? "微信转账失败" : result.failReason(), 500));
         order.setNextQueryTime(null);
         audit(order, "WX_FAILED", order.getFailReason(), now);
+        publishResult(order, "FAILED", order.getFailReason());
+    }
+
+    private void publishResult(StaffPayoutOrder order, String status, String failReason) {
+        if (eventPublisher == null) {
+            return;
+        }
+        eventPublisher.publishEvent(new CommissionPayoutResultEvent(order.getTenantId(),
+            order.getId(), order.getPayoutNo(), order.getSalespersonId(),
+            order.getSalespersonName(), status, order.getAmountFen(), failReason));
     }
 
     private void markPending(StaffPayoutOrder order, StaffWxTransferGateway.Result result,

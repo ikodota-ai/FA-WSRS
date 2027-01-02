@@ -8,6 +8,7 @@ import org.dromara.fawrs.identity.StoreLoginUser;
 import org.dromara.fawrs.masterdata.domain.Product;
 import org.dromara.fawrs.masterdata.domain.ProductSku;
 import org.dromara.fawrs.masterdata.service.ProductService;
+import org.dromara.fawrs.notify.event.SaleReportedEvent;
 import org.dromara.fawrs.org.domain.Store;
 import org.dromara.fawrs.org.domain.Salesperson;
 import org.dromara.fawrs.org.mapper.SalespersonMapper;
@@ -35,6 +36,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -71,6 +73,7 @@ class SaleServiceImportOptionsTest {
     @Mock private SaleReportContextResolver reportContextResolver;
     @Mock private SaleOrderQrcodeMapper orderQrcodeMapper;
     @Mock private QrcodeCodeCycleMapper codeCycleMapper;
+    @Mock private ApplicationEventPublisher eventPublisher;
 
     private SaleService saleService;
     private Store store;
@@ -81,7 +84,7 @@ class SaleServiceImportOptionsTest {
             userScopeService, salespersonMapper, storeMapper, merchantMapper, warehouseAccess,
             productService, erpGateway, billingService,
             billingParamService, billingNotifyService, erpPushService, qrcodeReportService,
-            reportContextResolver, orderQrcodeMapper, codeCycleMapper);
+            reportContextResolver, orderQrcodeMapper, codeCycleMapper, eventPublisher);
         store = new Store();
         store.setId(10L);
         store.setTenantId("100001");
@@ -207,5 +210,6 @@ class SaleServiceImportOptionsTest {
         assertEquals(90L, order.getWarehouseId());
         assertEquals(123L, order.getMallOrderId());
         assertEquals(78L, order.getId());
+        verify(eventPublisher).publishEvent(any(SaleReportedEvent.class));
     }
 }

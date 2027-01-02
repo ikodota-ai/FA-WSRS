@@ -109,9 +109,13 @@ public class CommissionQueryService {
             .eq(salespersonId != null, StaffCommissionRecord::getSalespersonId, salespersonId)
             .eq(storeId != null, StaffCommissionRecord::getStoreId, storeId)
             .eq(StringUtils.isNotBlank(status), StaffCommissionRecord::getStatus, status)
-            .ge(startDate != null, StaffCommissionRecord::getCreateTime, startDate.atStartOfDay())
-            .le(endDate != null, StaffCommissionRecord::getCreateTime, endDate.atTime(23, 59, 59))
             .orderByDesc(StaffCommissionRecord::getId);
+        if (startDate != null) {
+            wrapper.ge(StaffCommissionRecord::getCreateTime, startDate.atStartOfDay());
+        }
+        if (endDate != null) {
+            wrapper.le(StaffCommissionRecord::getCreateTime, endDate.atTime(23, 59, 59));
+        }
         if (StringUtils.isNotBlank(keyword)) {
             wrapper.and(query -> query
                 .like(StaffCommissionRecord::getOrderNo, keyword)

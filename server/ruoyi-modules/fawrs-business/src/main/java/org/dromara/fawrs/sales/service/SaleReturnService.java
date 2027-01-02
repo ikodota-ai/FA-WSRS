@@ -18,6 +18,7 @@ import org.dromara.fawrs.qrcode.domain.QrcodeUniqueCode;
 import org.dromara.fawrs.qrcode.mapper.QrcodeCodeCycleMapper;
 import org.dromara.fawrs.qrcode.mapper.QrcodeUniqueCodeMapper;
 import org.dromara.fawrs.qrcode.service.QrcodeReturnService;
+import org.dromara.fawrs.notify.event.SaleReturnedEvent;
 import org.dromara.fawrs.qrcode.service.QrcodeReportService;
 import org.dromara.fawrs.qrcode.service.QrcodeSignService;
 import org.dromara.fawrs.sales.domain.SaleOrder;
@@ -35,6 +36,7 @@ import org.dromara.fawrs.sales.mapper.SaleReturnOrderMapper;
 import org.dromara.fawrs.scope.UserScope;
 import org.dromara.fawrs.scope.UserScopeService;
 import org.springframework.stereotype.Service;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URLDecoder;
@@ -75,6 +77,7 @@ public class SaleReturnService {
     private final QrcodeReturnService qrcodeReturnService;
     private final QrcodeSignService signService;
     private final WarehouseAccessService warehouseAccess;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * 退货/作废提交（store/staff 身份；幂等：同 requestId 返回原退货单）
@@ -162,6 +165,12 @@ public class SaleReturnService {
             qrcodeReturnService.apply(order, returnOrder, returnItemIdByOrderItem, codeSelections, LocalDateTime.now());
         } else if (codeContext.legacyOrder() && codeContext.hasLinks()) {
             qrcodeReportService.rollback(user.getTenantId(), returnOrder.getReturnNo(), plan.lines());
+        }
+
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new SaleReturnedEvent(user.getTenantId(),
+                returnOrder.getId(), returnOrder.getReturnNo(), order.getId(),
+                order.getOrderNo(), plan.totalQty()));
         }
 
         // 5) 原单状态与已退件数回落

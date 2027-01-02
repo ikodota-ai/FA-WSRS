@@ -46,6 +46,9 @@ public class NotifyPreferenceService {
         Map<String, SubscriptionView> subscriptions = subscriptionService.viewMap(receiver.getId());
         List<ScenePreferenceView> scenes = new ArrayList<>();
         for (NotifySceneDefinition definition : catalog.forOwner(subject.ownerScope())) {
+            if (!catalog.supportsPrincipal(definition, subject.principalType())) {
+                continue;
+            }
             scenes.add(toSceneView(subject, definition, subscriptions.get(definition.scene())));
         }
         return new StorePreferenceView(subject.ownerScope(), subject.ownerId(),
@@ -62,6 +65,9 @@ public class NotifyPreferenceService {
         enrichDirectoryContact(receiver, subject);
         NotifySceneDefinition definition = catalog.requireConfigurable(
             command.scene(), subject.ownerScope());
+        if (!catalog.supportsPrincipal(definition, subject.principalType())) {
+            throw new ServiceException("该通知场景不适用于当前账号类型", 403);
+        }
         boolean enabled = !Boolean.FALSE.equals(command.enabled());
         Set<String> requested = command.channels() == null ? Set.of()
             : new LinkedHashSet<>(command.channels());
@@ -191,10 +197,17 @@ public class NotifyPreferenceService {
                 .filter(policyChannels::contains)
                 .toList()
             : List.of();
-        boolean subscribed = subscription != null && subscription.enabled();
-        List<String> channels = !configurable || !policy.enabled() || subscription == null
+        boolean missingPersonalDefault = subscription == null
+            && NotifyOwnerScope.SELF.equals(definition.ownerScope());
+        boolean subscribed = subscription == null
+            ? missingPersonalDefault
+            : subscription.enabled();
+        List<String> selectedChannels = subscription == null
+            ? definition.defaultChannels()
+            : subscription.channels();
+        List<String> channels = !configurable || !policy.enabled() || !subscribed
             ? List.of()
-            : subscription.channels().stream()
+            : selectedChannels.stream()
                 .filter(allowed::contains)
                 .toList();
         boolean enabled = configurable && policy.enabled() && subscribed;

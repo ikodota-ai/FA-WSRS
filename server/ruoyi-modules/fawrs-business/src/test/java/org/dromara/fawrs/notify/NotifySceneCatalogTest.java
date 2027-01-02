@@ -24,7 +24,10 @@ class NotifySceneCatalogTest {
     void onlyWiredTenantScenesAreConfigurable() {
         assertTrue(catalog.requireConfigurable("low_balance", NotifyOwnerScope.TENANT).configurable());
         assertTrue(catalog.find("risk_alert").orElseThrow().configurable());
-        assertFalse(catalog.find("sale_reported").orElseThrow().configurable());
+        assertTrue(catalog.find("sale_reported").orElseThrow().configurable());
+        assertTrue(catalog.find("sale_returned").orElseThrow().configurable());
+        assertTrue(catalog.find("commission_payout_result").orElseThrow().configurable());
+        assertTrue(catalog.find("warehouse_exception").orElseThrow().configurable());
         assertFalse(catalog.find("sales_daily_store").orElseThrow().configurable());
     }
 
@@ -40,7 +43,9 @@ class NotifySceneCatalogTest {
         assertThrows(ServiceException.class,
             () -> catalog.requireConfigurable("low_balance", NotifyOwnerScope.SELF));
         assertThrows(ServiceException.class,
-            () -> catalog.requireConfigurable("sale_reported", NotifyOwnerScope.SELF));
+            () -> catalog.requireConfigurable("sale_reported", NotifyOwnerScope.TENANT));
+        assertThrows(ServiceException.class,
+            () -> catalog.requireConfigurable("commission_daily", NotifyOwnerScope.SELF));
         assertThrows(ServiceException.class,
             () -> catalog.requireConfigurable("not_exists", NotifyOwnerScope.TENANT));
     }

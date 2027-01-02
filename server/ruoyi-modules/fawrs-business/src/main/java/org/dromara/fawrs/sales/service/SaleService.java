@@ -19,6 +19,7 @@ import org.dromara.fawrs.integration.erp.ErpClient;
 import org.dromara.fawrs.masterdata.domain.Product;
 import org.dromara.fawrs.masterdata.domain.ProductSku;
 import org.dromara.fawrs.masterdata.service.ProductService;
+import org.dromara.fawrs.notify.event.SaleReportedEvent;
 import org.dromara.fawrs.org.domain.Salesperson;
 import org.dromara.fawrs.org.domain.Store;
 import org.dromara.fawrs.org.domain.Merchant;
@@ -42,6 +43,7 @@ import org.dromara.fawrs.sales.mapper.SaleOrderSalespersonMapper;
 import org.dromara.fawrs.scope.UserScope;
 import org.dromara.fawrs.scope.UserScopeService;
 import org.springframework.stereotype.Service;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -87,6 +89,7 @@ public class SaleService {
     private final SaleReportContextResolver reportContextResolver;
     private final SaleOrderQrcodeMapper orderQrcodeMapper;
     private final QrcodeCodeCycleMapper codeCycleMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * 报销售提交（幂等：同 requestId 返回原单）
@@ -236,6 +239,12 @@ public class SaleService {
             reportContext.claimOwner() == null ? null : user.getUserId(),
             reportContext.claimOwner() == null ? null : LocalDateTime.now());
         qrcodeReportService.bindAndFlip(user, order, orderItems, merged, ownerAssignment);
+
+        if (eventPublisher != null && reportContext.claimOwner() != null) {
+            eventPublisher.publishEvent(new SaleReportedEvent(user.getTenantId(), order.getId(),
+                order.getOrderNo(), reportContext.claimOwner().getId(),
+                reportContext.claimOwner().getName(), totalQty));
+        }
 
         // 6) 按件扣费（幂等：sale:{orderId}；同事务，扣费失败整单回滚）+ 余额不足提醒
         if (billingParamService.isItemBilling(user.getTenantId())) {

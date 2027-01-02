@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.tenant.helper.TenantHelper;
+import org.dromara.fawrs.notify.catalog.NotifyOwnerScope;
 import org.dromara.fawrs.notify.catalog.NotifySceneCatalog;
 import org.dromara.fawrs.notify.catalog.NotifySceneDefinition;
 import org.dromara.fawrs.notify.domain.NotifyReceiver;
@@ -58,7 +59,14 @@ public class NotifySubscriptionService {
                 .eq(NotifySubscription::getScene, scene)
                 .last("limit 1")));
         if (row == null || !Boolean.TRUE.equals(row.getEnabled())) {
-            return Set.of();
+            if (row != null) {
+                return Set.of();
+            }
+            return catalog.find(scene)
+                .filter(definition -> definition.configurable())
+                .filter(definition -> NotifyOwnerScope.SELF.equals(definition.ownerScope()))
+                .map(definition -> Set.copyOf(definition.defaultChannels()))
+                .orElse(Set.of());
         }
         return parseChannels(row.getChannels());
     }
